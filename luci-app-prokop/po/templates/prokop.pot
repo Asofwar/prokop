@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROKOP\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 08:43+0000\n"
-"PO-Revision-Date: 2026-12-04 08:43+0000\n"
+"POT-Creation-Date: 2026-12-04 16:52+0000\n"
+"PO-Revision-Date: 2026-12-04 16:52+0000\n"
 "Last-Translator: Claude <noreply@anthropic.com>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "Language: \n"
@@ -336,6 +336,10 @@ msgstr ""
 msgid "A check is already running."
 msgstr ""
 
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9493
+msgid "A code such as 200, or a class such as 2xx."
+msgstr ""
+
 #: src/prokop/tabs/updates/releaseSelector.ts:51
 msgid "A configuration backup will be saved in /etc/prokop-backups. Older versions may not support all current settings."
 msgstr ""
@@ -604,19 +608,19 @@ msgstr ""
 msgid "Add the sites that go through your DPI rules, for example youtube.com."
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10122
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10206
 msgid "Add URLs or local paths to .lst lists containing domains and subnets."
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10143
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10227
 msgid "Add URLs or local paths to .lst lists containing domains. IP entries are ignored."
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10097
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10181
 msgid "Add URLs or local paths to .srs / .json lists. Only domain rules are supported."
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10062
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10146
 msgid "Add URLs or local paths to .srs / .json lists. Subnets are ignored by default."
 msgstr ""
 
@@ -652,7 +656,7 @@ msgstr ""
 msgid "Addresses"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9924
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10008
 msgid "Adds X25519MLKEM768 to the TLS ClientHello of this rule's REALITY servers with the chrome fingerprint. Needed by REALITY servers on Xray-core 26.9.8 and newer (3x-ui 3.8.0 and newer) that answer with their mask site otherwise. Breaks REALITY servers without ML-KEM support: turn it on only for such servers."
 msgstr ""
 
@@ -719,7 +723,7 @@ msgstr ""
 msgid "All servers"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10188
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10272
 msgid "All traffic from these IP addresses will be routed through the section unconditionally, ignoring all other conditions."
 msgstr ""
 
@@ -830,6 +834,10 @@ msgstr ""
 msgid "Any device"
 msgstr ""
 
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9455
+msgid "Application check of servers"
+msgstr ""
+
 #: src/prokop/tabs/autotune/model.ts:395
 msgid "Applied and checked, but not confirmed as the working configuration"
 msgstr ""
@@ -863,7 +871,7 @@ msgstr ""
 msgid "Apply recommended settings"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10168
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10252
 msgid "Apply section rules only to the specified local IP addresses"
 msgstr ""
 
@@ -1165,7 +1173,7 @@ msgstr ""
 msgid "Block"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9603
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9687
 msgid "Block this section's traffic instead of sending it directly when the VPN, sing-box or Prokop itself is not running. Applies to forwarded client traffic, survives a Prokop stop, firewall reloads and reboots. Earlier Zapret and Bypass sections keep working. For a section with a subscription, changing it restarts sing-box: a section whose subscription could not be loaded is rejected only while it is protected."
 msgstr ""
 
@@ -1220,8 +1228,8 @@ msgstr ""
 msgid "Browser is using FakeIP correctly"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9962
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9982
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10046
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10066
 msgid "Built-in rule sets"
 msgstr ""
 
@@ -1385,13 +1393,13 @@ msgstr ""
 msgid "Cannot save settings"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10354
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10438
 msgid "Cannot save the rule"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9453
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9525
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9546
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9537
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9609
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9630
 msgid "Cascade connection"
 msgstr ""
 
@@ -1520,12 +1528,17 @@ msgstr ""
 msgid "Check timeout after which the server is considered dead"
 msgstr ""
 
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9524
+msgid "Check timeout, seconds"
+msgstr ""
+
 #: src/prokop/tabs/updates/initController.ts:1034
 msgid "Check update"
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:2995
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:3419
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9473
 #: src/prokop/tabs/dashboard/initController.ts:1583
 msgid "Check URL"
 msgstr ""
@@ -1891,7 +1904,7 @@ msgstr ""
 msgid "Conflict"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9496
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9580
 msgid "Connect through"
 msgstr ""
 
@@ -2121,7 +2134,7 @@ msgstr ""
 msgid "Creating a snapshot and reloading the service"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9515
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9599
 msgid "Current section cannot be used as its own transit section"
 msgstr ""
 
@@ -2270,7 +2283,7 @@ msgstr ""
 msgid "Device"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10166
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10250
 msgid "Device filter"
 msgstr ""
 
@@ -2504,7 +2517,7 @@ msgstr ""
 msgid "DNS Strategy"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10536
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10620
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:597
 msgid "DNS through proxy"
 msgstr ""
@@ -2533,7 +2546,7 @@ msgstr ""
 msgid "dnsmasq still uses the {product} kill-switch servers file {file}, kept while {product} is installed or active; DNS protection is not attached"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10201
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10285
 msgid "Do not apply this section to the specified local IP addresses; matching continues with the next section."
 msgstr ""
 
@@ -2586,7 +2599,7 @@ msgstr ""
 msgid "Domain and IP list"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10121
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10205
 #: src/prokop/tabs/updates/listsUpdate.ts:98
 msgid "Domain and IP lists"
 msgstr ""
@@ -2599,7 +2612,7 @@ msgstr ""
 msgid "Domain list"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10142
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10226
 msgid "Domain lists"
 msgstr ""
 
@@ -2611,7 +2624,7 @@ msgstr ""
 msgid "Domain Resolver"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9891
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9975
 msgid "Domains"
 msgstr ""
 
@@ -2673,7 +2686,7 @@ msgstr ""
 msgid "Download components through"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10549
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10633
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:932
 msgid "Download components through a section"
 msgstr ""
@@ -2682,7 +2695,7 @@ msgstr ""
 msgid "Download lists through"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10542
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10626
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:912
 msgid "Download lists through a section"
 msgstr ""
@@ -2856,11 +2869,11 @@ msgstr ""
 msgid "Enable list updates"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9657
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9741
 msgid "Enable Mixed Proxy"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9743
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9827
 msgid "Enable Mixed Proxy Authentication"
 msgstr ""
 
@@ -2887,6 +2900,10 @@ msgstr ""
 #: src/prokop/tabs/autotune/initController.ts:794
 #: src/prokop/tabs/updates/initController.ts:1400
 msgid "Enabled"
+msgstr ""
+
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9502
+msgid "Enter a code such as 200 or a class such as 2xx"
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:4106
@@ -2965,6 +2982,10 @@ msgstr ""
 msgid "Enter an address"
 msgstr ""
 
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9483
+msgid "Enter an http:// or https:// address"
+msgstr ""
+
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:591
 msgid "Enter an IP address or subnet, such as 203.0.113.0/24"
 msgstr ""
@@ -3020,7 +3041,7 @@ msgstr ""
 msgid "Exclude countries"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10199
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10283
 msgid "Exclude devices"
 msgstr ""
 
@@ -3053,8 +3074,12 @@ msgstr ""
 msgid "Excluded devices"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9621
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9705
 msgid "Excluded devices resolve these names while Prokop is stopped"
+msgstr ""
+
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9492
+msgid "Expected HTTP status"
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/configform.js:35
@@ -3069,7 +3094,7 @@ msgstr ""
 msgid "Expires"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9658
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9742
 msgid "Expose this section as a local HTTP+SOCKS proxy"
 msgstr ""
 
@@ -3303,7 +3328,7 @@ msgstr ""
 msgid "For whom"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10186
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10270
 msgid "Forced device routing"
 msgstr ""
 
@@ -3470,6 +3495,10 @@ msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:2848
 msgid "HTTP headers"
+msgstr ""
+
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9474
+msgid "HTTP or HTTPS address requested through the server under test."
 msgstr ""
 
 #: src/prokop/tabs/diagnostic/siteCheck.ts:160
@@ -3810,7 +3839,7 @@ msgstr ""
 msgid "Invalid path format. Path must start with \"/\" and contain valid characters"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9694
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9778
 #: src/validators/validateShadowsocksUrl.ts:146
 msgid "Invalid port number. Must be between 1 and 65535"
 msgstr ""
@@ -4072,7 +4101,7 @@ msgstr ""
 msgid "IP addresses and subnets"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9951
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10035
 msgid "IPs"
 msgstr ""
 
@@ -4217,7 +4246,7 @@ msgstr ""
 msgid "Keyword/regex matchers without DNS protection"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9640
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9724
 msgid "Kill-switch status"
 msgstr ""
 
@@ -4323,7 +4352,7 @@ msgstr ""
 msgid "left"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10230
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10314
 msgid "Legacy settings"
 msgstr ""
 
@@ -4510,11 +4539,11 @@ msgstr ""
 msgid "manually"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9952
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10036
 msgid "Match destination IPs or subnets"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10217
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10301
 msgid "Match destination ports. Use a single port or a range"
 msgstr ""
 
@@ -4542,15 +4571,19 @@ msgstr ""
 msgid "Minimum latency difference in milliseconds that triggers switching to a faster server."
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9812
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9511
+msgid "Minimum response size, bytes"
+msgstr ""
+
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9896
 msgid "Mixed Proxy Password"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9675
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9759
 msgid "Mixed Proxy Port"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9761
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9845
 msgid "Mixed Proxy Username"
 msgstr ""
 
@@ -5171,6 +5204,10 @@ msgstr ""
 msgid "Observation stopped: the rule or its strategy was edited"
 msgstr ""
 
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9462
+msgid "Observe only"
+msgstr ""
+
 #: src/prokop/ui/status.ts:167
 msgid "Observed"
 msgstr ""
@@ -5186,6 +5223,7 @@ msgstr ""
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/killswitch.js:333
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/killswitch.js:366
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/killswitch.js:495
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9461
 #: src/prokop/tabs/autotune/model.ts:17
 #: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:35
 msgid "Off"
@@ -5422,7 +5460,7 @@ msgstr ""
 msgid "Passed: %d"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9854
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9938
 msgid "Password cannot be empty"
 msgstr ""
 
@@ -5534,17 +5572,17 @@ msgstr ""
 msgid "Port"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9708
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9718
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9731
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9792
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9802
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9815
 msgid "Port %s is already used by %s"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9689
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9773
 msgid "Port cannot be empty"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9676
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9760
 msgid "Port for the local mixed proxy of this section"
 msgstr ""
 
@@ -5557,7 +5595,7 @@ msgstr ""
 msgid "Port range start must be less than or equal to end"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10216
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10300
 msgid "Ports"
 msgstr ""
 
@@ -5565,7 +5603,7 @@ msgstr ""
 msgid "Ports: %d"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9923
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10007
 msgid "Post-quantum REALITY key share"
 msgstr ""
 
@@ -6155,7 +6193,7 @@ msgstr ""
 msgid "Repeat the check in two minutes to confirm."
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9744
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9828
 msgid "Require a username and password for the local mixed proxy"
 msgstr ""
 
@@ -6164,11 +6202,11 @@ msgstr ""
 msgid "Reset filters"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9865
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9949
 msgid "Resolve domain names before routing so sing-box can use real destination IPs."
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9864
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9948
 msgid "Resolve real IP for routing"
 msgstr ""
 
@@ -6353,7 +6391,7 @@ msgstr ""
 msgid "Retention limits saved"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10041
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10125
 msgid "Retired rule sets"
 msgstr ""
 
@@ -6525,8 +6563,8 @@ msgstr ""
 msgid "Rule set settings"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10061
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10096
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10145
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10180
 msgid "Rule sets"
 msgstr ""
 
@@ -6664,11 +6702,11 @@ msgstr ""
 msgid "Select a network interface"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9963
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10047
 msgid "Select a predefined domain list"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9983
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10067
 msgid "Select a predefined IP rule set from b4geoip-forkop"
 msgstr ""
 
@@ -6681,7 +6719,7 @@ msgstr ""
 msgid "Select a section for downloading this subscription"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9497
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9581
 msgid "Select a transit section"
 msgstr ""
 
@@ -6689,7 +6727,7 @@ msgstr ""
 msgid "Select an existing network interface"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9512
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9596
 msgid "Select an intermediate section"
 msgstr ""
 
@@ -6871,8 +6909,8 @@ msgstr ""
 msgid "Service actions"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9966
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10003
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10050
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10087
 msgid "Service list"
 msgstr ""
 
@@ -7081,7 +7119,7 @@ msgstr ""
 msgid "Some connections or nodes do not respond, so sites of their rules may not open."
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9589
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9673
 msgid "Sort by latency"
 msgstr ""
 
@@ -7089,7 +7127,7 @@ msgstr ""
 msgid "Sort connections"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9590
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9674
 msgid "Sorts servers in this section by lowest latency in the dashboard."
 msgstr ""
 
@@ -7739,7 +7777,7 @@ msgstr ""
 msgid "The direct connection works; no change is recommended."
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9720
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9804
 msgid "the direct proxy"
 msgstr ""
 
@@ -8029,7 +8067,7 @@ msgstr ""
 msgid "The maximum number of targets is reached."
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9733
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9817
 msgid "the mixed proxy of rule %s"
 msgstr ""
 
@@ -8110,7 +8148,7 @@ msgstr ""
 msgid "The Prokop configuration could not be read"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9704
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9788
 msgid "the Prokop DNS of devices"
 msgstr ""
 
@@ -8118,7 +8156,7 @@ msgstr ""
 msgid "The Prokop interface is out of date"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9703
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9787
 msgid "the Prokop transparent proxy"
 msgstr ""
 
@@ -8248,7 +8286,7 @@ msgstr ""
 msgid "The router rejected this check"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9892
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9976
 msgid "The rule applies to the domain and all its subdomains. Use full:, keyword:, or regex: prefixes for exact match, keyword match, or regular expression."
 msgstr ""
 
@@ -8290,15 +8328,15 @@ msgstr ""
 msgid "The rule that routes it cannot be determined unambiguously (for example, a remote list comes first)."
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10616
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10700
 msgid "The rule was not removed because the page could not be saved: %s"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10591
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10675
 msgid "The rule was not removed. %s"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10402
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10486
 msgid "The rule window was closed before the save finished. Nothing was saved."
 msgstr ""
 
@@ -8673,7 +8711,7 @@ msgstr ""
 msgid "this rule is not a Connection rule"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10553
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10637
 msgid "This rule is selected in Settings for: %s. Choose another section there first."
 msgstr ""
 
@@ -9185,8 +9223,12 @@ msgstr ""
 msgid "Use an http(s) address without spaces or quotes"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9454
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9538
 msgid "Use another section as an intermediate hop to connect to servers in this section. Does not apply to network interfaces or JSON outbounds."
+msgstr ""
+
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9463
+msgid "Use for switching"
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/devices.js:30
@@ -9254,7 +9296,7 @@ msgstr ""
 msgid "User-Agent must not contain control characters"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9802
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9886
 msgid "Username cannot be empty"
 msgstr ""
 
@@ -9314,7 +9356,7 @@ msgid "vless://, vmess://, ss://, trojan://, socks4/5://, hy2/hysteria2://, tuic
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:4543
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9602
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9686
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:613
 msgid "VPN kill-switch"
 msgstr ""
@@ -9415,7 +9457,7 @@ msgstr ""
 msgid "Which domains to check"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9622
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9706
 msgid "While Prokop is stopped, the kill-switch answers this rule's names with NXDOMAIN for every device, the devices excluded from this rule included: DNS is shared by all devices. With this option the excluded devices of this rule resolve its names through a separate resolver of their own; every other device stays blocked and the firewall part of the kill-switch does not change. While Prokop is stopped, all DNS of these devices goes through that resolver, past the router's own DNS settings: host names without the local domain, address overrides, blocking lists and rebind protection of the router do not apply to them. Each group of excluded devices with different blocked names gets its own resolver with a copy of the block list in memory, at most 4; the devices of further groups stay blocked. Applies from the next successful Prokop start or reload."
 msgstr ""
 
@@ -9427,11 +9469,11 @@ msgstr ""
 msgid "Will be"
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9575
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9659
 msgid "With another action the rule cannot use its cascade setting: saving the rule removes it, and its servers no longer connect through the rule “%s”."
 msgstr ""
 
-#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9578
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9662
 msgid "With another action the rule cannot use its cascade setting: saving the rule removes the switched-off cascade setting."
 msgstr ""
 
@@ -9477,6 +9519,10 @@ msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:668
 msgid "You can select Output Network Interface, by default autodetect"
+msgstr ""
+
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9456
+msgid "Your own request that a server must pass, for example to the API of a service that hangs. Priority groups skip a server that fails it and the pin guard leaves it. In the observe mode results only go to the log. A check that could not run says nothing about the server."
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/notifications.js:259

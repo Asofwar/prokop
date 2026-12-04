@@ -9446,6 +9446,90 @@ function createSectionContent(section) {
   o.modalonly = true;
   o.depends("action", "connection");
 
+  // Issue #10: an application check of the nodes for Priority groups and
+  // the pin guard (singbox/probe_verdict.uc); off by default.
+  o = section.taboption(
+    "target",
+    form.ListValue,
+    "app_check",
+    _("Application check of servers"),
+    _(
+      "Your own request that a server must pass, for example to the API of a service that hangs. Priority groups skip a server that fails it and the pin guard leaves it. In the observe mode results only go to the log. A check that could not run says nothing about the server.",
+    ),
+  );
+  // "" is off: an untouched rule keeps no app_check option in UCI.
+  o.value("", _("Off"));
+  o.value("observe", _("Observe only"));
+  o.value("enforce", _("Use for switching"));
+  o.default = "";
+  o.rmempty = true;
+  o.modalonly = true;
+  o.depends("action", "connection");
+
+  o = section.taboption(
+    "target",
+    form.Value,
+    "app_check_url",
+    _("Check URL"),
+    _("HTTP or HTTPS address requested through the server under test."),
+  );
+  o.placeholder = "https://api.telegram.org/";
+  o.rmempty = true;
+  o.modalonly = true;
+  o.depends({ action: "connection", app_check: "observe" });
+  o.depends({ action: "connection", app_check: "enforce" });
+  o.validate = function (_sectionId, value) {
+    if (!/^https?:\/\/\S+$/.test(String(value || ""))) {
+      return _("Enter an http:// or https:// address");
+    }
+    return true;
+  };
+
+  o = section.taboption(
+    "target",
+    form.Value,
+    "app_check_expect",
+    _("Expected HTTP status"),
+    _("A code such as 200, or a class such as 2xx."),
+  );
+  o.placeholder = "2xx";
+  o.rmempty = true;
+  o.modalonly = true;
+  o.depends({ action: "connection", app_check: "observe" });
+  o.depends({ action: "connection", app_check: "enforce" });
+  o.validate = function (_sectionId, value) {
+    if (value && !/^[1-5][0-9x][0-9x]$/.test(String(value).toLowerCase())) {
+      return _("Enter a code such as 200 or a class such as 2xx");
+    }
+    return true;
+  };
+
+  o = section.taboption(
+    "target",
+    form.Value,
+    "app_check_min_bytes",
+    _("Minimum response size, bytes"),
+  );
+  o.datatype = "uinteger";
+  o.placeholder = "0";
+  o.rmempty = true;
+  o.modalonly = true;
+  o.depends({ action: "connection", app_check: "observe" });
+  o.depends({ action: "connection", app_check: "enforce" });
+
+  o = section.taboption(
+    "target",
+    form.Value,
+    "app_check_max_time",
+    _("Check timeout, seconds"),
+  );
+  o.datatype = "range(1,120)";
+  o.placeholder = "15";
+  o.rmempty = true;
+  o.modalonly = true;
+  o.depends({ action: "connection", app_check: "observe" });
+  o.depends({ action: "connection", app_check: "enforce" });
+
   o = section.taboption(
     "target",
     form.Flag,

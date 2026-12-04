@@ -3,6 +3,7 @@
 let fs = require("fs");
 let common = require("core.common");
 let process_identity = require("core.process_identity");
+let probe_verdict = require("singbox.probe_verdict");
 
 let as_string = common.as_string;
 let read_json_file = common.read_json_file;
@@ -32,6 +33,12 @@ const PAYLOAD_MAX_TIME = int(getenv("PROKOP_PRIORITY_PAYLOAD_MAX_TIME") || "15")
 const HEALTH_FILE = RUNTIME_STATE_DIR + "/priority-health.json";
 const PAYLOAD_QUARANTINE_SECONDS = 60;
 const PAYLOAD_RECHECK_SECONDS = 180;
+// Issue #10: the application check of the rule (singbox/probe_verdict.uc)
+// goes through the same probe. A node that passed it, or failed it in the
+// observe mode, is checked again after PAYLOAD_RECHECK_SECONDS; an
+// inconclusive check says nothing of the node and is tried again after
+// PAYLOAD_QUARANTINE_SECONDS. Only a failure in the enforce mode
+// quarantines the node.
 
 function shell_quote(value) {
     return "'" + replace(as_string(value), /'/g, "'\\''") + "'";
@@ -167,6 +174,8 @@ function normalize_group(group, tag_name) {
         switch_to_faster_same_priority: bool_value(group.switch_to_faster_same_priority, false),
         fastest_check_interval: as_string(group.fastest_check_interval || "3m"),
         payload_check: group.payload_check === true && as_string(group.probe_tag) != "" && int(group.probe_port || 0) > 0,
+        app_check: as_string(group.probe_tag) != "" && int(group.probe_port || 0) > 0
+            ? probe_verdict.normalize_app_check(group.app_check) : null,
         probe_tag: as_string(group.probe_tag || ""),
         probe_port: int(group.probe_port || 0),
         levels
@@ -271,27 +280,76 @@ function payload_transfer(group, tag_name) {
         int(fields[1]) >= PAYLOAD_BYTES;
 }
 
+// The application check of the rule through the group's probe: a verdict
+// { status: success|failure|inconclusive, reason, ... }.
+function app_check_transfer(group, tag_name) {
+    let check = group.app_check;
+    if (module_capture([ "set_group_proxy", group.probe_tag, tag_name, "auto" ]).status != 0)
+        return { status: "inconclusive", reason: "probe_not_switched" };
+    return probe_verdict.request(fs, "http://" + SERVICE_ADDRESS + ":" + as_string(group.probe_port),
+        check.url, check.expect, check.min_bytes, check.max_time);
+}
+
 function new_payload_state() {
-    return { quarantine: {}, verified: {}, observations: {} };
+    return { quarantine: {}, verified: {}, observations: {}, app: {} };
+}
+
+// The application check of a node that answers: its status, from the last
+// check while that is recent, otherwise from a new one. false from the
+// enforce mode's failure, which quarantines the node.
+function checked_app(payload, group, tag_name, app_transfer, now) {
+    let check = group.app_check;
+    let observation = payload.observations[tag_name];
+    let last = payload.app[tag_name];
+    let fresh = last != null && now - int(last.checked) <
+        (last.status == "inconclusive" ? PAYLOAD_QUARANTINE_SECONDS : PAYLOAD_RECHECK_SECONDS);
+    if (!fresh) {
+        let verdict = app_transfer(group, tag_name);
+        last = { status: as_string(verdict.status), reason: as_string(verdict.reason), checked: now };
+        if (index([ "success", "failure", "inconclusive" ], last.status) < 0)
+            last = { status: "inconclusive", reason: "no_verdict", checked: now };
+        payload.app[tag_name] = last;
+        if (last.status == "failure")
+            log_message("node " + tag_name + " of " + group.tag + " failed the application check of rule " + check.section +
+                " (" + last.reason + ")" + (check.mode == "enforce" ? "; skipping it for " + PAYLOAD_QUARANTINE_SECONDS + " s" :
+                "; observe mode, the choice is not changed"), check.mode == "enforce" ? "warn" : "info");
+        else if (last.status == "inconclusive")
+            log_message("application check of node " + tag_name + " of " + group.tag + " did not run (" + last.reason +
+                "); the node is judged by its delay check", "info");
+    }
+    observation.app_check = last.status;
+    observation.app_check_reason = last.reason;
+    observation.app_check_mode = check.mode;
+    observation.app_checked_uptime = last.checked;
+    if (last.status != "failure" || check.mode != "enforce")
+        return true;
+    delete payload.app[tag_name];
+    observation.reason = "app_check_failed";
+    payload.quarantine[tag_name] = now + PAYLOAD_QUARANTINE_SECONDS;
+    return false;
 }
 
 // The probe of a group that may check payload: the delay check first, then,
 // for a group with payload_check, the download, unless the node passed it
 // within PAYLOAD_RECHECK_SECONDS. A failed download quarantines the node.
-function checked_probe(payload, group, tag_name, delay_probe, transfer, now) {
+function checked_probe(payload, group, tag_name, delay_probe, transfer, now, app_transfer) {
     payload.observations = payload.observations || {};
-    if (group.payload_check && int(payload.quarantine[tag_name] || 0) > now)
+    payload.app = payload.app || {};
+    let enforced = group.app_check != null && group.app_check.mode == "enforce";
+    if ((group.payload_check || enforced) && int(payload.quarantine[tag_name] || 0) > now)
         return { alive: false, delay: 0 };
     let result = delay_probe(tag_name, group);
     payload.observations[tag_name] = {
         delay: result.delay, handshake: result.alive, checked_uptime: now,
         payload: group.payload_check ? "pending" : "disabled", reason: result.alive ? "" : "handshake_failed"
     };
-    if (!result.alive || !group.payload_check) return result;
+    if (!result.alive) return result;
+    if (!group.payload_check)
+        return group.app_check == null || checked_app(payload, group, tag_name, app_transfer, now) ? result : { alive: false, delay: 0 };
     if (payload.verified[tag_name] != null && now - int(payload.verified[tag_name]) < PAYLOAD_RECHECK_SECONDS) {
         payload.observations[tag_name].payload = "passed";
         payload.observations[tag_name].payload_checked_uptime = payload.verified[tag_name];
-        return result;
+        return group.app_check == null || checked_app(payload, group, tag_name, app_transfer, now) ? result : { alive: false, delay: 0 };
     }
     if (!transfer(group, tag_name)) {
         payload.observations[tag_name].payload = "failed";
@@ -305,7 +363,7 @@ function checked_probe(payload, group, tag_name, delay_probe, transfer, now) {
     payload.verified[tag_name] = now;
     payload.observations[tag_name].payload = "passed";
     payload.observations[tag_name].payload_checked_uptime = now;
-    return result;
+    return group.app_check == null || checked_app(payload, group, tag_name, app_transfer, now) ? result : { alive: false, delay: 0 };
 }
 
 function fixture_probe(latencies, tag_name) {
@@ -438,7 +496,7 @@ function init_group_state(group) {
 function tick_group(state, group) {
     let now = now_seconds();
     let probe = function(tag_name, probe_group) {
-        return checked_probe(state.payload, probe_group, tag_name, clash_probe, payload_transfer, now);
+        return checked_probe(state.payload, probe_group, tag_name, clash_probe, payload_transfer, now, app_check_transfer);
     };
 
     if (state.active == "" && now >= state.nextActiveCheck) {
@@ -568,10 +626,12 @@ function payload_fixture(path) {
     let group = normalize_group(scenario.group, "fixture");
     let latencies = object_or_empty(scenario.latencies);
     let outcomes = object_or_empty(scenario.payload);
+    let app_outcomes = object_or_empty(scenario.app);
     let payload = new_payload_state();
     let rounds = [];
     for (let round in array_or_empty(scenario.rounds)) {
         let downloads = [];
+        let app_checks = [];
         let now = int(round.now || 0);
         let selected = choose_from_level_range(group, int(round.level_start || 0), length(group.levels) - 1,
             function(tag_name, probe_group) {
@@ -580,10 +640,16 @@ function payload_fixture(path) {
                 }, function(_group, tag) {
                     push(downloads, tag);
                     return outcomes[tag] === true;
-                }, now);
+                }, now, function(_group, tag) {
+                    push(app_checks, tag);
+                    return { status: as_string(app_outcomes[tag] || "success"), reason: "fixture" };
+                });
             }, as_string(round.skip || ""));
-        push(rounds, { selected: selected == null ? "" : selected.tag, downloads,
-            quarantined: sort(filter(keys(payload.quarantine), (tag) => payload.quarantine[tag] > now)) });
+        let entry = { selected: selected == null ? "" : selected.tag, downloads,
+            quarantined: sort(filter(keys(payload.quarantine), (tag) => payload.quarantine[tag] > now)) };
+        if (group.app_check != null)
+            entry.app_checks = app_checks;
+        push(rounds, entry);
     }
     write_json(rounds);
 }
@@ -606,6 +672,8 @@ else if (mode == "select-fixture")
     select_fixture(ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5]);
 else if (mode == "payload-fixture")
     payload_fixture(ARGV[1]);
+else if (mode == "app-check-transfer-fixture")
+    write_json(app_check_transfer(normalize_group(read_json_file(ARGV[1]), "fixture"), ARGV[2]));
 else if (mode == "payload-transfer-fixture")
     exit(payload_transfer(normalize_group(read_json_file(ARGV[1]), "fixture"), ARGV[2]) ? 0 : 1);
 else if (mode == "select-faster-fixture")

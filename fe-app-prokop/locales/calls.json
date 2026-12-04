@@ -545,6 +545,13 @@
     ]
   },
   {
+    "call": "A code such as 200, or a class such as 2xx.",
+    "key": "A code such as 200, or a class such as 2xx.",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9493"
+    ]
+  },
+  {
     "call": "A configuration backup will be saved in /etc/prokop-backups. Older versions may not support all current settings.",
     "key": "A configuration backup will be saved in /etc/prokop-backups. Older versions may not support all current settings.",
     "places": [
@@ -1011,28 +1018,28 @@
     "call": "Add URLs or local paths to .lst lists containing domains and subnets.",
     "key": "Add URLs or local paths to .lst lists containing domains and subnets.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10122"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10206"
     ]
   },
   {
     "call": "Add URLs or local paths to .lst lists containing domains. IP entries are ignored.",
     "key": "Add URLs or local paths to .lst lists containing domains. IP entries are ignored.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10143"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10227"
     ]
   },
   {
     "call": "Add URLs or local paths to .srs / .json lists. Only domain rules are supported.",
     "key": "Add URLs or local paths to .srs / .json lists. Only domain rules are supported.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10097"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10181"
     ]
   },
   {
     "call": "Add URLs or local paths to .srs / .json lists. Subnets are ignored by default.",
     "key": "Add URLs or local paths to .srs / .json lists. Subnets are ignored by default.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10062"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10146"
     ]
   },
   {
@@ -1092,7 +1099,7 @@
     "call": "Adds X25519MLKEM768 to the TLS ClientHello of this rule's REALITY servers with the chrome fingerprint. Needed by REALITY servers on Xray-core 26.9.8 and newer (3x-ui 3.8.0 and newer) that answer with their mask site otherwise. Breaks REALITY servers without ML-KEM support: turn it on only for such servers.",
     "key": "Adds X25519MLKEM768 to the TLS ClientHello of this rule's REALITY servers with the chrome fingerprint. Needed by REALITY servers on Xray-core 26.9.8 and newer (3x-ui 3.8.0 and newer) that answer with their mask site otherwise. Breaks REALITY servers without ML-KEM support: turn it on only for such servers.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9924"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10008"
     ]
   },
   {
@@ -1207,7 +1214,7 @@
     "call": "All traffic from these IP addresses will be routed through the section unconditionally, ignoring all other conditions.",
     "key": "All traffic from these IP addresses will be routed through the section unconditionally, ignoring all other conditions.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10188"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10272"
     ]
   },
   {
@@ -1396,6 +1403,13 @@
     ]
   },
   {
+    "call": "Application check of servers",
+    "key": "Application check of servers",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9455"
+    ]
+  },
+  {
     "call": "Applied and checked, but not confirmed as the working configuration",
     "key": "Applied and checked, but not confirmed as the working configuration",
     "places": [
@@ -1456,7 +1470,7 @@
     "call": "Apply section rules only to the specified local IP addresses",
     "key": "Apply section rules only to the specified local IP addresses",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10168"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10252"
     ]
   },
   {
@@ -1977,7 +1991,7 @@
     "call": "Block this section's traffic instead of sending it directly when the VPN, sing-box or Prokop itself is not running. Applies to forwarded client traffic, survives a Prokop stop, firewall reloads and reboots. Earlier Zapret and Bypass sections keep working. For a section with a subscription, changing it restarts sing-box: a section whose subscription could not be loaded is rejected only while it is protected.",
     "key": "Block this section's traffic instead of sending it directly when the VPN, sing-box or Prokop itself is not running. Applies to forwarded client traffic, survives a Prokop stop, firewall reloads and reboots. Earlier Zapret and Bypass sections keep working. For a section with a subscription, changing it restarts sing-box: a section whose subscription could not be loaded is rejected only while it is protected.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9603"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9687"
     ]
   },
   {
@@ -2071,8 +2085,8 @@
     "call": "Built-in rule sets",
     "key": "Built-in rule sets",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9962",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9982"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10046",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10066"
     ]
   },
   {
@@ -2344,16 +2358,16 @@
     "call": "Cannot save the rule",
     "key": "Cannot save the rule",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10354"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10438"
     ]
   },
   {
     "call": "Cascade connection",
     "key": "Cascade connection",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9453",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9525",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9546"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9537",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9609",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9630"
     ]
   },
   {
@@ -2572,6 +2586,13 @@
     ]
   },
   {
+    "call": "Check timeout, seconds",
+    "key": "Check timeout, seconds",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9524"
+    ]
+  },
+  {
     "call": "Check update",
     "key": "Check update",
     "places": [
@@ -2584,6 +2605,7 @@
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:2995",
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:3419",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9473",
       "src/prokop/tabs/dashboard/initController.ts:1583"
     ]
   },
@@ -3192,7 +3214,7 @@
     "call": "Connect through",
     "key": "Connect through",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9496"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9580"
     ]
   },
   {
@@ -3584,7 +3606,7 @@
     "call": "Current section cannot be used as its own transit section",
     "key": "Current section cannot be used as its own transit section",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9515"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9599"
     ]
   },
   {
@@ -3832,7 +3854,7 @@
     "call": "Device filter",
     "key": "Device filter",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10166"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10250"
     ]
   },
   {
@@ -4225,7 +4247,7 @@
     "call": "DNS through proxy",
     "key": "DNS through proxy",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10536",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10620",
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:597"
     ]
   },
@@ -4275,7 +4297,7 @@
     "call": "Do not apply this section to the specified local IP addresses; matching continues with the next section.",
     "key": "Do not apply this section to the specified local IP addresses; matching continues with the next section.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10201"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10285"
     ]
   },
   {
@@ -4367,7 +4389,7 @@
     "call": "Domain and IP lists",
     "key": "Domain and IP lists",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10121",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10205",
       "src/prokop/tabs/updates/listsUpdate.ts:98"
     ]
   },
@@ -4389,7 +4411,7 @@
     "call": "Domain lists",
     "key": "Domain lists",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10142"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10226"
     ]
   },
   {
@@ -4410,7 +4432,7 @@
     "call": "Domains",
     "key": "Domains",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9891"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9975"
     ]
   },
   {
@@ -4517,7 +4539,7 @@
     "call": "Download components through a section",
     "key": "Download components through a section",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10549",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10633",
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:932"
     ]
   },
@@ -4532,7 +4554,7 @@
     "call": "Download lists through a section",
     "key": "Download lists through a section",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10542",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10626",
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:912"
     ]
   },
@@ -4832,14 +4854,14 @@
     "call": "Enable Mixed Proxy",
     "key": "Enable Mixed Proxy",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9657"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9741"
     ]
   },
   {
     "call": "Enable Mixed Proxy Authentication",
     "key": "Enable Mixed Proxy Authentication",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9743"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9827"
     ]
   },
   {
@@ -4883,6 +4905,13 @@
     "places": [
       "src/prokop/tabs/autotune/initController.ts:794",
       "src/prokop/tabs/updates/initController.ts:1400"
+    ]
+  },
+  {
+    "call": "Enter a code such as 200 or a class such as 2xx",
+    "key": "Enter a code such as 200 or a class such as 2xx",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9502"
     ]
   },
   {
@@ -5016,6 +5045,13 @@
     ]
   },
   {
+    "call": "Enter an http:// or https:// address",
+    "key": "Enter an http:// or https:// address",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9483"
+    ]
+  },
+  {
     "call": "Enter an IP address or subnet, such as 203.0.113.0/24",
     "key": "Enter an IP address or subnet, such as 203.0.113.0/24",
     "places": [
@@ -5110,7 +5146,7 @@
     "call": "Exclude devices",
     "key": "Exclude devices",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10199"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10283"
     ]
   },
   {
@@ -5167,7 +5203,14 @@
     "call": "Excluded devices resolve these names while Prokop is stopped",
     "key": "Excluded devices resolve these names while Prokop is stopped",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9621"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9705"
+    ]
+  },
+  {
+    "call": "Expected HTTP status",
+    "key": "Expected HTTP status",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9492"
     ]
   },
   {
@@ -5195,7 +5238,7 @@
     "call": "Expose this section as a local HTTP+SOCKS proxy",
     "key": "Expose this section as a local HTTP+SOCKS proxy",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9658"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9742"
     ]
   },
   {
@@ -5591,7 +5634,7 @@
     "call": "Forced device routing",
     "key": "Forced device routing",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10186"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10270"
     ]
   },
   {
@@ -5874,6 +5917,13 @@
     "key": "HTTP headers",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:2848"
+    ]
+  },
+  {
+    "call": "HTTP or HTTPS address requested through the server under test.",
+    "key": "HTTP or HTTPS address requested through the server under test.",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9474"
     ]
   },
   {
@@ -6452,7 +6502,7 @@
     "call": "Invalid port number. Must be between 1 and 65535",
     "key": "Invalid port number. Must be between 1 and 65535",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9694",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9778",
       "src/validators/validateShadowsocksUrl.ts:146"
     ]
   },
@@ -6906,7 +6956,7 @@
     "call": "IPs",
     "key": "IPs",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9951"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10035"
     ]
   },
   {
@@ -7156,7 +7206,7 @@
     "call": "Kill-switch status",
     "key": "Kill-switch status",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9640"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9724"
     ]
   },
   {
@@ -7334,7 +7384,7 @@
     "call": "Legacy settings",
     "key": "Legacy settings",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10230"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10314"
     ]
   },
   {
@@ -7644,14 +7694,14 @@
     "call": "Match destination IPs or subnets",
     "key": "Match destination IPs or subnets",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9952"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10036"
     ]
   },
   {
     "call": "Match destination ports. Use a single port or a range",
     "key": "Match destination ports. Use a single port or a range",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10217"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10301"
     ]
   },
   {
@@ -7697,24 +7747,31 @@
     ]
   },
   {
+    "call": "Minimum response size, bytes",
+    "key": "Minimum response size, bytes",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9511"
+    ]
+  },
+  {
     "call": "Mixed Proxy Password",
     "key": "Mixed Proxy Password",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9812"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9896"
     ]
   },
   {
     "call": "Mixed Proxy Port",
     "key": "Mixed Proxy Port",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9675"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9759"
     ]
   },
   {
     "call": "Mixed Proxy Username",
     "key": "Mixed Proxy Username",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9761"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9845"
     ]
   },
   {
@@ -8743,6 +8800,13 @@
     ]
   },
   {
+    "call": "Observe only",
+    "key": "Observe only",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9462"
+    ]
+  },
+  {
     "call": "Observed",
     "key": "Observed",
     "places": [
@@ -8770,6 +8834,7 @@
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/killswitch.js:333",
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/killswitch.js:366",
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/killswitch.js:495",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9461",
       "src/prokop/tabs/autotune/model.ts:17",
       "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:35"
     ]
@@ -9171,7 +9236,7 @@
     "call": "Password cannot be empty",
     "key": "Password cannot be empty",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9854"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9938"
     ]
   },
   {
@@ -9361,23 +9426,23 @@
     "call": "Port %s is already used by %s",
     "key": "Port %s is already used by %s",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9708",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9718",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9731"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9792",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9802",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9815"
     ]
   },
   {
     "call": "Port cannot be empty",
     "key": "Port cannot be empty",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9689"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9773"
     ]
   },
   {
     "call": "Port for the local mixed proxy of this section",
     "key": "Port for the local mixed proxy of this section",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9676"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9760"
     ]
   },
   {
@@ -9399,7 +9464,7 @@
     "call": "Ports",
     "key": "Ports",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10216"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10300"
     ]
   },
   {
@@ -9413,7 +9478,7 @@
     "call": "Post-quantum REALITY key share",
     "key": "Post-quantum REALITY key share",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9923"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10007"
     ]
   },
   {
@@ -10426,7 +10491,7 @@
     "call": "Require a username and password for the local mixed proxy",
     "key": "Require a username and password for the local mixed proxy",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9744"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9828"
     ]
   },
   {
@@ -10441,14 +10506,14 @@
     "call": "Resolve domain names before routing so sing-box can use real destination IPs.",
     "key": "Resolve domain names before routing so sing-box can use real destination IPs.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9865"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9949"
     ]
   },
   {
     "call": "Resolve real IP for routing",
     "key": "Resolve real IP for routing",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9864"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9948"
     ]
   },
   {
@@ -10768,7 +10833,7 @@
     "call": "Retired rule sets",
     "key": "Retired rule sets",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10041"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10125"
     ]
   },
   {
@@ -11063,8 +11128,8 @@
     "call": "Rule sets",
     "key": "Rule sets",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10061",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10096"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10145",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10180"
     ]
   },
   {
@@ -11301,14 +11366,14 @@
     "call": "Select a predefined domain list",
     "key": "Select a predefined domain list",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9963"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10047"
     ]
   },
   {
     "call": "Select a predefined IP rule set from b4geoip-forkop",
     "key": "Select a predefined IP rule set from b4geoip-forkop",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9983"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10067"
     ]
   },
   {
@@ -11330,7 +11395,7 @@
     "call": "Select a transit section",
     "key": "Select a transit section",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9497"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9581"
     ]
   },
   {
@@ -11344,7 +11409,7 @@
     "call": "Select an intermediate section",
     "key": "Select an intermediate section",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9512"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9596"
     ]
   },
   {
@@ -11655,8 +11720,8 @@
     "call": "Service list",
     "key": "Service list",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9966",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10003"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10050",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10087"
     ]
   },
   {
@@ -12018,7 +12083,7 @@
     "call": "Sort by latency",
     "key": "Sort by latency",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9589"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9673"
     ]
   },
   {
@@ -12032,7 +12097,7 @@
     "call": "Sorts servers in this section by lowest latency in the dashboard.",
     "key": "Sorts servers in this section by lowest latency in the dashboard.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9590"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9674"
     ]
   },
   {
@@ -13150,7 +13215,7 @@
     "call": "the direct proxy",
     "key": "the direct proxy",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9720"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9804"
     ]
   },
   {
@@ -13653,7 +13718,7 @@
     "call": "the mixed proxy of rule %s",
     "key": "the mixed proxy of rule %s",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9733"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9817"
     ]
   },
   {
@@ -13794,7 +13859,7 @@
     "call": "the Prokop DNS of devices",
     "key": "the Prokop DNS of devices",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9704"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9788"
     ]
   },
   {
@@ -13808,7 +13873,7 @@
     "call": "the Prokop transparent proxy",
     "key": "the Prokop transparent proxy",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9703"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9787"
     ]
   },
   {
@@ -14034,7 +14099,7 @@
     "call": "The rule applies to the domain and all its subdomains. Use full:, keyword:, or regex: prefixes for exact match, keyword match, or regular expression.",
     "key": "The rule applies to the domain and all its subdomains. Use full:, keyword:, or regex: prefixes for exact match, keyword match, or regular expression.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9892"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9976"
     ]
   },
   {
@@ -14106,21 +14171,21 @@
     "call": "The rule was not removed because the page could not be saved: %s",
     "key": "The rule was not removed because the page could not be saved: %s",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10616"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10700"
     ]
   },
   {
     "call": "The rule was not removed. %s",
     "key": "The rule was not removed. %s",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10591"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10675"
     ]
   },
   {
     "call": "The rule window was closed before the save finished. Nothing was saved.",
     "key": "The rule window was closed before the save finished. Nothing was saved.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10402"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10486"
     ]
   },
   {
@@ -14768,7 +14833,7 @@
     "call": "This rule is selected in Settings for: %s. Choose another section there first.",
     "key": "This rule is selected in Settings for: %s. Choose another section there first.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10553"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10637"
     ]
   },
   {
@@ -15634,7 +15699,14 @@
     "call": "Use another section as an intermediate hop to connect to servers in this section. Does not apply to network interfaces or JSON outbounds.",
     "key": "Use another section as an intermediate hop to connect to servers in this section. Does not apply to network interfaces or JSON outbounds.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9454"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9538"
+    ]
+  },
+  {
+    "call": "Use for switching",
+    "key": "Use for switching",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9463"
     ]
   },
   {
@@ -15751,7 +15823,7 @@
     "call": "Username cannot be empty",
     "key": "Username cannot be empty",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9802"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9886"
     ]
   },
   {
@@ -15841,7 +15913,7 @@
     "key": "VPN kill-switch",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:4543",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9602",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9686",
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:613"
     ]
   },
@@ -16014,7 +16086,7 @@
     "call": "While Prokop is stopped, the kill-switch answers this rule's names with NXDOMAIN for every device, the devices excluded from this rule included: DNS is shared by all devices. With this option the excluded devices of this rule resolve its names through a separate resolver of their own; every other device stays blocked and the firewall part of the kill-switch does not change. While Prokop is stopped, all DNS of these devices goes through that resolver, past the router's own DNS settings: host names without the local domain, address overrides, blocking lists and rebind protection of the router do not apply to them. Each group of excluded devices with different blocked names gets its own resolver with a copy of the block list in memory, at most 4; the devices of further groups stay blocked. Applies from the next successful Prokop start or reload.",
     "key": "While Prokop is stopped, the kill-switch answers this rule's names with NXDOMAIN for every device, the devices excluded from this rule included: DNS is shared by all devices. With this option the excluded devices of this rule resolve its names through a separate resolver of their own; every other device stays blocked and the firewall part of the kill-switch does not change. While Prokop is stopped, all DNS of these devices goes through that resolver, past the router's own DNS settings: host names without the local domain, address overrides, blocking lists and rebind protection of the router do not apply to them. Each group of excluded devices with different blocked names gets its own resolver with a copy of the block list in memory, at most 4; the devices of further groups stay blocked. Applies from the next successful Prokop start or reload.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9622"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9706"
     ]
   },
   {
@@ -16035,14 +16107,14 @@
     "call": "With another action the rule cannot use its cascade setting: saving the rule removes it, and its servers no longer connect through the rule “%s”.",
     "key": "With another action the rule cannot use its cascade setting: saving the rule removes it, and its servers no longer connect through the rule “%s”.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9575"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9659"
     ]
   },
   {
     "call": "With another action the rule cannot use its cascade setting: saving the rule removes the switched-off cascade setting.",
     "key": "With another action the rule cannot use its cascade setting: saving the rule removes the switched-off cascade setting.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9578"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9662"
     ]
   },
   {
@@ -16120,6 +16192,13 @@
     "key": "You can select Output Network Interface, by default autodetect",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:668"
+    ]
+  },
+  {
+    "call": "Your own request that a server must pass, for example to the API of a service that hangs. Priority groups skip a server that fails it and the pin guard leaves it. In the observe mode results only go to the log. A check that could not run says nothing about the server.",
+    "key": "Your own request that a server must pass, for example to the API of a service that hangs. Priority groups skip a server that fails it and the pin guard leaves it. In the observe mode results only go to the log. A check that could not run says nothing about the server.",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9456"
     ]
   },
   {

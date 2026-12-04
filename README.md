@@ -121,6 +121,7 @@ wget -qO- https://asofwar.github.io/prokop/install.sh | sh -s -- --mirror https:
 - **Мониторинг**: живые соединения с правилом, выходом и стратегией DPI.
 - Диагностика различает **наблюдаемые**, **настроенные** и **смоделированные** данные и не выдаёт одно за другое.
 - **Проверка узла без переключения трафика**: запрос через выбранный сервер правила идёт по отдельному локальному входу, а пользовательский выбор, соединения и UCI не меняются. Подробно — в [docs/node-probe.md](docs/node-probe.md).
+- **Прикладные проверки узлов**: правило может задать свой запрос (URL, ожидаемый HTTP-код, минимальный размер ответа), и Priority с защитой ручного выбора учитывают его при переключении. Есть режим наблюдения. Подробно — в [docs/app-check.md](docs/app-check.md).
 
 ### 🔒 Безопасность
 
@@ -237,6 +238,7 @@ wget -qO- https://asofwar.github.io/prokop/install.sh | sh
 | [docs/releases](docs/releases) | заметки ко всем релизам: что изменилось и что проверено |
 | [docs/releases/VERSIONING.md](docs/releases/VERSIONING.md) | нумерация версий и порядок выпуска |
 | [docs/node-probe.md](docs/node-probe.md) | проверка узла правила без переключения пользовательского трафика |
+| [docs/app-check.md](docs/app-check.md) | прикладные проверки узлов для Priority и защиты ручного выбора |
 | [docs/fork-distribution.md](docs/fork-distribution.md) | канал релизов, зеркала, переход с Forkop и пределы схемы |
 | [ops/hosting/README.md](ops/hosting/README.md) | как собирается канал на GitHub Pages |
 | [ops/mirror/README.md](ops/mirror/README.md) | как поднять своё зеркало зависимостей |
