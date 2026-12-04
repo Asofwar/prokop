@@ -13,6 +13,7 @@ let runtime_subscription = require("singbox.subscription");
 let runtime_url = require("core.url");
 let ipv6 = require("core.ipv6");
 let runtime_urltest = require("singbox.urltest");
+let runtime_providers = require("singbox.providers");
 let source_rulesets = require("routing.rulesets");
 let rule_config = require("config.rule");
 let rule_conditions = require("routing.rule_conditions");
@@ -31,6 +32,9 @@ let runtime_supports_xhttp = true;
 // X.Y.Z of sing-box-extended from "1.14.1-extended-2.7.2"; null when the
 // version is not known.
 let runtime_extended_version = null;
+// Issue #11: the servers of subscription rules are named for providers
+// (singbox/providers.uc), which the running core reloads in place.
+let runtime_provider_nodes = false;
 // X.Y.Z of the core ("1.15.0" of "1.15.0-extended-..."), with whether it is
 // a pre-release of that version (alpha, beta, rc); null when unknown.
 let runtime_core_version = null;
@@ -1322,7 +1326,10 @@ function add_subscription_source_with_state(config, section, source_index, sourc
             display_name = node_prefix + " " + display_name;
             base = display_name;
         }
-        let new_tag = unique_tag(base, taken);
+        // A server, not a group of the subscription: "<rule>/<name>", the
+        // tag the core gives it in the rule's provider.
+        let new_tag = unique_tag(runtime_provider_nodes && !subscription_group_outbound(outbound)
+            ? runtime_providers.node_tag(section_name, base) : base, taken);
         taken[new_tag] = true;
         tag_map[base] = new_tag;
         if (as_string(outbound.tag || "") != "")
@@ -3814,6 +3821,7 @@ function generate_config(output_path, service_address, mwan3_active, supports_xh
         source_aware_dns: length(source_aware_dns) > 0
     });
     apply_sing_box_version(config, sing_box_version);
+    runtime_provider_nodes = runtime_providers.active(settings, sing_box_version);
     add_source_aware_dns_support(config, source_aware_dns);
     let taken = reserved_runtime_tag_set(config.outbounds);
     reserve_section_outbound_tags(sections, taken);

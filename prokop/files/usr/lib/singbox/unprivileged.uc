@@ -62,7 +62,9 @@ const MANAGED_ROOTS = [
     getenv("PROKOP_RULESET_CACHE_DIR") || "/etc/prokop/ruleset-cache",
     getenv("PROKOP_PERSISTENT_LIST_CACHE_DIR") || "/etc/prokop/list-cache",
     getenv("PROKOP_RULESET_RUNTIME_CACHE_DIR") || TMP_SING_BOX_FOLDER + "/ruleset-cache",
-    getenv("TMP_RULESET_FOLDER") || TMP_SING_BOX_FOLDER + "/rulesets"
+    getenv("TMP_RULESET_FOLDER") || TMP_SING_BOX_FOLDER + "/rulesets",
+    // The provider files of subscription servers (singbox/providers.uc).
+    getenv("PROKOP_SING_BOX_PROVIDER_DIR") || RUNTIME_STATE_DIR + "/sing-box-providers"
 ];
 // Test only: chown is recorded here instead of done (a test cannot hand a
 // file to another user). Empty in production.

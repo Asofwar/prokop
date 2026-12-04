@@ -623,6 +623,9 @@ msgstr "Применить рекомендуемые"
 msgid "Apply section rules only to the specified local IP addresses"
 msgstr "Применять правила секции только к указанным локальным IP-адресам"
 
+msgid "Apply subscription updates without restarting sing-box"
+msgstr "Применять обновления подписок без перезапуска sing-box"
+
 msgid "Apply the recommended TorrServer settings?"
 msgstr "Применить рекомендуемые настройки TorrServer?"
 
@@ -3211,6 +3214,9 @@ msgstr "Имя, которое отображается в списке уров
 
 msgid "Needs attention"
 msgstr "Требуется внимание"
+
+msgid "Needs sing-box-extended 2.7.3 or newer. The servers of subscription rules are loaded into the running sing-box: an update that adds, removes or changes servers keeps the connections through the other servers. Connections through a removed or changed server may end. An update that adds a server to or removes one from a filtered URLTest or Priority group, or changes more than servers, still restarts sing-box. Turning it on renames the servers inside sing-box once: a server chosen by hand on the dashboard has to be chosen again. Not checked on a router yet."
+msgstr "Нужен sing-box-extended 2.7.3 или новее. Серверы подписок загружаются в работающий sing-box: обновление, которое добавляет, удаляет или меняет серверы, не обрывает соединения через остальные серверы. Соединения через удалённый или изменённый сервер могут завершиться. Если обновление добавляет сервер в URLTest или группу «Приоритет» с фильтром или убирает его оттуда либо меняет не только серверы, sing-box перезапускается, как раньше. При включении серверы внутри sing-box один раз получают новые имена: выбранный вручную сервер нужно выбрать заново. Пока не проверено на роутере."
 
 msgid "Network"
 msgstr "Сеть"
