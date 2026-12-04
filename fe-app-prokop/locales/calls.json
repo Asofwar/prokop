@@ -6395,7 +6395,7 @@
     "key": "Invalid port number. Must be between 1 and 65535",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9694",
-      "src/validators/validateShadowsocksUrl.ts:91"
+      "src/validators/validateShadowsocksUrl.ts:146"
     ]
   },
   {
@@ -6427,73 +6427,75 @@
     ]
   },
   {
+    "call": "Invalid Shadowsocks URL: credentials must be method:password, both non-empty",
+    "key": "Invalid Shadowsocks URL: credentials must be method:password, both non-empty",
+    "places": [
+      "src/validators/validateShadowsocksUrl.ts:83"
+    ]
+  },
+  {
     "call": "Invalid Shadowsocks URL: decoded credentials must contain method:password",
     "key": "Invalid Shadowsocks URL: decoded credentials must contain method:password",
     "places": [
-      "src/validators/validateShadowsocksUrl.ts:38"
+      "src/validators/validateShadowsocksUrl.ts:107"
     ]
   },
   {
     "call": "Invalid Shadowsocks URL: invalid server and port",
     "key": "Invalid Shadowsocks URL: invalid server and port",
     "places": [
-      "src/validators/validateShadowsocksUrl.ts:67"
+      "src/validators/validateShadowsocksUrl.ts:134"
     ]
   },
   {
     "call": "Invalid Shadowsocks URL: missing credentials",
     "key": "Invalid Shadowsocks URL: missing credentials",
     "places": [
-      "src/validators/validateShadowsocksUrl.ts:28"
+      "src/validators/validateShadowsocksUrl.ts:79",
+      "src/validators/validateShadowsocksUrl.ts:164"
     ]
   },
   {
     "call": "Invalid Shadowsocks URL: missing method and password separator \":\"",
     "key": "Invalid Shadowsocks URL: missing method and password separator \":\"",
     "places": [
-      "src/validators/validateShadowsocksUrl.ts:47"
+      "src/validators/validateShadowsocksUrl.ts:98"
     ]
   },
   {
     "call": "Invalid Shadowsocks URL: missing port",
     "key": "Invalid Shadowsocks URL: missing port",
     "places": [
-      "src/validators/validateShadowsocksUrl.ts:84"
+      "src/validators/validateShadowsocksUrl.ts:142"
     ]
   },
   {
     "call": "Invalid Shadowsocks URL: missing server",
     "key": "Invalid Shadowsocks URL: missing server",
     "places": [
-      "src/validators/validateShadowsocksUrl.ts:75"
+      "src/validators/validateShadowsocksUrl.ts:138"
     ]
   },
   {
     "call": "Invalid Shadowsocks URL: missing server address",
     "key": "Invalid Shadowsocks URL: missing server address",
     "places": [
-      "src/validators/validateShadowsocksUrl.ts:59"
+      "src/validators/validateShadowsocksUrl.ts:68",
+      "src/validators/validateShadowsocksUrl.ts:129"
     ]
   },
   {
     "call": "Invalid Shadowsocks URL: must not contain spaces",
     "key": "Invalid Shadowsocks URL: must not contain spaces",
     "places": [
-      "src/validators/validateShadowsocksUrl.ts:17"
+      "src/validators/validateShadowsocksUrl.ts:158"
     ]
   },
   {
     "call": "Invalid Shadowsocks URL: must start with ss://",
     "key": "Invalid Shadowsocks URL: must start with ss://",
     "places": [
-      "src/validators/validateShadowsocksUrl.ts:9"
-    ]
-  },
-  {
-    "call": "Invalid Shadowsocks URL: parsing failed",
-    "key": "Invalid Shadowsocks URL: parsing failed",
-    "places": [
-      "src/validators/validateShadowsocksUrl.ts:97"
+      "src/validators/validateShadowsocksUrl.ts:154"
     ]
   },
   {
@@ -15466,7 +15468,7 @@
     "call": "URL must start with vless://, vmess://, ss://, trojan://, socks4://, socks4a://, socks5://, hysteria2://, hy2://, tuic:// or anytls://",
     "key": "URL must start with vless://, vmess://, ss://, trojan://, socks4://, socks4a://, socks5://, hysteria2://, hy2://, tuic:// or anytls://",
     "places": [
-      "src/validators/validateProxyUrl.ts:47"
+      "src/validators/validateProxyUrl.ts:42"
     ]
   },
   {
@@ -15709,7 +15711,7 @@
       "src/validators/validateIp.ts:49",
       "src/validators/validateOutboundJson.ts:120",
       "src/validators/validatePath.ts:16",
-      "src/validators/validateShadowsocksUrl.ts:101",
+      "src/validators/validateShadowsocksUrl.ts:174",
       "src/validators/validateSocksUrl.ts:75",
       "src/validators/validateSubnet.ts:44",
       "src/validators/validateTrojanUrl.ts:70",
