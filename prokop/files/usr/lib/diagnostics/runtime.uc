@@ -1959,6 +1959,19 @@ function clash_api_request(action, arg1, arg2, arg3, auth) {
         return clash_print_answer(answer);
     }
 
+    // A provider of subscription servers (singbox/providers.uc).
+    if (action == "get_provider") {
+        if (as_string(arg1) == "")
+            return clash_failure("invalid_input", "provider_tag required");
+        let args = clash_curl();
+        for (let item in auth) push(args, item);
+        push(args, base_url + "/providers/proxies/" + clash_urlencode(arg1));
+        let answer = clash_answer(args);
+        if (answer.error == null && (type(answer.value) != "object" || type(answer.value.proxies) != "array"))
+            answer = { error: "clash_api_invalid_response" };
+        return clash_print_answer(answer);
+    }
+
     if (action == "get_connections") {
         let args = clash_curl();
         for (let item in auth) push(args, item);
@@ -2096,6 +2109,7 @@ function clash_api_request(action, arg1, arg2, arg3, auth) {
 
     return clash_failure("invalid_input", "unknown action", { available: [
         "get_proxies",
+        "get_provider",
         "get_connections",
         "get_proxy_latency",
         "get_proxy_latencies",

@@ -639,6 +639,8 @@ wan
 /tmp/cache.db
 [settings.config_path]
 /etc/sing-box/custom.json
+[settings.subscription_hot_update]
+0
 [settings.log_level]
 debug
 [settings.service_listen_address]

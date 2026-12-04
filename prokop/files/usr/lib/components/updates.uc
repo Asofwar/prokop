@@ -71,6 +71,7 @@ const RULE_CONDITION_CACHE_DIR = getenv("PROKOP_RULE_CONDITION_CACHE_DIR") || RU
 const RELOAD_LOCK_DIR = getenv("PROKOP_RELOAD_LOCK_DIR") || "/var/run/prokop.reload.lock";
 const SERVICE_INIT = getenv("PROKOP_SERVICE_INIT") || "/etc/init.d/prokop";
 const PRIORITY_UC = getenv("PROKOP_PRIORITY_UC") || LIB_DIR + "/singbox/priority.uc";
+const PROVIDERS_UC = getenv("PROKOP_PROVIDERS_UC") || LIB_DIR + "/singbox/providers.uc";
 const DNS_FAILOVER_UC = getenv("PROKOP_DNS_FAILOVER_UC") || LIB_DIR + "/singbox/dns_failover.uc";
 const DIAGNOSTICS_UC = getenv("PROKOP_DIAGNOSTICS_UC") || LIB_DIR + "/diagnostics/runtime.uc";
 const RULESET_CACHE_UC = getenv("PROKOP_RULESET_CACHE_UC") || LIB_DIR + "/singbox/ruleset_cache.uc";
@@ -4780,6 +4781,44 @@ function subscription_stop_auxiliary_runtimes() {
     module_success([ PRIORITY_UC, "stop-runtime" ]);
 }
 
+// Issue #11 (singbox/providers.uc): the new servers into the running
+// sing-box, without a restart. "applied": done, config.json committed;
+// "fallback": nothing changed, restart sing-box as before; "stopped": a stop
+// was requested meanwhile; "failed": the previous runtime was restored.
+function subscription_hot_apply(staged_config_path, backup_config_path, transition_timeout) {
+    if (!module_success([ PROVIDERS_UC, "requested" ]))
+        return "fallback";
+    // Priority and DNS failover probe through sing-box and read the section
+    // caches the commit replaces: stopped across it, as for a restart.
+    subscription_stop_auxiliary_runtimes();
+    let status = module_status([ PROVIDERS_UC, "hot-apply", staged_config_path ]);
+    if (status != 0) {
+        if (status != 3)
+            log_message("The previous provider files could not be put back; restarting sing-box with the updated subscriptions", "error");
+        return "fallback";
+    }
+    if (!singbox_runtime_success([ "commit-config-stage", staged_config_path, backup_config_path ])) {
+        log_message("Failed to publish sing-box configuration after subscription update; restoring the previous runtime", "error");
+        if (subscription_restore_previous_runtime(backup_config_path, transition_timeout))
+            subscription_start_auxiliary_runtimes();
+        else
+            log_message("Subscription runtime update rollback failed; sing-box remains stopped", "fatal");
+        return "failed";
+    }
+    if (subscription_stop_requested())
+        return "stopped";
+    if (!subscription_start_auxiliary_runtimes()) {
+        log_message("Failed to restart auxiliary runtimes after subscription update; restoring the previous runtime", "error");
+        subscription_stop_auxiliary_runtimes();
+        if (subscription_restore_previous_runtime(backup_config_path, transition_timeout))
+            subscription_start_auxiliary_runtimes();
+        else
+            log_message("Subscription runtime update rollback failed; sing-box remains stopped", "fatal");
+        return "failed";
+    }
+    return "applied";
+}
+
 function subscription_update_common_locked(force, target_section, target_source_index) {
     subscription_outbounds_changed = false;
     let sing_box_config_path = option(uci_settings(), "config_path", "");
@@ -4833,74 +4872,86 @@ function subscription_update_common_locked(force, target_section, target_source_
         return false;
     }
 
-    module_success([ DNS_FAILOVER_UC, "stop-runtime" ]);
-    module_success([ PRIORITY_UC, "stop-runtime" ]);
     let transition_timeout = as_string(getenv("PROKOP_SING_BOX_RELOAD_PID_TIMEOUT") || "15");
-    if (!service_state_success([ "stop-managed-sing-box-runtime", transition_timeout ])) {
+    let hot = subscription_hot_apply(staged_config_path, backup_config_path, transition_timeout);
+    if (hot == "failed") {
         subscription_discard_config_stage(staged_config_path, backup_config_path);
-        subscription_start_auxiliary_runtimes();
-        log_message("Refusing subscription runtime update: the previous sing-box runtime did not stop safely", "error");
         return false;
     }
-
-    if (!singbox_runtime_success([ "commit-config-stage", staged_config_path, backup_config_path ])) {
-        let restored = subscription_restore_previous_runtime(backup_config_path, transition_timeout);
+    if (hot == "stopped") {
         subscription_discard_config_stage(staged_config_path, backup_config_path);
-        if (restored)
-            subscription_start_auxiliary_runtimes();
-        else
-            log_message("Subscription runtime update rollback failed; sing-box remains stopped", "fatal");
-        log_message("Failed to publish sing-box configuration after subscription update", "error");
-        return false;
-    }
-    // A stop requested while this update held reload.lock tears the runtime
-    // down as soon as the lock is released: leave sing-box stopped.
-    if (subscription_stop_requested()) {
-        subscription_discard_config_stage(staged_config_path, backup_config_path);
-        log_message("Prokop is stopping; the updated subscriptions were saved and sing-box stays stopped", "info");
+        log_message("Prokop is stopping; the updated subscriptions were applied and the workers stay stopped", "info");
         return true;
     }
-    if (!service_state_success([
-        "start-managed-sing-box-runtime",
-        transition_timeout
-    ])) {
-        log_message("Failed to start sing-box after subscription update; restoring the previous runtime", "error");
-        let restored = subscription_restore_previous_runtime(backup_config_path, transition_timeout);
-        subscription_discard_config_stage(staged_config_path, backup_config_path);
-        if (restored)
+    if (hot != "applied") {
+        module_success([ DNS_FAILOVER_UC, "stop-runtime" ]);
+        module_success([ PRIORITY_UC, "stop-runtime" ]);
+        if (!service_state_success([ "stop-managed-sing-box-runtime", transition_timeout ])) {
+            subscription_discard_config_stage(staged_config_path, backup_config_path);
             subscription_start_auxiliary_runtimes();
-        else
-            log_message("Subscription runtime update rollback failed; sing-box remains stopped", "fatal");
-        return false;
-    }
-    // DNS failover and Priority probe through sing-box: start them once its
-    // listeners and the Clash API answer, not as soon as procd has a process.
-    if (!service_state_success([ "wait-single-ready-sing-box-runtime", transition_timeout ])) {
+            log_message("Refusing subscription runtime update: the previous sing-box runtime did not stop safely", "error");
+            return false;
+        }
+
+        if (!singbox_runtime_success([ "commit-config-stage", staged_config_path, backup_config_path ])) {
+            let restored = subscription_restore_previous_runtime(backup_config_path, transition_timeout);
+            subscription_discard_config_stage(staged_config_path, backup_config_path);
+            if (restored)
+                subscription_start_auxiliary_runtimes();
+            else
+                log_message("Subscription runtime update rollback failed; sing-box remains stopped", "fatal");
+            log_message("Failed to publish sing-box configuration after subscription update", "error");
+            return false;
+        }
+        // A stop requested while this update held reload.lock tears the runtime
+        // down as soon as the lock is released: leave sing-box stopped.
         if (subscription_stop_requested()) {
             subscription_discard_config_stage(staged_config_path, backup_config_path);
-            log_message("Prokop is stopping; the updated subscriptions were saved and the workers stay stopped", "info");
+            log_message("Prokop is stopping; the updated subscriptions were saved and sing-box stays stopped", "info");
             return true;
         }
-        log_message("sing-box did not become ready after subscription update; restoring the previous runtime", "error");
-        let restored = subscription_restore_previous_runtime(backup_config_path, transition_timeout);
-        subscription_discard_config_stage(staged_config_path, backup_config_path);
-        if (restored)
-            subscription_start_auxiliary_runtimes();
-        else
-            log_message("Subscription runtime update rollback failed; sing-box remains stopped", "fatal");
-        return false;
-    }
+        if (!service_state_success([
+            "start-managed-sing-box-runtime",
+            transition_timeout
+        ])) {
+            log_message("Failed to start sing-box after subscription update; restoring the previous runtime", "error");
+            let restored = subscription_restore_previous_runtime(backup_config_path, transition_timeout);
+            subscription_discard_config_stage(staged_config_path, backup_config_path);
+            if (restored)
+                subscription_start_auxiliary_runtimes();
+            else
+                log_message("Subscription runtime update rollback failed; sing-box remains stopped", "fatal");
+            return false;
+        }
+        // DNS failover and Priority probe through sing-box: start them once its
+        // listeners and the Clash API answer, not as soon as procd has a process.
+        if (!service_state_success([ "wait-single-ready-sing-box-runtime", transition_timeout ])) {
+            if (subscription_stop_requested()) {
+                subscription_discard_config_stage(staged_config_path, backup_config_path);
+                log_message("Prokop is stopping; the updated subscriptions were saved and the workers stay stopped", "info");
+                return true;
+            }
+            log_message("sing-box did not become ready after subscription update; restoring the previous runtime", "error");
+            let restored = subscription_restore_previous_runtime(backup_config_path, transition_timeout);
+            subscription_discard_config_stage(staged_config_path, backup_config_path);
+            if (restored)
+                subscription_start_auxiliary_runtimes();
+            else
+                log_message("Subscription runtime update rollback failed; sing-box remains stopped", "fatal");
+            return false;
+        }
 
-    if (!subscription_start_auxiliary_runtimes()) {
-        log_message("Failed to restart auxiliary runtimes after subscription update; restoring the previous runtime", "error");
-        subscription_stop_auxiliary_runtimes();
-        let restored = subscription_restore_previous_runtime(backup_config_path, transition_timeout);
-        subscription_discard_config_stage(staged_config_path, backup_config_path);
-        if (restored)
-            subscription_start_auxiliary_runtimes();
-        else
-            log_message("Subscription runtime update rollback failed; sing-box remains stopped", "fatal");
-        return false;
+        if (!subscription_start_auxiliary_runtimes()) {
+            log_message("Failed to restart auxiliary runtimes after subscription update; restoring the previous runtime", "error");
+            subscription_stop_auxiliary_runtimes();
+            let restored = subscription_restore_previous_runtime(backup_config_path, transition_timeout);
+            subscription_discard_config_stage(staged_config_path, backup_config_path);
+            if (restored)
+                subscription_start_auxiliary_runtimes();
+            else
+                log_message("Subscription runtime update rollback failed; sing-box remains stopped", "fatal");
+            return false;
+        }
     }
     subscription_discard_config_stage(staged_config_path, backup_config_path);
     // This update applied the sing-box configuration only. A reload queued

@@ -832,6 +832,19 @@ function createSettingsContent(sections, capabilities) {
   o.default = "0";
   o.rmempty = false;
 
+  // Subscription servers in providers of the running sing-box
+  // (singbox/providers.uc), off by default.
+  o = sections.service.option(
+    form.Flag,
+    "subscription_hot_update",
+    _("Apply subscription updates without restarting sing-box"),
+    _(
+      "Needs sing-box-extended 2.7.3 or newer. The servers of subscription rules are loaded into the running sing-box: an update that adds, removes or changes servers keeps the connections through the other servers. Connections through a removed or changed server may end. An update that adds a server to or removes one from a filtered URLTest or Priority group, or changes more than servers, still restarts sing-box. Turning it on renames the servers inside sing-box once: a server chosen by hand on the dashboard has to be chosen again. Not checked on a router yet.",
+    ),
+  );
+  o.default = "0";
+  o.rmempty = false;
+
   o = sections.network.option(
     form.Flag,
     "disable_quic",

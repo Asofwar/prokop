@@ -170,6 +170,7 @@ export const UCI_SAFE_OPTIONS = new Set([
   'sing_box_unprivileged',
   'sort_by_latency',
   'source_network_interfaces',
+  'subscription_hot_update',
   'subscription_update_enabled',
   'subscription_update_interval',
   'switch_to_faster_same_priority',
