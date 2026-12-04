@@ -139,6 +139,7 @@ export const UCI_SAFE_OPTIONS = new Set([
   'name',
   'nfqws_first_packets',
   'node_prefix',
+  'node_probe',
   'notify_enabled',
   'notify_on_node',
   'notify_on_rollback',

@@ -2060,6 +2060,10 @@ function append_sing_box_rule_signature_body(body, section, sections) {
         // reload rewrites; only when on, so other rules keep their signature.
         if (bool_option_value(section, "pin_guard", false) == "1")
             body = signature_add_value(body, prefix + ".pin_guard", "1");
+        // Issue #8: the node probe adds a selector and an inbound; only when
+        // on, so other rules keep their signature.
+        if (bool_option_value(section, "node_probe", false) == "1")
+            body = signature_add_value(body, prefix + ".node_probe", "1");
         body = signature_add_value(body, prefix + ".urltest_enabled", bool_option_value(section, "urltest_enabled", false));
         body = signature_add_value(body, prefix + ".detect_server_country", normalize_detect_server_country_method(option(section, "detect_server_country", "flag_emoji")));
         body = signature_add_value(body, prefix + ".urltest_check_interval", section_urltest_check_interval(section));

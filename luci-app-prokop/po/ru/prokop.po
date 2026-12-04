@@ -3023,6 +3023,9 @@ msgstr "Устаревшие настройки"
 msgid "less than a minute"
 msgstr "меньше минуты"
 
+msgid "Lets a check go through one chosen server of this rule while the rule keeps its own server, its connections and settings. Adds a proxy on 127.0.0.1 used only by the commands prokop node_probe_check and prokop node_probe_lease."
+msgstr "Позволяет проверить запрос через выбранный сервер правила, пока само правило остаётся на своём сервере, со своими соединениями и настройками. Добавляет прокси на 127.0.0.1, которым пользуются только команды prokop node_probe_check и prokop node_probe_lease."
+
 msgid "Level"
 msgstr "Уровень"
 
@@ -3403,6 +3406,9 @@ msgstr "Состояние узлов"
 
 msgid "Node list is empty"
 msgstr "Список узлов пуст"
+
+msgid "Node probe for diagnostics"
+msgstr "Диагностическая проверка узлов"
 
 msgid "Nodes"
 msgstr "Узлы"
