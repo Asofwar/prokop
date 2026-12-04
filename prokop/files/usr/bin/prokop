@@ -105,6 +105,13 @@ function show_help() {
     print("    get_ui_state            Get lightweight UI service/action state in JSON format\n");
     print("    get_health_status       Get sanitized service and recovery health in JSON format\n");
     print("    route_trace             Trace safe observed router routing stages\n");
+    print("    node_probe_list [rule]  List the rules with a node probe and the nodes of each\n");
+    print("    node_probe_check <rule> <node> [url] [expect] [min_bytes] [max_time]\n");
+    print("                            Check one node of a rule without moving its traffic\n");
+    print("    node_probe_lease <rule> <node> [seconds]\n");
+    print("                            Route the node probe of a rule through one node for a while\n");
+    print("    node_probe_release <rule> [lease]\n");
+    print("                            End a node probe lease and close its connections\n");
     print("    device_traffic          Get per-device traffic counters in JSON format\n");
     print("    config_snapshot_create Create a manual configuration snapshot\n");
     print("    config_snapshot_list   List snapshot metadata\n");
@@ -215,6 +222,10 @@ function command_spec(command) {
         route_trace: [ "diagnostics/route_trace.uc", "trace", 4 ],
         device_policy_status: [ "diagnostics/alice.uc", "get-alice-devices", 0 ],
         priority_health: [ "singbox/priority.uc", "health-status", 0 ],
+        node_probe_list: [ "singbox/node_probe.uc", "list", 1 ],
+        node_probe_check: [ "singbox/node_probe.uc", "check", 6 ],
+        node_probe_lease: [ "singbox/node_probe.uc", "lease", 3 ],
+        node_probe_release: [ "singbox/node_probe.uc", "release", 2 ],
         profiles_list: [ "experiments/profiles.uc", "list", 0 ],
         profile_save: [ "experiments/profiles.uc", "save", 1 ],
         profile_activate: [ "experiments/profiles.uc", "activate", 1 ],
@@ -333,7 +344,7 @@ const ALLOWED_DURING_FULL_UNINSTALL = [
     "get_dashboard_runtime_metadata", "route_trace", "device_traffic", "connectivity_test", "global_check", "support_report",
     "config_snapshot_list", "config_snapshot_diff", "service_action_status", "latency_test_status",
     "component_action_status", "subscription_update_status", "get_list_update_status", "component_update_check_cache",
-    "core_releases", "device_policy_status", "priority_health", "profiles_list", "profile_diff", "smart_detect_status",
+    "core_releases", "device_policy_status", "priority_health", "node_probe_list", "profiles_list", "profile_diff", "smart_detect_status",
     "prokop_releases", "autotune_status", "autotune_target", "autotune_groups", "autotune_list_domains",
     "autotune_run_status", "validate_nfqws_strategy_json", "validate_nfqws2_strategy_json",
     "validate_byedpi_strategy_json", "notify_status"

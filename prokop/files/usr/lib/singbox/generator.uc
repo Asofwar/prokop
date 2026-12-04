@@ -44,7 +44,12 @@ let runtime_core_version = null;
 // test. Live traffic never goes through it.
 const PRIORITY_PROBE_PORT_FIRST = 4580;
 const PRIORITY_PROBE_MAX = 16;
+// Issue #8: the node probe of a rule (option node_probe, singbox/node_probe.uc)
+// listens on the loopback address from here on, one port per rule.
+const NODE_PROBE_PORT_FIRST = 4620;
+const NODE_PROBE_MAX = 16;
 let priority_probes = [];
+let node_probes = [];
 let runtime_supports_dns_response_matching = false;
 // sing-box 1.14 and newer: remote rule sets download through a top-level
 // HTTP client (apply_http_clients) instead of the deprecated
@@ -1950,6 +1955,38 @@ function add_priority_group_outbound(config, section, group_id, urltest_candidat
     };
 }
 
+// Issue #8, opt-in per rule: a probe selector holding every node of the rule
+// and a mixed inbound on the loopback address routed to it, so a request can
+// go through a chosen node while the rule's selector stays where it is
+// (singbox/node_probe.uc). The tag ends in "-out-probe" like the payload
+// probe of a Priority group: the stop capture never saves it as a choice.
+function add_node_probe(config, section, selector_tags, state) {
+    if (!bool_option(section, "node_probe", false))
+        return;
+    let nodes = unique_string_array(selector_tags);
+    if (length(nodes) == 0)
+        return;
+    if (length(node_probes) >= NODE_PROBE_MAX)
+        runtime_generate_unsupported("at most " + NODE_PROBE_MAX + " rules can have a node probe");
+    let section_name = section[".name"];
+    let probe = {
+        section: section_name,
+        tag: outbound_tag(section_name) + "-probe",
+        inbound: runtime_constants.inbound_tag("node-probe-" + section_name),
+        port: NODE_PROBE_PORT_FIRST + length(node_probes)
+    };
+    push(node_probes, probe);
+    push(config.outbounds, {
+        type: "selector",
+        tag: probe.tag,
+        outbounds: nodes,
+        default: nodes[0],
+        interrupt_exist_connections: true
+    });
+    if (type(state) == "object")
+        state.nodeProbe = probe;
+}
+
 function add_proxy_selector(config, section, selector_tags, urltest_candidate_tags, state) {
     let section_name = section[".name"];
     let selector_tag = outbound_tag(section_name);
@@ -2016,6 +2053,8 @@ function add_proxy_selector(config, section, selector_tags, urltest_candidate_ta
         default: selector_default,
         interrupt_exist_connections: true
     });
+
+    add_node_probe(config, section, selector_tags, state);
 }
 
 function outbound_detour_tag_for_section(section) {
@@ -2111,6 +2150,11 @@ function add_service_mixed_proxy_inbound(config, tag_name, listen_port, outbound
 
 function add_priority_probe_inbounds(config) {
     for (let probe in priority_probes)
+        add_service_mixed_proxy_inbound(config, probe.inbound, probe.port, probe.tag);
+}
+
+function add_node_probe_inbounds(config) {
+    for (let probe in node_probes)
         add_service_mixed_proxy_inbound(config, probe.inbound, probe.port, probe.tag);
 }
 
@@ -3588,6 +3632,10 @@ function reserve_section_outbound_tags(sections, taken) {
         if (!connections.is_connections_action(action))
             continue;
 
+        // The node probe selector (issue #8): a node of the same name gets
+        // another tag, as for a Priority probe (SB-12).
+        if (bool_option(section, "node_probe", false))
+            taken[outbound_tag(section[".name"]) + "-probe"] = true;
         for (let urltest_id in connections.urltests(section))
             taken[urltest_outbound_tag(section[".name"], urltest_id)] = true;
         for (let group_id in connections.priority_groups(section)) {
@@ -3753,6 +3801,7 @@ function apply_http_clients(config) {
 
 function generate_config(output_path, service_address, mwan3_active, supports_xhttp, deferred_sections, sing_box_version) {
     priority_probes = [];
+    node_probes = [];
     runtime_dpi_route_options = {};
     runtime_supports_xhttp = supports_xhttp == null || as_string(supports_xhttp) == ""
         ? true
@@ -3786,6 +3835,7 @@ function generate_config(output_path, service_address, mwan3_active, supports_xh
     add_service_mixed_proxy(config, settings, sections);
     add_notify_service_mixed_proxy(config, settings);
     add_priority_probe_inbounds(config);
+    add_node_probe_inbounds(config);
     for (let section in sections)
         add_mixed_proxy_for_section(config, section, service_address);
 

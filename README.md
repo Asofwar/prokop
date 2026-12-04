@@ -120,6 +120,7 @@ wget -qO- https://asofwar.github.io/prokop/install.sh | sh -s -- --mirror https:
 - **Диагностика**: проверки DNS, TCP, HTTP и HTTPS, FakeIP, маршрутов и подключений; проверка маршрута для домена или адреса; отчёт для поддержки одной кнопкой (с предупреждением о приватных данных).
 - **Мониторинг**: живые соединения с правилом, выходом и стратегией DPI.
 - Диагностика различает **наблюдаемые**, **настроенные** и **смоделированные** данные и не выдаёт одно за другое.
+- **Проверка узла без переключения трафика**: запрос через выбранный сервер правила идёт по отдельному локальному входу, а пользовательский выбор, соединения и UCI не меняются. Подробно — в [docs/node-probe.md](docs/node-probe.md).
 
 ### 🔒 Безопасность
 
@@ -235,6 +236,7 @@ wget -qO- https://asofwar.github.io/prokop/install.sh | sh
 |---|---|
 | [docs/releases](docs/releases) | заметки ко всем релизам: что изменилось и что проверено |
 | [docs/releases/VERSIONING.md](docs/releases/VERSIONING.md) | нумерация версий и порядок выпуска |
+| [docs/node-probe.md](docs/node-probe.md) | проверка узла правила без переключения пользовательского трафика |
 | [docs/fork-distribution.md](docs/fork-distribution.md) | канал релизов, зеркала, переход с Forkop и пределы схемы |
 | [ops/hosting/README.md](ops/hosting/README.md) | как собирается канал на GitHub Pages |
 | [ops/mirror/README.md](ops/mirror/README.md) | как поднять своё зеркало зависимостей |

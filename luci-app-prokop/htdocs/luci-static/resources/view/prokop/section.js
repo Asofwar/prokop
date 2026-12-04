@@ -9430,6 +9430,22 @@ function createSectionContent(section) {
   o.modalonly = true;
   o.depends({ action: "connection", urltest: /\S/ });
 
+  // Issue #8: a loopback-only path through one chosen node of the rule, for
+  // diagnostics (singbox/node_probe.uc); off by default.
+  o = section.taboption(
+    "target",
+    form.Flag,
+    "node_probe",
+    _("Node probe for diagnostics"),
+    _(
+      "Lets a check go through one chosen server of this rule while the rule keeps its own server, its connections and settings. Adds a proxy on 127.0.0.1 used only by the commands prokop node_probe_check and prokop node_probe_lease.",
+    ),
+  );
+  o.default = "0";
+  o.rmempty = true;
+  o.modalonly = true;
+  o.depends("action", "connection");
+
   o = section.taboption(
     "target",
     form.Flag,
