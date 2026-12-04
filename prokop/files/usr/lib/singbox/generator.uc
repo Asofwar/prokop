@@ -4,6 +4,7 @@ let fs = require("fs");
 let common = require("core.common");
 let uci_core = require("core.uci");
 let runtime_constants = require("singbox.constants");
+let probe_verdict = require("singbox.probe_verdict");
 let runtime_country = require("singbox.country");
 let runtime_dns = require("singbox.dns");
 let runtime_route = require("singbox.route");
@@ -1890,6 +1891,26 @@ function add_urltest_outbound(config, section, urltest_id, urltest_candidate_tag
     };
 }
 
+// Issue #10: the application check of a rule (option app_check observe or
+// enforce with app_check_url and the rest), or null when it is off.
+function app_check_of(section) {
+    return probe_verdict.app_check_profile(section[".name"], (name, fallback) => option(section, name, fallback));
+}
+
+// A Priority group gets a payload probe (C15) for its own payload check and
+// for the application check of its rule: both go through it.
+function priority_probe_wanted(section, group_id) {
+    return connections.priority_group_payload_check(section, group_id) || app_check_of(section) != null;
+}
+
+// The node probe of a rule (issue #8): asked for by node_probe, and made for
+// the application check of a pin guard (issue #10), which confirms a node
+// through it.
+function node_probe_wanted(section) {
+    return bool_option(section, "node_probe", false) ||
+        (bool_option(section, "pin_guard", false) && app_check_of(section) != null);
+}
+
 function add_priority_group_outbound(config, section, group_id, urltest_candidate_tags, state) {
     let section_name = section[".name"];
     let levels = priority_levels_with_outbounds(group_id, urltest_candidate_tags, state);
@@ -1905,7 +1926,7 @@ function add_priority_group_outbound(config, section, group_id, urltest_candidat
     };
 
     let probe = null;
-    if (connections.priority_group_payload_check(section, group_id) && length(outbounds) > 0) {
+    if (priority_probe_wanted(section, group_id) && length(outbounds) > 0) {
         if (length(priority_probes) >= PRIORITY_PROBE_MAX)
             runtime_generate_unsupported("at most " + PRIORITY_PROBE_MAX + " priority groups can check payload");
         probe = {
@@ -1938,7 +1959,8 @@ function add_priority_group_outbound(config, section, group_id, urltest_candidat
         fastest_check_interval: connections.priority_group_fastest_check_interval(section, group_id),
         interrupt_exist_connections: connections.priority_group_interrupt_exist_connections(section, group_id),
         pin_dashboard: connections.priority_group_pin_dashboard(section, group_id),
-        payload_check: probe != null,
+        payload_check: probe != null && connections.priority_group_payload_check(section, group_id),
+        app_check: probe != null ? app_check_of(section) : null,
         probe_tag: probe != null ? probe.tag : "",
         probe_port: probe != null ? probe.port : 0,
         outbounds,
@@ -1961,7 +1983,7 @@ function add_priority_group_outbound(config, section, group_id, urltest_candidat
 // (singbox/node_probe.uc). The tag ends in "-out-probe" like the payload
 // probe of a Priority group: the stop capture never saves it as a choice.
 function add_node_probe(config, section, selector_tags, state) {
-    if (!bool_option(section, "node_probe", false))
+    if (!node_probe_wanted(section))
         return;
     let nodes = unique_string_array(selector_tags);
     if (length(nodes) == 0)
@@ -2057,6 +2079,12 @@ function add_proxy_selector(config, section, selector_tags, urltest_candidate_ta
     });
 
     add_node_probe(config, section, selector_tags, state);
+
+    // Issue #10: the pin guard of a rule with an application check checks
+    // the chosen server and confirms the fallback through the node probe.
+    let app_check = app_check_of(section);
+    if (app_check != null && type(state) == "object" && state.pinGuard != null && state.nodeProbe != null)
+        state.pinGuard.appCheck = app_check;
 }
 
 function outbound_detour_tag_for_section(section) {
@@ -3636,7 +3664,7 @@ function reserve_section_outbound_tags(sections, taken) {
 
         // The node probe selector (issue #8): a node of the same name gets
         // another tag, as for a Priority probe (SB-12).
-        if (bool_option(section, "node_probe", false))
+        if (node_probe_wanted(section))
             taken[outbound_tag(section[".name"]) + "-probe"] = true;
         for (let urltest_id in connections.urltests(section))
             taken[urltest_outbound_tag(section[".name"], urltest_id)] = true;
@@ -3644,7 +3672,7 @@ function reserve_section_outbound_tags(sections, taken) {
             taken[priority_outbound_tag(section[".name"], group_id)] = true;
             // Its payload probe selector (C15): a node of the same name
             // gets another tag instead of a duplicate one (SB-12).
-            if (connections.priority_group_payload_check(section, group_id))
+            if (priority_probe_wanted(section, group_id))
                 taken[priority_outbound_tag(section[".name"], group_id) + "-probe"] = true;
         }
     }

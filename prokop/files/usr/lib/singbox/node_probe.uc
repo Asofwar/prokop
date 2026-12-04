@@ -44,6 +44,8 @@ let write_json = common.write_json;
 let array_or_empty = common.array_or_empty;
 let object_or_empty = common.object_or_empty;
 let shell_quote = common.shell_quote;
+let verdicts = require("singbox.probe_verdict");
+let classify = verdicts.classify;
 
 const LIB_DIR = getenv("PROKOP_LIB") || "/usr/lib/prokop";
 const RUNTIME_STATE_DIR = getenv("PROKOP_RUNTIME_STATE_DIR") || "/var/run/prokop";
@@ -53,8 +55,8 @@ const NODE_PROBE_UC = getenv("PROKOP_NODE_PROBE_UC") || LIB_DIR + "/singbox/node
 const DIAGNOSTICS_UC = getenv("PROKOP_DIAGNOSTICS_UC") || LIB_DIR + "/diagnostics/runtime.uc";
 const SERVICE_ADDRESS = getenv("SB_SERVICE_MIXED_INBOUND_ADDRESS") || "127.0.0.1";
 
-const DEFAULT_URL = "https://www.gstatic.com/generate_204";
-const DEFAULT_EXPECT = "2xx";
+const DEFAULT_URL = verdicts.DEFAULT_URL;
+const DEFAULT_EXPECT = verdicts.DEFAULT_EXPECT;
 const DEFAULT_MAX_TIME = 20;
 const MAX_TIME_LIMIT = 300;
 const DEFAULT_LEASE_SECONDS = 60;
@@ -283,53 +285,6 @@ function resolve(section, node) {
     return { probe, pool };
 }
 
-// An expected status: a code (204) or a class with x for any digit (2xx).
-function valid_expect(expect) {
-    return match(as_string(expect), /^[1-5][0-9x][0-9x]$/) != null;
-}
-
-function status_matches(code, expect) {
-    code = as_string(code);
-    expect = as_string(expect);
-    if (length(code) != 3)
-        return false;
-    for (let i = 0; i < 3; i++)
-        if (substr(expect, i, 1) != "x" && substr(expect, i, 1) != substr(code, i, 1))
-            return false;
-    return true;
-}
-
-// The verdict of one curl run through the probe: its exit status and its
-// "-w '%{http_code} %{size_download} %{time_total}'" output.
-function classify(curl_status, output, expect, min_bytes) {
-    curl_status = int(curl_status);
-    let fields = split(trim(as_string(output)), " ");
-    let result = {
-        http_code: as_string(fields[0] || ""),
-        bytes: int(fields[1] || 0),
-        seconds: length(fields) > 2 ? fields[2] * 1.0 : null,
-        curl_exit: curl_status
-    };
-    if (curl_status == 0) {
-        if (!status_matches(result.http_code, expect))
-            return { status: "failure", reason: "http_status", ...result };
-        if (result.bytes < int(min_bytes))
-            return { status: "failure", reason: "short_body", ...result };
-        return { status: "success", reason: "", ...result };
-    }
-    // The probe inbound itself did not answer: sing-box, not the node.
-    if (curl_status == 5 || curl_status == 7)
-        return { status: "inconclusive", reason: "probe_inbound_unreachable", ...result };
-    // curl could not run, or failed on its own side.
-    if (curl_status == 126 || curl_status == 127)
-        return { status: "inconclusive", reason: "curl_missing", ...result };
-    if (index([ 1, 2, 3, 4, 23, 26, 27, 43, 48 ], curl_status) >= 0 || curl_status > 100)
-        return { status: "inconclusive", reason: "curl_error", ...result };
-    if (curl_status == 28)
-        return { status: "failure", reason: "timeout", ...result };
-    return { status: "failure", reason: "transfer_failed", ...result };
-}
-
 function outcome_exit(outcome) {
     return outcome == "success" ? EXIT_SUCCESS : outcome == "failure" ? EXIT_FAILURE : EXIT_INCONCLUSIVE;
 }
@@ -340,25 +295,12 @@ function inconclusive(reason, extra) {
     return EXIT_INCONCLUSIVE;
 }
 
-function curl_through(probe, url, max_time) {
-    let command = join(" ", map([ "curl", "-sS", "-o", "/dev/null",
-        "-w", "%{http_code} %{size_download} %{time_total}",
-        "--max-time", as_string(max_time),
-        "-x", proxy_address(probe), url ], shell_quote));
-    let pipe = fs.popen(command + " 2>/dev/null", "r");
-    if (pipe == null)
-        return { status: 127, output: "" };
-    let output = as_string(pipe.read("all") || "");
-    let status = pipe.close();
-    return { status: type(status) == "int" ? status : 127, output };
-}
-
 function check(section, node, url, expect, min_bytes, max_time) {
     url = trim(as_string(url)) || DEFAULT_URL;
     expect = lc(trim(as_string(expect))) || DEFAULT_EXPECT;
-    min_bytes = bounded_int(min_bytes, 0, 0, 1073741824);
+    min_bytes = bounded_int(min_bytes, 0, 0, verdicts.MIN_BYTES_LIMIT);
     max_time = bounded_int(max_time, DEFAULT_MAX_TIME, 1, MAX_TIME_LIMIT);
-    if (match(url, /^https?:\/\/[^[:space:]]+$/) == null || !valid_expect(expect) ||
+    if (!verdicts.valid_url(url) || !verdicts.valid_expect(expect) ||
         min_bytes == null || max_time == null)
         return inconclusive("invalid_input");
 
@@ -374,8 +316,7 @@ function check(section, node, url, expect, min_bytes, max_time) {
     if (!point_probe(probe, node))
         verdict = { status: "inconclusive", reason: "probe_not_switched" };
     else {
-        let run = curl_through(probe, url, max_time);
-        verdict = classify(run.status, run.output, expect, min_bytes);
+        verdict = verdicts.request(fs, proxy_address(probe), url, expect, min_bytes, max_time);
     }
     release_lease(probe, acquired.lease.id);
     write_json({ ...verdict, section: probe.section, node, url, expect, min_bytes });

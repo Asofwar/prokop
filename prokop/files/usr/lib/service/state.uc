@@ -2074,6 +2074,14 @@ function append_sing_box_rule_signature_body(body, section, sections) {
         // on, so other rules keep their signature.
         if (bool_option_value(section, "node_probe", false) == "1")
             body = signature_add_value(body, prefix + ".node_probe", "1");
+        // Issue #10: the application check of the rule, read by the Priority
+        // and pin guard workers from the section cache; only when on.
+        let app_check_mode = lc(trim(option(section, "app_check", "off")));
+        if (app_check_mode == "observe" || app_check_mode == "enforce") {
+            body = signature_add_value(body, prefix + ".app_check", app_check_mode);
+            for (let name in [ "app_check_url", "app_check_expect", "app_check_min_bytes", "app_check_max_time" ])
+                body = signature_add_value(body, prefix + "." + name, option(section, name, ""));
+        }
         body = signature_add_value(body, prefix + ".urltest_enabled", bool_option_value(section, "urltest_enabled", false));
         body = signature_add_value(body, prefix + ".detect_server_country", normalize_detect_server_country_method(option(section, "detect_server_country", "flag_emoji")));
         body = signature_add_value(body, prefix + ".urltest_check_interval", section_urltest_check_interval(section));

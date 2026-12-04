@@ -65,6 +65,10 @@ export const SING_BOX_MASKED_KEYS = new Set([
 export const UCI_SAFE_OPTIONS = new Set([
   'action',
   'active_check_interval',
+  'app_check',
+  'app_check_expect',
+  'app_check_max_time',
+  'app_check_min_bytes',
   'applied_migrations',
   'auto_hwid',
   'auto_user_agent',

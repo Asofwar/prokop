@@ -158,7 +158,8 @@ const UCI_MASKED_VALUE = "MASKED";
 // Prokop's own files. Links, credentials, DNS servers, user domains/IPs and
 // raw DPI strategies are deliberately absent.
 let uci_safe_options = {
-    action: true, active_check_interval: true, applied_migrations: true, auto_hwid: true,
+    action: true, active_check_interval: true, app_check: true, app_check_expect: true, app_check_max_time: true,
+    app_check_min_bytes: true, applied_migrations: true, auto_hwid: true,
     auto_user_agent: true, badwan_monitored_interfaces: true, badwan_reload_delay: true,
     cache_path: true, check_interval: true, check_timeout: true, community_lists: true,
     component_update_check_enabled: true, component_update_check_interval: true,

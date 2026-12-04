@@ -34,10 +34,26 @@
 // it is the fastest. The user chooses the server again on the dashboard,
 // which clears the record. After a reboot the saved choice comes back and
 // the guard checks it again from the start.
+//
+// Application check (issue #10). A rule with option app_check (observe or
+// enforce, singbox/probe_verdict.uc) also gets a node probe (issue #8); the
+// guard then runs the rule's own request through the chosen server with
+// node_probe.uc check after its delay check passed, at most every
+// APP_RECHECK_SECONDS while it keeps passing. Its verdict:
+//   success       the check passed;
+//   failure       in the enforce mode a failed check like a failed delay
+//                 test; in the observe mode only logged;
+//   inconclusive  the check itself did not run (another lease of the probe,
+//                 the Clash API, curl): the delay check decides alone.
+// In the enforce mode the switch waits for the fallback: the server its
+// URLTest group holds must not fail the same check. When it fails, the
+// guard stays and tries again at the next failed check; when the check of
+// the fallback is inconclusive, the guard switches as it does without one.
 
 let fs = require("fs");
 let common = require("core.common");
 let process_identity = require("core.process_identity");
+let probe_verdict = require("singbox.probe_verdict");
 
 let as_string = common.as_string;
 let read_json_file = common.read_json_file;
@@ -51,10 +67,12 @@ const PID_FILE = getenv("PROKOP_PIN_GUARD_PID_FILE") || RUNTIME_STATE_DIR + "/pi
 const EVENTS_FILE = getenv("PROKOP_PIN_GUARD_EVENTS_FILE") || RUNTIME_STATE_DIR + "/pin-guard.json";
 const PIN_GUARD_UC = getenv("PROKOP_PIN_GUARD_UC") || LIB_DIR + "/singbox/pin_guard.uc";
 const DIAGNOSTICS_UC = getenv("PROKOP_DIAGNOSTICS_UC") || LIB_DIR + "/diagnostics/runtime.uc";
+const NODE_PROBE_UC = getenv("PROKOP_NODE_PROBE_UC") || LIB_DIR + "/singbox/node_probe.uc";
 
 const FAILURES_TO_SWITCH = 3;
 const CHECK_INTERVAL_MS = int(getenv("PROKOP_PIN_GUARD_INTERVAL_MS") || "20000");
 const CHECK_TIMEOUT_MS = "5000";
+const APP_RECHECK_SECONDS = int(getenv("PROKOP_PIN_GUARD_APP_RECHECK_SECONDS") || "60");
 // Tests only: the worker stops after this many checks.
 const CYCLES = int(getenv("PROKOP_PIN_GUARD_CYCLES") || "0");
 
@@ -109,7 +127,8 @@ function guards_from_cache() {
         let selector = as_string(guard.selector);
         let fallback = as_string(guard.fallback);
         if (selector != "" && fallback != "" && selector != fallback)
-            push(result, { section: as_string(guard.section), selector, fallback, url: as_string(guard.url) });
+            push(result, { section: as_string(guard.section), selector, fallback, url: as_string(guard.url),
+                appCheck: probe_verdict.normalize_app_check(guard.appCheck) });
     }
     return result;
 }
@@ -157,7 +176,82 @@ function last_history(proxy) {
     return length(history) > 0 ? object_or_empty(history[length(history) - 1]) : {};
 }
 
-// One check of one guarded rule. state: { node, failures, seen }.
+function uptime() {
+    return int(clock(true)[0]);
+}
+
+// The application check of the rule through one server, by the node probe
+// of the rule: success, failure or inconclusive, with its reason.
+function app_check(guard, node) {
+    let check = guard.appCheck;
+    let pipe = fs.popen(command_from_args([ "ucode", "-L", LIB_DIR, NODE_PROBE_UC, "check", guard.section, node,
+        check.url, check.expect, as_string(check.min_bytes), as_string(check.max_time) ]) + " 2>/dev/null", "r");
+    if (pipe == null)
+        return { status: "inconclusive", reason: "node_probe_unavailable" };
+    let output = as_string(pipe.read("all") || "");
+    pipe.close();
+    let value = null;
+    try {
+        value = json(output);
+    }
+    catch (e) {
+        value = null;
+    }
+    value = object_or_empty(value);
+    let status = as_string(value.status);
+    if (index([ "success", "failure", "inconclusive" ], status) < 0)
+        return { status: "inconclusive", reason: "no_verdict" };
+    return { status, reason: as_string(value.reason) };
+}
+
+// After a passed delay check: whether the application check, when it is
+// due, lets the check pass.
+function app_check_passes(guard, state, now) {
+    let check = guard.appCheck;
+    if (check == null)
+        return true;
+    // A pass, and in the observe mode any verdict, holds for a while; a
+    // failure in the enforce mode is checked again at every check.
+    let last = state.app_last;
+    if (last != null && uptime() - last.checked < APP_RECHECK_SECONDS &&
+        (last.status == "success" || check.mode != "enforce"))
+        return true;
+    let verdict = app_check(guard, now);
+    state.app_last = { status: verdict.status, checked: uptime() };
+    if (verdict.status == "success")
+        return true;
+    if (verdict.status == "inconclusive") {
+        log_message("application check of server '" + now + "' of rule '" + guard.section + "' did not run (" +
+            verdict.reason + "); the delay check decides", "info");
+        return true;
+    }
+    if (check.mode != "enforce") {
+        log_message("server '" + now + "' of rule '" + guard.section + "' failed the application check (" +
+            verdict.reason + "); observe mode, not counted", "info");
+        return true;
+    }
+    log_message("server '" + now + "' of rule '" + guard.section + "' failed the application check (" + verdict.reason + ")", "info");
+    return false;
+}
+
+// Before a switch in the enforce mode: false when the server the fallback
+// group holds fails the same application check.
+function fallback_confirmed(guard, proxies) {
+    let check = guard.appCheck;
+    if (check == null || check.mode != "enforce")
+        return true;
+    let backup = as_string(object_or_empty(proxies[guard.fallback]).now);
+    if (!guarded_node(proxies, backup))
+        return true;
+    let verdict = app_check(guard, backup);
+    if (verdict.status != "failure")
+        return true;
+    log_message("server '" + backup + "' of the URLTest group '" + guard.fallback + "' of rule '" + guard.section +
+        "' failed the application check too (" + verdict.reason + "); staying on the chosen server", "warn");
+    return false;
+}
+
+// One check of one guarded rule. state: { node, failures, seen, app_last }.
 function check_guard(guard, state, proxies, events) {
     let selector = object_or_empty(proxies[guard.selector]);
     if (lc(as_string(selector.type)) != "selector") {
@@ -182,6 +276,7 @@ function check_guard(guard, state, proxies, events) {
         state.node = now;
         state.failures = 0;
         state.seen = null;
+        state.app_last = null;
     }
 
     let last = last_history(proxies[now]);
@@ -198,6 +293,8 @@ function check_guard(guard, state, proxies, events) {
     // whichever way it went, wrote one that is not news then.
     state.seen = null;
 
+    if (passed)
+        passed = app_check_passes(guard, state, now);
     if (passed) {
         state.failures = 0;
         return changed;
@@ -209,6 +306,10 @@ function check_guard(guard, state, proxies, events) {
         return changed;
     }
 
+    if (!fallback_confirmed(guard, proxies)) {
+        state.failures = FAILURES_TO_SWITCH - 1;
+        return changed;
+    }
     state.failures = 0;
     let switched = clash([ "set_group_proxy", guard.selector, guard.fallback, "auto" ]);
     if (!switched.ok) {
@@ -261,7 +362,7 @@ function worker() {
         return 0;
     let states = {};
     for (let guard in guards)
-        states[guard.selector] = { node: "", failures: 0, seen: null };
+        states[guard.selector] = { node: "", failures: 0, seen: null, app_last: null };
 
     for (let n = 1; ; n++) {
         cycle(guards, states);

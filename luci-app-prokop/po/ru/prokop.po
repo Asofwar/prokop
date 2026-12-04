@@ -1,14 +1,14 @@
 # RU translations for PROKOP package.
 # Copyright (C) 2026 THE PROKOP COPYRIGHT HOLDER
 # This file is distributed under the same license as the PROKOP package.
-# Asofwar, 2026.
+# Claude, 2026.
 #
 msgid ""
 msgstr ""
 "Project-Id-Version: PROKOP\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 08:43+0000\n"
-"PO-Revision-Date: 2026-12-04 08:43+0000\n"
+"POT-Creation-Date: 2026-12-04 16:52+0000\n"
+"PO-Revision-Date: 2026-12-04 16:52+0000\n"
 "Last-Translator: Asofwar\n"
 "Language-Team: none\n"
 "Language: ru\n"
@@ -241,6 +241,9 @@ msgstr "Одна проверка не прошла, последняя не д�
 
 msgid "A check is already running."
 msgstr "Проверка уже идёт."
+
+msgid "A code such as 200, or a class such as 2xx."
+msgstr "Код, например 200, или класс, например 2xx."
 
 msgid "A configuration backup will be saved in /etc/prokop-backups. Older versions may not support all current settings."
 msgstr "Резервная копия настроек будет сохранена в /etc/prokop-backups. Старые версии могут поддерживать не все текущие настройки."
@@ -598,6 +601,9 @@ msgstr "Ответ DNS роутера"
 
 msgid "Any device"
 msgstr "Любое устройство"
+
+msgid "Application check of servers"
+msgstr "Прикладная проверка серверов"
 
 msgid "Applied and checked, but not confirmed as the working configuration"
 msgstr "Применена и проверена, но не подтверждена как рабочая конфигурация"
@@ -1084,6 +1090,9 @@ msgstr "Проверьте узел правила в «Мониторинг →
 
 msgid "Check timeout after which the server is considered dead"
 msgstr "Таймаут проверки, после которого сервер считается мёртвым"
+
+msgid "Check timeout, seconds"
+msgstr "Время на проверку, секунд"
 
 msgid "Check update"
 msgstr "Проверить обновление"
@@ -2030,6 +2039,9 @@ msgstr "Включить доступ YACD WAN"
 msgid "Enabled"
 msgstr "Включен"
 
+msgid "Enter a code such as 200 or a class such as 2xx"
+msgstr "Введите код, например 200, или класс, например 2xx"
+
 msgid "Enter a complete sing-box outbound object"
 msgstr "Введите полный объект outbound sing-box"
 
@@ -2083,6 +2095,9 @@ msgstr "Введите целое число ms или s от 1ms до 10s, на
 
 msgid "Enter an address"
 msgstr "Укажите адрес"
+
+msgid "Enter an http:// or https:// address"
+msgstr "Введите адрес http:// или https://"
 
 msgid "Enter an IP address or subnet, such as 203.0.113.0/24"
 msgstr "Введите IP-адрес или подсеть, например 203.0.113.0/24"
@@ -2146,6 +2161,9 @@ msgstr "Исключённые устройства"
 
 msgid "Excluded devices resolve these names while Prokop is stopped"
 msgstr "Исключённые устройства разрешают эти имена, пока Prokop остановлен"
+
+msgid "Expected HTTP status"
+msgstr "Ожидаемый HTTP-код"
 
 msgid "Expecting: %s"
 msgstr "Ожидается: %s"
@@ -2437,6 +2455,9 @@ msgstr "Ошибка HTTP"
 
 msgid "HTTP headers"
 msgstr "HTTP-заголовки"
+
+msgid "HTTP or HTTPS address requested through the server under test."
+msgstr "Адрес HTTP или HTTPS, который запрашивается через проверяемый сервер."
 
 msgid "HTTPS request made by the router itself"
 msgstr "HTTPS-запрос выполняет сам роутер"
@@ -3188,6 +3209,9 @@ msgstr "Минимальная уверенность"
 msgid "Minimum latency difference in milliseconds that triggers switching to a faster server."
 msgstr "Минимальная разница задержки в миллисекундах, при которой произойдет переключение на более быстрый сервер."
 
+msgid "Minimum response size, bytes"
+msgstr "Минимальный размер ответа, байт"
+
 msgid "Mixed Proxy Password"
 msgstr "Пароль смешанного прокси"
 
@@ -3604,6 +3628,9 @@ msgstr "Наблюдение остановлено: проверки пройд
 
 msgid "Observation stopped: the rule or its strategy was edited"
 msgstr "Наблюдение остановлено: правило или его стратегия изменены"
+
+msgid "Observe only"
+msgstr "Только наблюдать"
 
 msgid "Observed"
 msgstr "Наблюдается"
@@ -6482,6 +6509,9 @@ msgstr "Укажите адрес http(s) без пробелов и кавыч�
 msgid "Use another section as an intermediate hop to connect to servers in this section. Does not apply to network interfaces or JSON outbounds."
 msgstr "Использовать другую секцию как промежуточный узел подключения к серверам этой секции. Не применяется к сетевым интерфейсам и JSON outbound."
 
+msgid "Use for switching"
+msgstr "Учитывать при переключении"
+
 msgid "Use Prokop"
 msgstr "Использовать Prokop"
 
@@ -6676,6 +6706,9 @@ msgstr "Да"
 
 msgid "You can select Output Network Interface, by default autodetect"
 msgstr "Вы можете выбрать выходной сетевой интерфейс, по умолчанию он определяется автоматически."
+
+msgid "Your own request that a server must pass, for example to the API of a service that hangs. Priority groups skip a server that fails it and the pin guard leaves it. In the observe mode results only go to the log. A check that could not run says nothing about the server."
+msgstr "Ваш запрос, который сервер должен пройти, например к API сервиса, который зависает. Группы Priority пропускают сервер, не прошедший проверку, а опция «Уходить с мёртвого сервера» уходит с него. В режиме наблюдения результаты только пишутся в журнал. Проверка, которая не смогла выполниться, ничего не говорит о сервере."
 
 msgid "Your user ID, a group ID (it starts with -100) or @channel. Write to the bot first, otherwise it cannot write to you"
 msgstr "Ваш ID, ID группы (начинается с -100) или @канал. Сначала напишите боту, иначе он не сможет вам писать"
