@@ -61,6 +61,13 @@
     ]
   },
   {
+    "call": "%d active connections that match the filters are interrupted. Other connections keep working.",
+    "key": "%d active connections that match the filters are interrupted. Other connections keep working.",
+    "places": [
+      "src/prokop/tabs/monitoring/initController.ts:1823"
+    ]
+  },
+  {
     "call": "%d confirmations",
     "key": "%d confirmations",
     "places": [
@@ -839,8 +846,8 @@
     "places": [
       "src/prokop/tabs/monitoring/devicesView.ts:152",
       "src/prokop/tabs/monitoring/devicesView.ts:304",
-      "src/prokop/tabs/monitoring/initController.ts:1070",
-      "src/prokop/tabs/monitoring/initController.ts:1381"
+      "src/prokop/tabs/monitoring/initController.ts:1115",
+      "src/prokop/tabs/monitoring/initController.ts:1426"
     ]
   },
   {
@@ -854,8 +861,8 @@
     "call": "Active",
     "key": "Active",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:847",
-      "src/prokop/tabs/monitoring/initController.ts:1195",
+      "src/prokop/tabs/monitoring/initController.ts:891",
+      "src/prokop/tabs/monitoring/initController.ts:1240",
       "src/prokop/tabs/monitoring/render.ts:57"
     ]
   },
@@ -870,7 +877,7 @@
     "call": "Active connections of all devices are interrupted.",
     "key": "Active connections of all devices are interrupted.",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1767"
+      "src/prokop/tabs/monitoring/initController.ts:1900"
     ]
   },
   {
@@ -1128,7 +1135,7 @@
     "key": "All devices",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:4534",
-      "src/prokop/tabs/monitoring/initController.ts:702",
+      "src/prokop/tabs/monitoring/initController.ts:708",
       "src/prokop/tabs/monitoring/render.ts:90"
     ]
   },
@@ -1165,7 +1172,7 @@
     "call": "All paths",
     "key": "All paths",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:739"
+      "src/prokop/tabs/monitoring/initController.ts:745"
     ]
   },
   {
@@ -1514,7 +1521,8 @@
     "call": "Apps reconnect on their own; downloads and calls may drop",
     "key": "Apps reconnect on their own; downloads and calls may drop",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1769"
+      "src/prokop/tabs/monitoring/initController.ts:1827",
+      "src/prokop/tabs/monitoring/initController.ts:1902"
     ]
   },
   {
@@ -2216,7 +2224,7 @@
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:4446",
       "src/prokop/tabs/monitoring/connectionView.ts:118",
-      "src/prokop/tabs/monitoring/initController.ts:240"
+      "src/prokop/tabs/monitoring/initController.ts:246"
     ]
   },
   {
@@ -2439,7 +2447,7 @@
     "call": "Check address in Diagnostics",
     "key": "Check address in Diagnostics",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1234"
+      "src/prokop/tabs/monitoring/initController.ts:1279"
     ]
   },
   {
@@ -2836,10 +2844,17 @@
     ]
   },
   {
+    "call": "Close %d",
+    "key": "Close %d",
+    "places": [
+      "src/prokop/tabs/monitoring/initController.ts:1829"
+    ]
+  },
+  {
     "call": "Close all",
     "key": "Close all",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1771"
+      "src/prokop/tabs/monitoring/initController.ts:1904"
     ]
   },
   {
@@ -2854,7 +2869,14 @@
     "call": "Close all connections?",
     "key": "Close all connections?",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1766"
+      "src/prokop/tabs/monitoring/initController.ts:1899"
+    ]
+  },
+  {
+    "call": "Close by filter (%d)",
+    "key": "Close by filter (%d)",
+    "places": [
+      "src/prokop/tabs/monitoring/initController.ts:830"
     ]
   },
   {
@@ -2862,31 +2884,59 @@
     "key": "Close connection",
     "places": [
       "src/prokop/tabs/monitoring/connectionView.ts:227",
-      "src/prokop/tabs/monitoring/initController.ts:1265"
+      "src/prokop/tabs/monitoring/initController.ts:1310"
+    ]
+  },
+  {
+    "call": "Close connections by filter?",
+    "key": "Close connections by filter?",
+    "places": [
+      "src/prokop/tabs/monitoring/initController.ts:1822"
     ]
   },
   {
     "call": "Close details",
     "key": "Close details",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1183",
-      "src/prokop/tabs/monitoring/initController.ts:1184"
+      "src/prokop/tabs/monitoring/initController.ts:1228",
+      "src/prokop/tabs/monitoring/initController.ts:1229"
+    ]
+  },
+  {
+    "call": "Close the active connections that match the filters",
+    "key": "Close the active connections that match the filters",
+    "places": [
+      "src/prokop/tabs/monitoring/initController.ts:838"
     ]
   },
   {
     "call": "closed",
     "key": "closed",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1043"
+      "src/prokop/tabs/monitoring/initController.ts:1088"
     ]
   },
   {
     "call": "Closed",
     "key": "Closed",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:854",
-      "src/prokop/tabs/monitoring/initController.ts:1196",
+      "src/prokop/tabs/monitoring/initController.ts:898",
+      "src/prokop/tabs/monitoring/initController.ts:1241",
       "src/prokop/tabs/monitoring/render.ts:66"
+    ]
+  },
+  {
+    "call": "Closed %d of %d connections; %d failed",
+    "key": "Closed %d of %d connections; %d failed",
+    "places": [
+      "src/prokop/tabs/monitoring/initController.ts:1876"
+    ]
+  },
+  {
+    "call": "Closed connections: %d",
+    "key": "Closed connections: %d",
+    "places": [
+      "src/prokop/tabs/monitoring/initController.ts:1871"
     ]
   },
   {
@@ -3150,7 +3200,7 @@
     "call": "Connection ID",
     "key": "Connection ID",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1106"
+      "src/prokop/tabs/monitoring/initController.ts:1151"
     ]
   },
   {
@@ -3179,7 +3229,7 @@
     "call": "Connections are unavailable",
     "key": "Connections are unavailable",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1447"
+      "src/prokop/tabs/monitoring/initController.ts:1492"
     ]
   },
   {
@@ -3256,7 +3306,7 @@
     "call": "Copy details",
     "key": "Copy details",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1251",
+      "src/prokop/tabs/monitoring/initController.ts:1296",
       "src/prokop/tabs/diagnostic/partials/renderCheckSection.ts:156"
     ]
   },
@@ -3717,10 +3767,10 @@
     "call": "Destination",
     "key": "Destination",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1061",
-      "src/prokop/tabs/monitoring/initController.ts:1089",
-      "src/prokop/tabs/monitoring/initController.ts:1122",
-      "src/prokop/tabs/monitoring/initController.ts:1377"
+      "src/prokop/tabs/monitoring/initController.ts:1106",
+      "src/prokop/tabs/monitoring/initController.ts:1134",
+      "src/prokop/tabs/monitoring/initController.ts:1167",
+      "src/prokop/tabs/monitoring/initController.ts:1422"
     ]
   },
   {
@@ -3764,10 +3814,10 @@
       "src/prokop/tabs/diagnostic/renderDiagnostic.ts:83",
       "src/prokop/tabs/monitoring/devicesView.ts:141",
       "src/prokop/tabs/monitoring/devicesView.ts:298",
-      "src/prokop/tabs/monitoring/initController.ts:1060",
-      "src/prokop/tabs/monitoring/initController.ts:1121",
-      "src/prokop/tabs/monitoring/initController.ts:1191",
-      "src/prokop/tabs/monitoring/initController.ts:1376",
+      "src/prokop/tabs/monitoring/initController.ts:1105",
+      "src/prokop/tabs/monitoring/initController.ts:1166",
+      "src/prokop/tabs/monitoring/initController.ts:1236",
+      "src/prokop/tabs/monitoring/initController.ts:1421",
       "src/prokop/tabs/monitoring/render.ts:88"
     ]
   },
@@ -3876,7 +3926,7 @@
     "call": "direct",
     "key": "direct",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:241"
+      "src/prokop/tabs/monitoring/initController.ts:247"
     ]
   },
   {
@@ -4598,7 +4648,7 @@
     "call": "DPI strategy",
     "key": "DPI strategy",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1211"
+      "src/prokop/tabs/monitoring/initController.ts:1256"
     ]
   },
   {
@@ -4626,7 +4676,7 @@
     "call": "Duration",
     "key": "Duration",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1129",
+      "src/prokop/tabs/monitoring/initController.ts:1174",
       "src/prokop/tabs/monitoring/render.ts:106"
     ]
   },
@@ -5196,16 +5246,17 @@
     "call": "Failed to close connection",
     "key": "Failed to close connection",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1738",
-      "src/prokop/tabs/monitoring/initController.ts:1753"
+      "src/prokop/tabs/monitoring/initController.ts:1783",
+      "src/prokop/tabs/monitoring/initController.ts:1793"
     ]
   },
   {
     "call": "Failed to close connections",
     "key": "Failed to close connections",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1785",
-      "src/prokop/tabs/monitoring/initController.ts:1798"
+      "src/prokop/tabs/monitoring/initController.ts:1883",
+      "src/prokop/tabs/monitoring/initController.ts:1918",
+      "src/prokop/tabs/monitoring/initController.ts:1931"
     ]
   },
   {
@@ -5498,7 +5549,7 @@
     "call": "Following new connections",
     "key": "Following new connections",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:783"
+      "src/prokop/tabs/monitoring/initController.ts:789"
     ]
   },
   {
@@ -5766,7 +5817,7 @@
     "call": "Host",
     "key": "Host",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1092"
+      "src/prokop/tabs/monitoring/initController.ts:1137"
     ]
   },
   {
@@ -7394,7 +7445,7 @@
     "call": "Loading connections",
     "key": "Loading connections",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1437",
+      "src/prokop/tabs/monitoring/initController.ts:1482",
       "src/prokop/tabs/monitoring/render.ts:170"
     ]
   },
@@ -7880,7 +7931,7 @@
     "call": "No active connections",
     "key": "No active connections",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1484"
+      "src/prokop/tabs/monitoring/initController.ts:1529"
     ]
   },
   {
@@ -7936,7 +7987,7 @@
     "call": "No closed connections",
     "key": "No closed connections",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1485"
+      "src/prokop/tabs/monitoring/initController.ts:1530"
     ]
   },
   {
@@ -7957,7 +8008,7 @@
     "call": "No connections match the filters",
     "key": "No connections match the filters",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1465"
+      "src/prokop/tabs/monitoring/initController.ts:1510"
     ]
   },
   {
@@ -8066,7 +8117,7 @@
     "call": "No new connections yet. Open the site or app you want to check.",
     "key": "No new connections yet. Open the site or app you want to check.",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1480"
+      "src/prokop/tabs/monitoring/initController.ts:1525"
     ]
   },
   {
@@ -8679,7 +8730,7 @@
     "call": "Observed match",
     "key": "Observed match",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1100"
+      "src/prokop/tabs/monitoring/initController.ts:1145"
     ]
   },
   {
@@ -8983,7 +9034,7 @@
     "call": "Outbound chain",
     "key": "Outbound chain",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1104"
+      "src/prokop/tabs/monitoring/initController.ts:1149"
     ]
   },
   {
@@ -9097,9 +9148,9 @@
     "call": "Path",
     "key": "Path",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1065",
-      "src/prokop/tabs/monitoring/initController.ts:1124",
-      "src/prokop/tabs/monitoring/initController.ts:1378",
+      "src/prokop/tabs/monitoring/initController.ts:1110",
+      "src/prokop/tabs/monitoring/initController.ts:1169",
+      "src/prokop/tabs/monitoring/initController.ts:1423",
       "src/prokop/tabs/monitoring/render.ts:95"
     ]
   },
@@ -9135,7 +9186,7 @@
     "call": "Path type",
     "key": "Path type",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:742"
+      "src/prokop/tabs/monitoring/initController.ts:748"
     ]
   },
   {
@@ -9170,7 +9221,7 @@
     "call": "Pause updates",
     "key": "Pause updates",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:883",
+      "src/prokop/tabs/monitoring/initController.ts:928",
       "src/prokop/tabs/monitoring/render.ts:146",
       "src/prokop/tabs/monitoring/render.ts:147"
     ]
@@ -9768,7 +9819,7 @@
     "call": "Prokop service is stopped. Start the service to display connections.",
     "key": "Prokop service is stopped. Start the service to display connections.",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1425"
+      "src/prokop/tabs/monitoring/initController.ts:1470"
     ]
   },
   {
@@ -10001,7 +10052,7 @@
     "key": "Protocol",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:2377",
-      "src/prokop/tabs/monitoring/initController.ts:1093"
+      "src/prokop/tabs/monitoring/initController.ts:1138"
     ]
   },
   {
@@ -10075,7 +10126,7 @@
     "places": [
       "src/prokop/tabs/monitoring/devicesView.ts:146",
       "src/prokop/tabs/monitoring/devicesView.ts:300",
-      "src/prokop/tabs/monitoring/initController.ts:1130",
+      "src/prokop/tabs/monitoring/initController.ts:1175",
       "src/prokop/tabs/monitoring/render.ts:107"
     ]
   },
@@ -10118,7 +10169,7 @@
     "call": "Reconstructed condition",
     "key": "Reconstructed condition",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1101"
+      "src/prokop/tabs/monitoring/initController.ts:1146"
     ]
   },
   {
@@ -10352,8 +10403,8 @@
     "call": "Reset filters",
     "key": "Reset filters",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:803",
-      "src/prokop/tabs/monitoring/initController.ts:1474"
+      "src/prokop/tabs/monitoring/initController.ts:809",
+      "src/prokop/tabs/monitoring/initController.ts:1519"
     ]
   },
   {
@@ -10665,7 +10716,7 @@
     "call": "Resume updates",
     "key": "Resume updates",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:883"
+      "src/prokop/tabs/monitoring/initController.ts:928"
     ]
   },
   {
@@ -10796,7 +10847,7 @@
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/devices.js:155",
       "src/prokop/tabs/diagnostic/siteCheck.ts:90",
       "src/prokop/tabs/diagnostic/siteCheck.ts:115",
-      "src/prokop/tabs/monitoring/initController.ts:1199"
+      "src/prokop/tabs/monitoring/initController.ts:1244"
     ]
   },
   {
@@ -10897,8 +10948,8 @@
     "key": "Rule",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/rules.js:27",
-      "src/prokop/tabs/monitoring/initController.ts:751",
-      "src/prokop/tabs/monitoring/initController.ts:1094"
+      "src/prokop/tabs/monitoring/initController.ts:757",
+      "src/prokop/tabs/monitoring/initController.ts:1139"
     ]
   },
   {
@@ -10954,7 +11005,7 @@
     "call": "Rule payload",
     "key": "Rule payload",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1095"
+      "src/prokop/tabs/monitoring/initController.ts:1140"
     ]
   },
   {
@@ -11450,7 +11501,7 @@
     "places": [
       "src/prokop/tabs/monitoring/devicesView.ts:145",
       "src/prokop/tabs/monitoring/devicesView.ts:299",
-      "src/prokop/tabs/monitoring/initController.ts:1131",
+      "src/prokop/tabs/monitoring/initController.ts:1176",
       "src/prokop/tabs/monitoring/render.ts:108"
     ]
   },
@@ -11677,7 +11728,7 @@
     "places": [
       "src/prokop/tabs/history/initController.ts:243",
       "src/prokop/tabs/history/initController.ts:768",
-      "src/prokop/tabs/monitoring/initController.ts:785"
+      "src/prokop/tabs/monitoring/initController.ts:791"
     ]
   },
   {
@@ -11958,7 +12009,7 @@
     "call": "Source",
     "key": "Source",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1087"
+      "src/prokop/tabs/monitoring/initController.ts:1132"
     ]
   },
   {
@@ -12115,7 +12166,7 @@
     "call": "Started",
     "key": "Started",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1105"
+      "src/prokop/tabs/monitoring/initController.ts:1150"
     ]
   },
   {
@@ -12165,7 +12216,7 @@
     "call": "Status",
     "key": "Status",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1193"
+      "src/prokop/tabs/monitoring/initController.ts:1238"
     ]
   },
   {
@@ -12529,7 +12580,7 @@
     "key": "Technical details",
     "places": [
       "src/prokop/ui/states.ts:59",
-      "src/prokop/tabs/monitoring/initController.ts:1277"
+      "src/prokop/tabs/monitoring/initController.ts:1322"
     ]
   },
   {
@@ -15051,9 +15102,9 @@
     "call": "Traffic",
     "key": "Traffic",
     "places": [
-      "src/prokop/tabs/monitoring/initController.ts:1066",
-      "src/prokop/tabs/monitoring/initController.ts:1221",
-      "src/prokop/tabs/monitoring/initController.ts:1379",
+      "src/prokop/tabs/monitoring/initController.ts:1111",
+      "src/prokop/tabs/monitoring/initController.ts:1266",
+      "src/prokop/tabs/monitoring/initController.ts:1424",
       "src/prokop/tabs/dashboard/partials/renderSections.ts:188"
     ]
   },

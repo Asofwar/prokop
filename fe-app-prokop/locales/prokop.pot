@@ -1,15 +1,15 @@
 # SOME DESCRIPTIVE TITLE.
 # Copyright (C) 2026 THE PACKAGE'S COPYRIGHT HOLDER
 # This file is distributed under the same license as the PROKOP package.
-# Asofwar <7397608+Asofwar@users.noreply.github.com>, 2026.
+# Claude <noreply@anthropic.com>, 2026.
 #, fuzzy
 msgid ""
 msgstr ""
 "Project-Id-Version: PROKOP\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-19 08:45+0000\n"
-"PO-Revision-Date: 2026-10-19 08:45+0000\n"
-"Last-Translator: Asofwar <7397608+Asofwar@users.noreply.github.com>\n"
+"POT-Creation-Date: 2026-12-04 08:43+0000\n"
+"PO-Revision-Date: 2026-12-04 08:43+0000\n"
+"Last-Translator: Claude <noreply@anthropic.com>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "Language: \n"
 "MIME-Version: 1.0\n"
@@ -51,6 +51,10 @@ msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/killswitch.js:248
 msgid "{keyword} keyword, {regex} regex and {inverted} inverted domain matchers cannot be enforced through DNS while Prokop is stopped"
+msgstr ""
+
+#: src/prokop/tabs/monitoring/initController.ts:1823
+msgid "%d active connections that match the filters are interrupted. Other connections keep working."
 msgstr ""
 
 #: src/prokop/tabs/autotune/initController.ts:870
@@ -504,8 +508,8 @@ msgstr ""
 
 #: src/prokop/tabs/monitoring/devicesView.ts:152
 #: src/prokop/tabs/monitoring/devicesView.ts:304
-#: src/prokop/tabs/monitoring/initController.ts:1070
-#: src/prokop/tabs/monitoring/initController.ts:1381
+#: src/prokop/tabs/monitoring/initController.ts:1115
+#: src/prokop/tabs/monitoring/initController.ts:1426
 msgid "Actions"
 msgstr ""
 
@@ -513,8 +517,8 @@ msgstr ""
 msgid "Activate profile"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:847
-#: src/prokop/tabs/monitoring/initController.ts:1195
+#: src/prokop/tabs/monitoring/initController.ts:891
+#: src/prokop/tabs/monitoring/initController.ts:1240
 #: src/prokop/tabs/monitoring/render.ts:57
 msgid "Active"
 msgstr ""
@@ -523,7 +527,7 @@ msgstr ""
 msgid "Active Bootstrap DNS"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1767
+#: src/prokop/tabs/monitoring/initController.ts:1900
 msgid "Active connections of all devices are interrupted."
 msgstr ""
 
@@ -673,7 +677,7 @@ msgid "All check results"
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:4534
-#: src/prokop/tabs/monitoring/initController.ts:702
+#: src/prokop/tabs/monitoring/initController.ts:708
 #: src/prokop/tabs/monitoring/render.ts:90
 msgid "All devices"
 msgstr ""
@@ -695,7 +699,7 @@ msgstr ""
 msgid "All nodes"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:739
+#: src/prokop/tabs/monitoring/initController.ts:745
 msgid "All paths"
 msgstr ""
 
@@ -897,7 +901,8 @@ msgstr ""
 msgid "Applying…"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1769
+#: src/prokop/tabs/monitoring/initController.ts:1827
+#: src/prokop/tabs/monitoring/initController.ts:1902
 msgid "Apps reconnect on their own; downloads and calls may drop"
 msgstr ""
 
@@ -1305,7 +1310,7 @@ msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:4446
 #: src/prokop/tabs/monitoring/connectionView.ts:118
-#: src/prokop/tabs/monitoring/initController.ts:240
+#: src/prokop/tabs/monitoring/initController.ts:246
 msgid "Bypass"
 msgstr ""
 
@@ -1441,7 +1446,7 @@ msgstr ""
 msgid "Check a site or app"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1234
+#: src/prokop/tabs/monitoring/initController.ts:1279
 msgid "Check address in Diagnostics"
 msgstr ""
 
@@ -1685,7 +1690,11 @@ msgstr ""
 msgid "Close"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1771
+#: src/prokop/tabs/monitoring/initController.ts:1829
+msgid "Close %d"
+msgstr ""
+
+#: src/prokop/tabs/monitoring/initController.ts:1904
 msgid "Close all"
 msgstr ""
 
@@ -1694,28 +1703,48 @@ msgstr ""
 msgid "Close all connections"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1766
+#: src/prokop/tabs/monitoring/initController.ts:1899
 msgid "Close all connections?"
 msgstr ""
 
+#: src/prokop/tabs/monitoring/initController.ts:830
+msgid "Close by filter (%d)"
+msgstr ""
+
 #: src/prokop/tabs/monitoring/connectionView.ts:227
-#: src/prokop/tabs/monitoring/initController.ts:1265
+#: src/prokop/tabs/monitoring/initController.ts:1310
 msgid "Close connection"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1183
-#: src/prokop/tabs/monitoring/initController.ts:1184
+#: src/prokop/tabs/monitoring/initController.ts:1822
+msgid "Close connections by filter?"
+msgstr ""
+
+#: src/prokop/tabs/monitoring/initController.ts:1228
+#: src/prokop/tabs/monitoring/initController.ts:1229
 msgid "Close details"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1043
+#: src/prokop/tabs/monitoring/initController.ts:838
+msgid "Close the active connections that match the filters"
+msgstr ""
+
+#: src/prokop/tabs/monitoring/initController.ts:1088
 msgid "closed"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:854
-#: src/prokop/tabs/monitoring/initController.ts:1196
+#: src/prokop/tabs/monitoring/initController.ts:898
+#: src/prokop/tabs/monitoring/initController.ts:1241
 #: src/prokop/tabs/monitoring/render.ts:66
 msgid "Closed"
+msgstr ""
+
+#: src/prokop/tabs/monitoring/initController.ts:1876
+msgid "Closed %d of %d connections; %d failed"
+msgstr ""
+
+#: src/prokop/tabs/monitoring/initController.ts:1871
+msgid "Closed connections: %d"
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/core_versions.js:9
@@ -1867,7 +1896,7 @@ msgstr ""
 msgid "Connection"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1106
+#: src/prokop/tabs/monitoring/initController.ts:1151
 msgid "Connection ID"
 msgstr ""
 
@@ -1884,7 +1913,7 @@ msgstr ""
 msgid "Connections"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1447
+#: src/prokop/tabs/monitoring/initController.ts:1492
 msgid "Connections are unavailable"
 msgstr ""
 
@@ -1928,7 +1957,7 @@ msgstr ""
 msgid "Copy address"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1251
+#: src/prokop/tabs/monitoring/initController.ts:1296
 #: src/prokop/tabs/diagnostic/partials/renderCheckSection.ts:156
 msgid "Copy details"
 msgstr ""
@@ -2197,10 +2226,10 @@ msgstr ""
 msgid "Derived from configuration"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1061
-#: src/prokop/tabs/monitoring/initController.ts:1089
-#: src/prokop/tabs/monitoring/initController.ts:1122
-#: src/prokop/tabs/monitoring/initController.ts:1377
+#: src/prokop/tabs/monitoring/initController.ts:1106
+#: src/prokop/tabs/monitoring/initController.ts:1134
+#: src/prokop/tabs/monitoring/initController.ts:1167
+#: src/prokop/tabs/monitoring/initController.ts:1422
 msgid "Destination"
 msgstr ""
 
@@ -2229,10 +2258,10 @@ msgstr ""
 #: src/prokop/tabs/diagnostic/renderDiagnostic.ts:83
 #: src/prokop/tabs/monitoring/devicesView.ts:141
 #: src/prokop/tabs/monitoring/devicesView.ts:298
-#: src/prokop/tabs/monitoring/initController.ts:1060
-#: src/prokop/tabs/monitoring/initController.ts:1121
-#: src/prokop/tabs/monitoring/initController.ts:1191
-#: src/prokop/tabs/monitoring/initController.ts:1376
+#: src/prokop/tabs/monitoring/initController.ts:1105
+#: src/prokop/tabs/monitoring/initController.ts:1166
+#: src/prokop/tabs/monitoring/initController.ts:1236
+#: src/prokop/tabs/monitoring/initController.ts:1421
 #: src/prokop/tabs/monitoring/render.ts:88
 msgid "Device"
 msgstr ""
@@ -2296,7 +2325,7 @@ msgstr ""
 msgid "Diagnostics has not been run yet"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:241
+#: src/prokop/tabs/monitoring/initController.ts:247
 msgid "direct"
 msgstr ""
 
@@ -2721,7 +2750,7 @@ msgstr ""
 msgid "DPI rule groups"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1211
+#: src/prokop/tabs/monitoring/initController.ts:1256
 msgid "DPI strategy"
 msgstr ""
 
@@ -2737,7 +2766,7 @@ msgstr ""
 msgid "Duplicate value"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1129
+#: src/prokop/tabs/monitoring/initController.ts:1174
 #: src/prokop/tabs/monitoring/render.ts:106
 msgid "Duration"
 msgstr ""
@@ -3070,13 +3099,14 @@ msgstr ""
 msgid "Failed to apply direct routing for TorrServer"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1738
-#: src/prokop/tabs/monitoring/initController.ts:1753
+#: src/prokop/tabs/monitoring/initController.ts:1783
+#: src/prokop/tabs/monitoring/initController.ts:1793
 msgid "Failed to close connection"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1785
-#: src/prokop/tabs/monitoring/initController.ts:1798
+#: src/prokop/tabs/monitoring/initController.ts:1883
+#: src/prokop/tabs/monitoring/initController.ts:1918
+#: src/prokop/tabs/monitoring/initController.ts:1931
 msgid "Failed to close connections"
 msgstr ""
 
@@ -3249,7 +3279,7 @@ msgstr ""
 msgid "Follow new"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:783
+#: src/prokop/tabs/monitoring/initController.ts:789
 msgid "Following new connections"
 msgstr ""
 
@@ -3406,7 +3436,7 @@ msgstr ""
 msgid "History: %d to %d records. Snapshots: %d to %d, two places of them stay for the automatic snapshots taken before a restore, Save & Apply or autotune. Older records and automatic snapshots beyond the limits are deleted automatically; manual and protected snapshots are never deleted automatically."
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1092
+#: src/prokop/tabs/monitoring/initController.ts:1137
 msgid "Host"
 msgstr ""
 
@@ -4356,7 +4386,7 @@ msgstr ""
 msgid "Loading available versions…"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1437
+#: src/prokop/tabs/monitoring/initController.ts:1482
 #: src/prokop/tabs/monitoring/render.ts:170
 msgid "Loading connections"
 msgstr ""
@@ -4650,7 +4680,7 @@ msgstr ""
 msgid "No"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1484
+#: src/prokop/tabs/monitoring/initController.ts:1529
 msgid "No active connections"
 msgstr ""
 
@@ -4682,7 +4712,7 @@ msgstr ""
 msgid "No check has been run yet"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1485
+#: src/prokop/tabs/monitoring/initController.ts:1530
 msgid "No closed connections"
 msgstr ""
 
@@ -4694,7 +4724,7 @@ msgstr ""
 msgid "No compatible releases available"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1465
+#: src/prokop/tabs/monitoring/initController.ts:1510
 msgid "No connections match the filters"
 msgstr ""
 
@@ -4758,7 +4788,7 @@ msgstr ""
 msgid "No measurements yet."
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1480
+#: src/prokop/tabs/monitoring/initController.ts:1525
 msgid "No new connections yet. Open the site or app you want to check."
 msgstr ""
 
@@ -5131,7 +5161,7 @@ msgstr ""
 msgid "Observed devices"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1100
+#: src/prokop/tabs/monitoring/initController.ts:1145
 msgid "Observed match"
 msgstr ""
 
@@ -5312,7 +5342,7 @@ msgstr ""
 msgid "Other event"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1104
+#: src/prokop/tabs/monitoring/initController.ts:1149
 msgid "Outbound chain"
 msgstr ""
 
@@ -5378,9 +5408,9 @@ msgstr ""
 msgid "Password cannot be empty"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1065
-#: src/prokop/tabs/monitoring/initController.ts:1124
-#: src/prokop/tabs/monitoring/initController.ts:1378
+#: src/prokop/tabs/monitoring/initController.ts:1110
+#: src/prokop/tabs/monitoring/initController.ts:1169
+#: src/prokop/tabs/monitoring/initController.ts:1423
 #: src/prokop/tabs/monitoring/render.ts:95
 msgid "Path"
 msgstr ""
@@ -5401,7 +5431,7 @@ msgstr ""
 msgid "Path must end with cache.db"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:742
+#: src/prokop/tabs/monitoring/initController.ts:748
 msgid "Path type"
 msgstr ""
 
@@ -5421,7 +5451,7 @@ msgstr ""
 msgid "Pause between TCP segments"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:883
+#: src/prokop/tabs/monitoring/initController.ts:928
 #: src/prokop/tabs/monitoring/render.ts:146
 #: src/prokop/tabs/monitoring/render.ts:147
 msgid "Pause updates"
@@ -5770,7 +5800,7 @@ msgstr ""
 msgid "Prokop service is stopped. Start the service to count traffic per device."
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1425
+#: src/prokop/tabs/monitoring/initController.ts:1470
 msgid "Prokop service is stopped. Start the service to display connections."
 msgstr ""
 
@@ -5904,7 +5934,7 @@ msgid "Protection is active"
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:2377
-#: src/prokop/tabs/monitoring/initController.ts:1093
+#: src/prokop/tabs/monitoring/initController.ts:1138
 msgid "Protocol"
 msgstr ""
 
@@ -5948,7 +5978,7 @@ msgstr ""
 
 #: src/prokop/tabs/monitoring/devicesView.ts:146
 #: src/prokop/tabs/monitoring/devicesView.ts:300
-#: src/prokop/tabs/monitoring/initController.ts:1130
+#: src/prokop/tabs/monitoring/initController.ts:1175
 #: src/prokop/tabs/monitoring/render.ts:107
 msgid "Received"
 msgstr ""
@@ -5973,7 +6003,7 @@ msgstr ""
 msgid "Recommended %s settings have been applied"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1101
+#: src/prokop/tabs/monitoring/initController.ts:1146
 msgid "Reconstructed condition"
 msgstr ""
 
@@ -6111,8 +6141,8 @@ msgstr ""
 msgid "Require a username and password for the local mixed proxy"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:803
-#: src/prokop/tabs/monitoring/initController.ts:1474
+#: src/prokop/tabs/monitoring/initController.ts:809
+#: src/prokop/tabs/monitoring/initController.ts:1519
 msgid "Reset filters"
 msgstr ""
 
@@ -6292,7 +6322,7 @@ msgstr ""
 msgid "Result"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:883
+#: src/prokop/tabs/monitoring/initController.ts:928
 msgid "Resume updates"
 msgstr ""
 
@@ -6369,7 +6399,7 @@ msgstr ""
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/devices.js:155
 #: src/prokop/tabs/diagnostic/siteCheck.ts:90
 #: src/prokop/tabs/diagnostic/siteCheck.ts:115
-#: src/prokop/tabs/monitoring/initController.ts:1199
+#: src/prokop/tabs/monitoring/initController.ts:1244
 msgid "Route"
 msgstr ""
 
@@ -6428,8 +6458,8 @@ msgid "rule"
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/rules.js:27
-#: src/prokop/tabs/monitoring/initController.ts:751
-#: src/prokop/tabs/monitoring/initController.ts:1094
+#: src/prokop/tabs/monitoring/initController.ts:757
+#: src/prokop/tabs/monitoring/initController.ts:1139
 msgid "Rule"
 msgstr ""
 
@@ -6461,7 +6491,7 @@ msgstr ""
 msgid "Rule not calculated"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1095
+#: src/prokop/tabs/monitoring/initController.ts:1140
 msgid "Rule payload"
 msgstr ""
 
@@ -6750,7 +6780,7 @@ msgstr ""
 
 #: src/prokop/tabs/monitoring/devicesView.ts:145
 #: src/prokop/tabs/monitoring/devicesView.ts:299
-#: src/prokop/tabs/monitoring/initController.ts:1131
+#: src/prokop/tabs/monitoring/initController.ts:1176
 #: src/prokop/tabs/monitoring/render.ts:108
 msgid "Sent"
 msgstr ""
@@ -6884,7 +6914,7 @@ msgstr ""
 
 #: src/prokop/tabs/history/initController.ts:243
 #: src/prokop/tabs/history/initController.ts:768
-#: src/prokop/tabs/monitoring/initController.ts:785
+#: src/prokop/tabs/monitoring/initController.ts:791
 msgid "Shown %d of %d"
 msgstr ""
 
@@ -7045,7 +7075,7 @@ msgstr ""
 msgid "Sorts servers in this section by lowest latency in the dashboard."
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1087
+#: src/prokop/tabs/monitoring/initController.ts:1132
 msgid "Source"
 msgstr ""
 
@@ -7136,7 +7166,7 @@ msgstr ""
 msgid "Start time"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1105
+#: src/prokop/tabs/monitoring/initController.ts:1150
 msgid "Started"
 msgstr ""
 
@@ -7168,7 +7198,7 @@ msgstr ""
 msgid "State unavailable"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1193
+#: src/prokop/tabs/monitoring/initController.ts:1238
 msgid "Status"
 msgstr ""
 
@@ -7379,7 +7409,7 @@ msgid "Technical data"
 msgstr ""
 
 #: src/prokop/ui/states.ts:59
-#: src/prokop/tabs/monitoring/initController.ts:1277
+#: src/prokop/tabs/monitoring/initController.ts:1322
 msgid "Technical details"
 msgstr ""
 
@@ -8836,9 +8866,9 @@ msgstr ""
 msgid "Trace"
 msgstr ""
 
-#: src/prokop/tabs/monitoring/initController.ts:1066
-#: src/prokop/tabs/monitoring/initController.ts:1221
-#: src/prokop/tabs/monitoring/initController.ts:1379
+#: src/prokop/tabs/monitoring/initController.ts:1111
+#: src/prokop/tabs/monitoring/initController.ts:1266
+#: src/prokop/tabs/monitoring/initController.ts:1424
 #: src/prokop/tabs/dashboard/partials/renderSections.ts:188
 msgid "Traffic"
 msgstr ""

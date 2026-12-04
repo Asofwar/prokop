@@ -76,6 +76,11 @@ import {
 import { isSectionEnabled } from '../../helpers/sectionEnabled';
 import { uciListValues } from '../../helpers/uciList';
 import { createRouteNamesRefresher } from './routeNamesRefresh';
+import {
+  activeMatchIds,
+  closeByFilterToast,
+  closeConnectionsByIds,
+} from './closeByFilter';
 
 type MonitoringTabId = 'active' | 'closed';
 
@@ -168,6 +173,7 @@ let lastDeviceFilterSignature = '';
 let loading = true;
 let failed = false;
 let closingAll = false;
+let closingByFilter = false;
 let monitoringPaused = false;
 let monitoringPausedAt: number | null = null;
 let serviceAvailability: ServiceAvailability = 'loading';
@@ -802,9 +808,47 @@ function renderFilterBar() {
             },
             _('Reset filters'),
           ),
+          ...renderCloseByFilterButton(),
         ]
       : []),
   );
+}
+
+// Active connections that the current filters show (the Closed tab has
+// none: there is nothing to close there).
+function getFilteredActiveConnectionIds(): string[] {
+  if (!filtersActive()) return [];
+  return activeMatchIds(
+    getVisibleConnections().map((connection) => connection.id),
+    (id) => activeConnections.has(id),
+  );
+}
+
+function renderCloseByFilterButton() {
+  if (isReadonlyMode()) return [];
+  const count = getFilteredActiveConnectionIds().length;
+  const label = _('Close by filter (%d)').replace('%d', String(count));
+  return [
+    E(
+      'button',
+      {
+        id: 'monitoring-close-filtered',
+        type: 'button',
+        class: 'btn cbi-button cbi-button-negative fkp_monitoring-page__reset',
+        title: _('Close the active connections that match the filters'),
+        'aria-label': label,
+        disabled:
+          serviceAvailability === 'stopped' ||
+          count === 0 ||
+          closingAll ||
+          closingByFilter
+            ? true
+            : undefined,
+        click: () => void closeFilteredConnections(),
+      },
+      asText(label),
+    ),
+  ];
 }
 
 function setButtonActive(button: HTMLElement | null, active: boolean) {
@@ -876,7 +920,8 @@ function renderControls() {
     closeAllButton.disabled =
       serviceAvailability === 'stopped' ||
       activeConnections.size === 0 ||
-      closingAll;
+      closingAll ||
+      closingByFilter;
   }
 
   if (pauseToggleButton) {
@@ -1739,13 +1784,8 @@ async function closeConnection(connectionId: string) {
       return;
     }
 
-    const now = Date.now();
-    const connection = activeConnections.get(connectionId);
-    if (connection) {
-      activeConnections.delete(connectionId);
-      moveConnectionToClosed(connection, now);
+    if (markConnectionClosed(connectionId, Date.now())) {
       trimClosedConnections();
-      pendingConnectionsPayload = null;
       renderControls();
     }
   } catch (error) {
@@ -1757,8 +1797,101 @@ async function closeConnection(connectionId: string) {
   }
 }
 
+function markConnectionClosed(connectionId: string, now: number): boolean {
+  const connection = activeConnections.get(connectionId);
+  if (!connection) return false;
+  activeConnections.delete(connectionId);
+  moveConnectionToClosed(connection, now);
+  pendingConnectionsPayload = null;
+  return true;
+}
+
+// Closes only the active connections the filters show, one close_connection
+// call per id: the other devices and services keep their connections.
+async function closeFilteredConnections() {
+  if (isReadonlyMode() || closingAll || closingByFilter) {
+    return;
+  }
+
+  const ids = getFilteredActiveConnectionIds();
+  if (!ids.length) {
+    return;
+  }
+
+  const confirmed = await confirmAction({
+    title: _('Close connections by filter?'),
+    message: _(
+      '%d active connections that match the filters are interrupted. Other connections keep working.',
+    ).replace('%d', String(ids.length)),
+    consequences: [
+      _('Apps reconnect on their own; downloads and calls may drop'),
+    ],
+    confirmLabel: _('Close %d').replace('%d', String(ids.length)),
+    danger: true,
+  });
+  if (!confirmed || closingAll || closingByFilter) {
+    return;
+  }
+
+  // Exactly the ids that were confirmed; the ones that ended on their own
+  // meanwhile need no call.
+  const selected = ids.filter(
+    (id) => activeConnections.has(id) && !closingConnectionIds.has(id),
+  );
+  if (!selected.length) {
+    renderControls();
+    renderConnections({ force: true });
+    return;
+  }
+
+  closingByFilter = true;
+  selected.forEach((id) => closingConnectionIds.add(id));
+  renderControls();
+  renderConnections({ force: true });
+
+  try {
+    const result = await closeConnectionsByIds(selected, async (id) => {
+      try {
+        const response = await ProkopShellMethods.closeClashApiConnection(id);
+        if (!response.success) return false;
+        markConnectionClosed(id, Date.now());
+        return true;
+      } catch (error) {
+        logger.error('[MONITORING]', 'closeFilteredConnections: failed', error);
+        return false;
+      } finally {
+        closingConnectionIds.delete(id);
+      }
+    });
+    trimClosedConnections();
+
+    const toast = closeByFilterToast(result);
+    if (toast.kind === 'success') {
+      showToast(
+        _('Closed connections: %d').replace('%d', String(toast.closed)),
+        'success',
+      );
+    } else if (toast.kind === 'partial') {
+      showToast(
+        _('Closed %d of %d connections; %d failed')
+          .replace('%d', String(toast.closed))
+          .replace('%d', String(toast.total))
+          .replace('%d', String(toast.failed)),
+        'error',
+      );
+    } else {
+      showToast(_('Failed to close connections'), 'error');
+    }
+  } finally {
+    selected.forEach((id) => closingConnectionIds.delete(id));
+    closingByFilter = false;
+    renderControls();
+    renderConnections({ force: true });
+  }
+}
+
 async function closeAllConnections() {
-  if (activeConnections.size === 0 || closingAll) {
+  if (activeConnections.size === 0 || closingAll || closingByFilter) {
     return;
   }
 
@@ -1771,7 +1904,7 @@ async function closeAllConnections() {
     confirmLabel: _('Close all'),
     danger: true,
   });
-  if (!confirmed || closingAll) {
+  if (!confirmed || closingAll || closingByFilter) {
     return;
   }
 
@@ -2304,6 +2437,7 @@ function resetMonitoringState() {
   loading = true;
   failed = false;
   closingAll = false;
+  closingByFilter = false;
   monitoringPaused = false;
   monitoringPausedAt = null;
   serviceAvailability = 'loading';
