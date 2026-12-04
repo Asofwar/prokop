@@ -56,6 +56,7 @@ const SMART_DETECT_DIR = getenv("PROKOP_SMART_DETECT_DIR") || "/var/run/prokop/s
 // The sing-box configuration Prokop generates when settings.config_path is
 // not set (killswitch/runtime.uc, routing/resolve.uc).
 const DEFAULT_SING_BOX_CONFIG_PATH = "/etc/sing-box/config.json";
+const SING_BOX_RUNTIME_CONFIG = getenv("PROKOP_SING_BOX_RUNTIME_CONFIG") || (getenv("PROKOP_RUNTIME_STATE_DIR") || "/var/run/prokop") + "/sing-box-runtime.json";
 
 function as_string(value) {
     return value == null ? "" : "" + value;
@@ -994,6 +995,14 @@ function start_managed_sing_box_and_verify(timeout) {
         return false;
     }
 
+    // With subscription_hot_update on, sing-box runs a configuration
+    // derived from config.json: derived from the config.json this start
+    // runs, also after a rollback restored it (singbox/providers.uc).
+    if (!command_success_from_args([ "ucode", "-L", LIB_DIR, LIB_DIR + "/singbox/providers.uc", "prepare-runtime" ])) {
+        log_controlled_transition_failure("the sing-box runtime configuration could not be derived", null);
+        return false;
+    }
+
     // A Prokop start invoked by procd can inherit fd 1000. Detach the nested
     // sing-box service command from that lock, then verify its actual state.
     if (!command_start_without_procd_lock([ SING_BOX_INIT, "start" ])) {
@@ -1163,7 +1172,8 @@ function owned_sing_box_processes(config_path) {
         if (pid == service_pid ||
             (marker != null && marker.pid == pid && marker.start_ticks == ticks) ||
             (length(argv) >= 4 && path_basename(argv[0]) == "sing-box" && argv[1] == "run" &&
-                argv[2] == "-c" && argv[3] == config_path && runs_prokop_sing_box(pid, fs.readlink(exe_path))))
+                argv[2] == "-c" && (argv[3] == config_path || argv[3] == SING_BOX_RUNTIME_CONFIG) &&
+                runs_prokop_sing_box(pid, fs.readlink(exe_path))))
             owned[pid] = { pid, ticks, argv };
     }
     let bootstrap = list_bootstrap_process();
@@ -2163,6 +2173,9 @@ function sing_box_signature_body(settings, sections, mwan3_active) {
         body = signature_add_value(body, "settings.update_interval", settings_update_interval(settings));
     body = signature_add_value(body, "settings.cache_path", option(settings, "cache_path", "/tmp/sing-box/cache.db"));
     body = signature_add_value(body, "settings.config_path", option(settings, "config_path", ""));
+    // Names the servers of subscription rules and picks the file sing-box
+    // runs (singbox/providers.uc).
+    body = signature_add_value(body, "settings.subscription_hot_update", bool_option_value(settings, "subscription_hot_update", false));
     body = signature_add_value(body, "settings.log_level", option(settings, "log_level", "warn"));
     body = signature_add_value(body, "settings.service_listen_address", option(settings, "service_listen_address", ""));
     body = signature_add_value(body, "settings.direct_proxy_enabled", bool_option_value(settings, "direct_proxy_enabled", false));

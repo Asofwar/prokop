@@ -135,6 +135,18 @@ if (mode == "stop-runtime" || mode == "start-runtime")
 exit(64);
 '
 
+# singbox/providers.uc (issue #11): off unless FAKE_HOT_REQUESTED=1;
+# hot-apply exits with FAKE_HOT_STATUS.
+write_stub "$FAKE_LIB/singbox/providers.uc" "$stub_header"'
+let mode = as_string(ARGV[0]);
+record("singbox/providers:" + mode);
+if (mode == "requested")
+    exit(getenv("FAKE_HOT_REQUESTED") == "1" ? 0 : 1);
+if (mode == "hot-apply")
+    exit(int(getenv("FAKE_HOT_STATUS") || "3"));
+exit(64);
+'
+
 run_update() {
   local summary="$1"
   local log="$2"
@@ -330,6 +342,75 @@ if (firstWorker < restore) {
 }
 if (!(firstStart < firstWait)) process.exit(1);
 JS
+
+# Issue #11: an update the running sing-box takes in its providers is
+# committed without a restart; the workers stop and start around it.
+hot_log="$WORK_DIR/hot.log"
+FAKE_HOT_REQUESTED=1 FAKE_HOT_STATUS=0 run_update "1 0 0 0" "$hot_log" ||
+  fail "an update applied in place failed"
+node - "$hot_log" <<'JS'
+const fs = require("fs");
+const calls = fs.readFileSync(process.argv[2], "utf8").trim().split(/\n+/);
+const expected = [
+  "singbox/runtime:prepare-config-stage",
+  "singbox/dns_failover:stop-runtime",
+  "singbox/priority:stop-runtime",
+  "singbox/providers:hot-apply",
+  "singbox/runtime:commit-config-stage",
+  "singbox/priority:start-runtime",
+  "singbox/dns_failover:start-runtime",
+  "service/state:write-current-reload-state-clean"
+];
+let position = -1;
+for (const item of expected) {
+  const next = calls.indexOf(item, position + 1);
+  if (next === -1) {
+    console.error(`missing or out-of-order in-place call: ${item}`);
+    console.error(calls.join("\n"));
+    process.exit(1);
+  }
+  position = next;
+}
+for (const restart of ["service/state:stop-managed-sing-box-runtime", "service/state:start-managed-sing-box-runtime"])
+  if (calls.includes(restart)) {
+    console.error(`an update applied in place restarted sing-box: ${restart}`);
+    process.exit(1);
+  }
+JS
+
+# One the providers did not take (or that needs more) restarts sing-box.
+fallback_log="$WORK_DIR/hot-fallback.log"
+FAKE_HOT_REQUESTED=1 FAKE_HOT_STATUS=3 run_update "1 0 0 0" "$fallback_log" ||
+  fail "an update left to a restart failed"
+node - "$fallback_log" <<'JS'
+const fs = require("fs");
+const calls = fs.readFileSync(process.argv[2], "utf8").trim().split(/\n+/);
+const expected = [
+  "singbox/providers:hot-apply",
+  "service/state:stop-managed-sing-box-runtime",
+  "singbox/runtime:commit-config-stage",
+  "service/state:start-managed-sing-box-runtime",
+  "singbox/priority:start-runtime",
+  "singbox/dns_failover:start-runtime"
+];
+let position = -1;
+for (const item of expected) {
+  const next = calls.indexOf(item, position + 1);
+  if (next === -1) {
+    console.error(`missing or out-of-order fallback call: ${item}`);
+    console.error(calls.join("\n"));
+    process.exit(1);
+  }
+  position = next;
+}
+if (calls.filter((c) => c === "singbox/runtime:commit-config-stage").length !== 1) {
+  console.error("the stage was committed twice");
+  process.exit(1);
+}
+JS
+
+# With the option off, hot-apply is not even asked.
+grep -q 'singbox/providers:hot-apply' "$updated_log" && fail "hot-apply ran with the option off"
 
 # The real wait: no ready sing-box gives up after the timeout, and a stop
 # request ends it at once rather than holding reload.lock for the timeout.

@@ -863,6 +863,10 @@ msgstr ""
 msgid "Apply section rules only to the specified local IP addresses"
 msgstr ""
 
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:840
+msgid "Apply subscription updates without restarting sing-box"
+msgstr ""
+
 #: src/prokop/tabs/updates/initController.ts:919
 msgid "Apply the recommended TorrServer settings?"
 msgstr ""
@@ -4574,6 +4578,10 @@ msgstr ""
 #: src/prokop/tabs/history/model.ts:79
 #: src/prokop/tabs/history/model.ts:82
 msgid "Needs attention"
+msgstr ""
+
+#: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:842
+msgid "Needs sing-box-extended 2.7.3 or newer. The servers of subscription rules are loaded into the running sing-box: an update that adds, removes or changes servers keeps the connections through the other servers. Connections through a removed or changed server may end. An update that adds a server to or removes one from a filtered URLTest or Priority group, or changes more than servers, still restarts sing-box. Turning it on renames the servers inside sing-box once: a server chosen by hand on the dashboard has to be chosen again. Not checked on a router yet."
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/settings.js:36
