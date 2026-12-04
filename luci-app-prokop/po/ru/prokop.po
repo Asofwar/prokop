@@ -2666,6 +2666,9 @@ msgstr "Неверное регулярное выражение: обратны
 msgid "Invalid release tag"
 msgstr "Некорректный тег релиза"
 
+msgid "Invalid Shadowsocks URL: credentials must be method:password, both non-empty"
+msgstr "Неверный URL Shadowsocks: учетные данные должны быть в виде method:password, оба поля непустые"
+
 msgid "Invalid Shadowsocks URL: decoded credentials must contain method:password"
 msgstr "Неверный URL Shadowsocks: декодированные данные должны содержать method:password"
 
@@ -2692,9 +2695,6 @@ msgstr "Неверный URL Shadowsocks: не должен содержать �
 
 msgid "Invalid Shadowsocks URL: must start with ss://"
 msgstr "Неверный URL Shadowsocks: должен начинаться с ss://"
-
-msgid "Invalid Shadowsocks URL: parsing failed"
-msgstr "Неверный URL Shadowsocks: ошибка разбора"
 
 msgid "Invalid SOCKS URL: invalid host and port"
 msgstr "Некорректный SOCKS URL: некорректные хост и порт"
