@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROKOP\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-10-19 08:45+0000\n"
-"PO-Revision-Date: 2026-10-19 08:45+0000\n"
+"POT-Creation-Date: 2026-12-04 08:43+0000\n"
+"PO-Revision-Date: 2026-12-04 08:43+0000\n"
 "Last-Translator: Asofwar\n"
 "Language-Team: none\n"
 "Language: ru\n"
@@ -40,6 +40,9 @@ msgstr "Доменов из правил с исключёнными устро�
 
 msgid "{keyword} keyword, {regex} regex and {inverted} inverted domain matchers cannot be enforced through DNS while Prokop is stopped"
 msgstr "Пока Prokop остановлен, через DNS нельзя применить условия по домену: по ключевому слову — {keyword}, по regex — {regex}, инвертированных — {inverted}"
+
+msgid "%d active connections that match the filters are interrupted. Other connections keep working."
+msgstr "Будут прерваны активные соединения, подходящие под фильтры: %d. Остальные соединения продолжат работать."
 
 msgid "%d confirmations"
 msgstr "подтверждений: %d"
@@ -1187,6 +1190,9 @@ msgstr "Путь к приватному ключу клиента"
 msgid "Close"
 msgstr "Закрыть"
 
+msgid "Close %d"
+msgstr "Закрыть (%d)"
+
 msgid "Close all"
 msgstr "Закрыть все"
 
@@ -1196,17 +1202,32 @@ msgstr "Закрыть все соединения"
 msgid "Close all connections?"
 msgstr "Закрыть все соединения?"
 
+msgid "Close by filter (%d)"
+msgstr "Закрыть по фильтру (%d)"
+
 msgid "Close connection"
 msgstr "Закрыть соединение"
 
+msgid "Close connections by filter?"
+msgstr "Закрыть соединения по фильтру?"
+
 msgid "Close details"
 msgstr "Закрыть подробности"
+
+msgid "Close the active connections that match the filters"
+msgstr "Закрыть активные соединения, подходящие под фильтры"
 
 msgid "closed"
 msgstr "закрыто"
 
 msgid "Closed"
 msgstr "Закрытые"
+
+msgid "Closed %d of %d connections; %d failed"
+msgstr "Закрыто соединений: %d из %d, с ошибкой: %d"
+
+msgid "Closed connections: %d"
+msgstr "Закрыто соединений: %d"
 
 msgid "Command failed"
 msgstr "Команда завершилась с ошибкой"

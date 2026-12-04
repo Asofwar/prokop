@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Destructive or disruptive actions must ask for confirmation before the
 # backend call: stopping Prokop, removing a component package, closing all
-# connections and restoring or deleting a configuration snapshot.
+# connections (all or by filter) and restoring or deleting a configuration snapshot.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 node - "$ROOT_DIR" <<'NODE'
@@ -50,6 +50,11 @@ assert.match(functionBody(control, 'export function confirmStopProkop()'), /conf
 const monitoring = read('fe-app-prokop/src/prokop/tabs/monitoring/initController.ts');
 assertConfirmedBefore(functionBody(monitoring, 'async function closeAllConnections()'),
   'confirmAction(', 'closeAllClashApiConnections(', 'close all connections');
+const closeFiltered = functionBody(monitoring, 'async function closeFilteredConnections()');
+assertConfirmedBefore(closeFiltered, 'confirmAction(', 'closeClashApiConnection(', 'close connections by filter');
+assert.doesNotMatch(closeFiltered, /closeAllClashApiConnections\(/,
+  'close by filter must close only the matched ids, never everything');
+assert.match(closeFiltered, /isReadonlyMode\(\)/, 'close by filter is not offered in read-only mode');
 
 const updates = read('fe-app-prokop/src/prokop/tabs/updates/initController.ts');
 const componentAction = functionBody(updates,
