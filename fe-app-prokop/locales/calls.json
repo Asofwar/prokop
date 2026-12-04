@@ -1453,6 +1453,13 @@
     ]
   },
   {
+    "call": "Apply subscription updates without restarting sing-box",
+    "key": "Apply subscription updates without restarting sing-box",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:840"
+    ]
+  },
+  {
     "call": "Apply the recommended TorrServer settings?",
     "key": "Apply the recommended TorrServer settings?",
     "places": [
@@ -7747,6 +7754,13 @@
       "src/prokop/tabs/diagnostic/statusLabels.ts:24",
       "src/prokop/tabs/history/model.ts:79",
       "src/prokop/tabs/history/model.ts:82"
+    ]
+  },
+  {
+    "call": "Needs sing-box-extended 2.7.3 or newer. The servers of subscription rules are loaded into the running sing-box: an update that adds, removes or changes servers keeps the connections through the other servers. Connections through a removed or changed server may end. An update that adds a server to or removes one from a filtered URLTest or Priority group, or changes more than servers, still restarts sing-box. Turning it on renames the servers inside sing-box once: a server chosen by hand on the dashboard has to be chosen again. Not checked on a router yet.",
+    "key": "Needs sing-box-extended 2.7.3 or newer. The servers of subscription rules are loaded into the running sing-box: an update that adds, removes or changes servers keeps the connections through the other servers. Connections through a removed or changed server may end. An update that adds a server to or removes one from a filtered URLTest or Priority group, or changes more than servers, still restarts sing-box. Turning it on renames the servers inside sing-box once: a server chosen by hand on the dashboard has to be chosen again. Not checked on a router yet.",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:842"
     ]
   },
   {

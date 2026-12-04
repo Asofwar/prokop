@@ -7,6 +7,7 @@ let durable = require("core.durable");
 let runtime_dns = require("singbox.dns");
 let managed_service = require("singbox.managed_service");
 let unprivileged = require("singbox.unprivileged");
+let providers = require("singbox.providers");
 let legacy_forkop = require("core.legacy_forkop");
 let listen_address = require("singbox.listen_address");
 let identity = require("core.process_identity");
@@ -469,7 +470,9 @@ function configure_service() {
         log_message("sing-box service user has been changed to root", "info");
     }
 
-    let config_path = option(settings, "config_path", "");
+    // With subscription_hot_update on, sing-box runs the configuration
+    // derived from config.json before each start (singbox/providers.uc).
+    let config_path = providers.conffile(settings, option(settings, "config_path", ""));
     let conffile = uci_get_option("sing-box", "main", "conffile");
     if (conffile != config_path) {
         if (!uci_set_option("sing-box", "main", "conffile", config_path))
@@ -480,6 +483,10 @@ function configure_service() {
 
     if (changed && !uci_commit("sing-box"))
         exit(1);
+    // A respawn before the next controlled start runs the new conffile.
+    if (conffile != config_path && config_path == providers.RUNTIME_CONFIG &&
+        !providers.prepare_runtime(option(settings, "config_path", ""), sing_box_version()))
+        log_message("The sing-box runtime configuration is derived at the next start of sing-box", "warn");
 
     if (file_exists("/etc/rc.d/S99sing-box")) {
         log_message("Disabling standalone sing-box autostart", "info");
