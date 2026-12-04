@@ -1979,8 +1979,10 @@ function add_node_probe(config, section, selector_tags, state) {
     push(config.outbounds, {
         type: "selector",
         tag: probe.tag,
+        // No default: the core starts on the first node anyway, and a default
+        // naming a subscription server next to other members would make the
+        // subscription hot update (singbox/providers.uc) refuse the config.
         outbounds: nodes,
-        default: nodes[0],
         interrupt_exist_connections: true
     });
     if (type(state) == "object")
