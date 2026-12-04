@@ -258,9 +258,12 @@ if manager run-status 1_1 >"$WORK/job-missing.json"; then fail "unknown jobs are
 for i in $(seq 12); do printf '{"id":"%s","state":"finished"}\n' "1_$i" >"$PROKOP_AUTOTUNE_STATE_DIR/jobs/1_$i.json"; done
 # The killed worker's tune stand-in keeps the inherited lock until its sleep ends.
 wait_until 30 worker_lock_free || fail "the killed job's worker lock was not released"
-manager run-async youtube >/dev/null
+manager run-async youtube >"$WORK/job3.json"
+job3="$(node -e 'console.log(require(process.argv[1]).job)' "$WORK/job3.json")"
 [ "$(find "$PROKOP_AUTOTUNE_STATE_DIR/jobs" -name '*.json' | wc -l)" -le 10 ] || fail "old jobs are pruned"
-wait_until 30 worker_lock_free || fail "the pruning job did not finish"
+# The job writes its record after the run gives up the worker lock: wait for
+# the record, or the cleanup races its temporary file in jobs/.
+wait_until 30 job_state_is "$job3" finished "$WORK/job3-status.json" || fail "the pruning job did not finish: $(cat "$WORK/job3-status.json")"
 
 # ---- mode off removes the cron line ----------------------------------------
 manager policy-set mode off >/dev/null
