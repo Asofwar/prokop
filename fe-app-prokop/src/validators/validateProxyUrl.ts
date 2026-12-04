@@ -7,39 +7,34 @@ import { validateSocksUrl } from './validateSocksUrl';
 import { validateHysteria2Url } from './validateHysteriaUrl';
 import { validateTuicAnytlsUrl } from './validateTuicAnytlsUrl';
 
-// TODO refactor current validation and add tests
+type ProxyUrlValidator = (url: string) => ValidationResult;
+
+// Each scheme a proxy section takes, and the validator of its links. The
+// order is the order of the hint shown for an unknown scheme.
+export const PROXY_URL_VALIDATORS: ReadonlyArray<
+  readonly [scheme: string, validate: ProxyUrlValidator]
+> = [
+  ['vless://', validateVlessUrl],
+  ['vmess://', validateVmessUrl],
+  ['ss://', validateShadowsocksUrl],
+  ['trojan://', validateTrojanUrl],
+  ['socks4://', validateSocksUrl],
+  ['socks4a://', validateSocksUrl],
+  ['socks5://', validateSocksUrl],
+  ['hysteria2://', validateHysteria2Url],
+  ['hy2://', validateHysteria2Url],
+  ['tuic://', validateTuicAnytlsUrl],
+  ['anytls://', validateTuicAnytlsUrl],
+];
+
 export function validateProxyUrl(url: string): ValidationResult {
   const trimmedUrl = url.trim();
 
-  if (trimmedUrl.startsWith('ss://')) {
-    return validateShadowsocksUrl(trimmedUrl);
-  }
-
-  if (trimmedUrl.startsWith('vless://')) {
-    return validateVlessUrl(trimmedUrl);
-  }
-
-  if (trimmedUrl.startsWith('vmess://')) {
-    return validateVmessUrl(trimmedUrl);
-  }
-
-  if (trimmedUrl.startsWith('trojan://')) {
-    return validateTrojanUrl(trimmedUrl);
-  }
-
-  if (/^socks(4|4a|5):\/\//.test(trimmedUrl)) {
-    return validateSocksUrl(trimmedUrl);
-  }
-
-  if (
-    trimmedUrl.startsWith('hysteria2://') ||
-    trimmedUrl.startsWith('hy2://')
-  ) {
-    return validateHysteria2Url(trimmedUrl);
-  }
-
-  if (trimmedUrl.startsWith('tuic://') || trimmedUrl.startsWith('anytls://')) {
-    return validateTuicAnytlsUrl(trimmedUrl);
+  const match = PROXY_URL_VALIDATORS.find(([scheme]) =>
+    trimmedUrl.startsWith(scheme),
+  );
+  if (match) {
+    return match[1](trimmedUrl);
   }
 
   return {
