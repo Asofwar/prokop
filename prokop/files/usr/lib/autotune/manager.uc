@@ -11,7 +11,7 @@
 //   groups          targets classified into DPI groups now (read-only; DNS)
 //   policy-set <option> <value>                     (write)
 //   target-set <id> <host> [enabled] [resolver] [rule_set] [sample] [pins]
-//              [large_path] [large_bytes]
+//              [large_path] [large_bytes] [watch_min_bps]
 //                   a host target, or with an empty host a rule-list
 //                   target (autotune/lists.uc); pins: comma-separated;
 //                   large_path: an object of the host for the 16-20 KB
@@ -44,6 +44,7 @@ let policy_module = require("autotune.policy");
 let state_module = require("autotune.state");
 let groups_module = require("autotune.groups");
 let probe_module = require("autotune.probe");
+let watch = require("autotune.watch");
 let hysteresis = require("autotune.hysteresis");
 let autoapply = require("autotune.autoapply");
 let identity = require("core.process_identity");
@@ -285,6 +286,16 @@ function with_postponed(state) {
     return { ...state, worker: p.worker, next_run_at: type(p.next_run_at) == "int" ? p.next_run_at : state.next_run_at };
 }
 
+function latest_sample(state, t) {
+    if (t.watch_min_bps == null) return {};
+    let latest = null;
+    for (let name, g in state.groups) {
+        let entry = g.watch ? g.watch[t.id] : null;
+        if (entry && entry.key == watch.identity(t) && (!latest || entry.at > latest.at)) latest = entry;
+    }
+    return { watch: latest };
+}
+
 function status() {
     let sections = config_sections();
     if (sections == null) return { status: "failed", reason: "config_unavailable" };
@@ -297,7 +308,7 @@ function status() {
         errors: read.errors,
         // Configured targets, then the members of rule-list targets (parent).
         targets: [
-            ...map(read.targets, (t) => ({ ...t, last: t.rule_set == null ? summary_of(state, t) : null,
+            ...map(read.targets, (t) => ({ ...t, ...latest_sample(state, t), last: t.rule_set == null ? summary_of(state, t) : null,
                 list: expanded.lists[t.id] || null })),
             ...map(filter(expanded.targets, (t) => t.parent != null), (t) => ({ ...t, last: summary_of(state, t) }))
         ],
@@ -380,8 +391,15 @@ function compute_groups(sections, targets, state) {
         if (c.source_scoped) g.source_scoped = true;
         push(g.targets, t.id);
     }
-    for (let name, g in groups)
+    for (let name, g in groups) {
+        let watched = filter(targets, (t) => index(g.targets, t.id) >= 0 && t.watch_min_bps != null);
+        if (length(watched)) {
+            // Changes to an object, threshold or group reset confirmations.
+            g.fingerprint = groups_module.fingerprint({ options: { rule: g.fingerprint,
+                members: g.targets, checks: map(watched, watch.identity) } });
+        }
         g.result = applicable(groups_module.aggregate(map(g.targets, (id) => ({ id, summary: summary_of(state, filter(targets, (t) => t.id == id)[0]) })), g.current, ttl_based), sections, name, g.provider);
+    }
     return { groups, outside };
 }
 
@@ -660,7 +678,7 @@ function forget_target(state, id) {
         if (key == id || substr(key, 0, length(id) + 2) == id + "__") delete state.targets[key];
 }
 
-function target_set(id, host, enabled, resolver_ip, rule_set, sample, pins, large_path, large_bytes) {
+function target_set(id, host, enabled, resolver_ip, rule_set, sample, pins, large_path, large_bytes, watch_min_bps) {
     if (!policy_module.valid_target_id(id)) return { status: "failed", reason: "invalid_target_id" };
     host = lc(as_string(host));
     rule_set = as_string(rule_set);
@@ -676,6 +694,9 @@ function target_set(id, host, enabled, resolver_ip, rule_set, sample, pins, larg
     }
     else if (!probe_module.valid_host(host)) return { status: "failed", reason: "invalid_host" };
     let large = policy_module.large_object(large_path, large_bytes);
+    watch_min_bps = as_string(watch_min_bps);
+    if (watch_min_bps != "" && (!policy_module.valid_rate(watch_min_bps) || large == null))
+        return { status: "failed", reason: "invalid_watch_rate" };
     if (large != null && list) return { status: "failed", reason: "large_path_needs_host" };
     if (large != null && large.error) return { status: "failed", reason: large.error };
     enabled = enabled == null || as_string(enabled) == "" ? "1" : as_string(enabled);
@@ -695,6 +716,8 @@ function target_set(id, host, enabled, resolver_ip, rule_set, sample, pins, larg
     if (resolver_ip != "") push(ops, [ "set", path + ".resolver=" + resolver_ip ]);
     else drop("resolver");
     drop("pin");
+    if (watch_min_bps != "") push(ops, [ "set", path + ".watch_min_bps=" + watch_min_bps ]);
+    else drop("watch_min_bps");
     if (large != null) {
         push(ops, [ "set", path + ".large_path=" + large.path ]);
         // The default is not written: a later default follows.
@@ -714,12 +737,15 @@ function target_set(id, host, enabled, resolver_ip, rule_set, sample, pins, larg
     if (result.status != "ok") return result;
     // Results measured for another host or list say nothing about the new one.
     let forgotten = true;
-    if (existing != null && (lc(as_string(existing.options.host)) != host || as_string(existing.options.rule_set) != rule_set))
+    if (existing != null && (lc(as_string(existing.options.host)) != host || as_string(existing.options.rule_set) != rule_set ||
+        as_string(existing.options.watch_min_bps) != watch_min_bps || as_string(existing.options.large_path) != as_string(large_path) ||
+        as_string(existing.options.large_bytes) != as_string(large_bytes)))
         forgotten = with_state((state) => forget_target(state, id));
     let output = list ?
         { status: "ok", target: { id, host: null, rule_set, sample: sample != "" ? int(sample) : lists_module.DEFAULT_SAMPLE,
             pins, enabled: enabled == "1", resolver: resolver_ip || null } } :
-        { status: "ok", target: { id, host, enabled: enabled == "1", resolver: resolver_ip || null, ...(large != null ? { large } : {}) } };
+        { status: "ok", target: { id, host, enabled: enabled == "1", resolver: resolver_ip || null, ...(large != null ? { large } : {}),
+            ...(watch_min_bps != "" ? { watch_min_bps: int(watch_min_bps) } : {}) } };
     return forgotten ? output : unrecorded(output);
 }
 
@@ -905,6 +931,10 @@ function tune_once(t, probes, dns_resolver, provider, tier) {
     fs.unlink(TUNE_PROGRESS);
     let options = [ "diag=1", "provider=" + (provider || "zapret"), "tier=" + tier ];
     if (type(t.large) == "object") push(options, "path=" + t.large.path, "min_bytes=" + t.large.min_bytes);
+    if (t.watch_min_bps != null) {
+        if (!t.watch_min_bps || !t.large) return { status: "inconclusive", reason: "missing_object" };
+        push(options, "watch_min_bps=" + t.watch_min_bps);
+    }
     return run_tool("isolation", [ "tune", t.host, "max:" + as_string(probes), dns_resolver, "", "", join(",", options) ],
         [ "PROKOP_AUTOTUNE_PROGRESS=" + TUNE_PROGRESS ]) || { status: "failed", reason: "tune_output_invalid" };
 }
@@ -976,7 +1006,7 @@ function merge(updates) {
 // trigger: "schedule" (autonomous, mode auto) or "manual" (the operator's
 // explicit apply, mode recommend). A manual apply never counts against the
 // daily limit of autonomous applies; everything else is the same.
-function apply_group(name, aggregate, full, dns_resolver, trigger) {
+function apply_group(name, aggregate, full, dns_resolver, trigger, measured_group) {
     let manual = trigger == "manual";
     let record = { at: now(), group: name, candidate: aggregate.candidate, representative: aggregate.representative,
         status: "not_applied", reason: null, counted: false, trigger: manual ? "manual" : "automatic" };
@@ -986,6 +1016,25 @@ function apply_group(name, aggregate, full, dns_resolver, trigger) {
     // the targets were measured.
     let sections = config_sections();
     if (sections == null || policy_module.read(sections).policy.mode != (manual ? "recommend" : "auto")) { record.reason = "mode_changed"; return record; }
+    let targets = policy_module.read(sections).targets;
+    let watched = filter(targets, (t) => t.enabled && t.watch_min_bps != null && index(measured_group.targets, t.id) >= 0);
+    if (length(watched) || measured_group.watch) {
+        let current = compute_groups(sections, expand_targets(sections, targets).targets, state_module.read()).groups[name];
+        if (!current || current.fingerprint != measured_group.fingerprint || !length(watched)) {
+            record.reason = "watch_changed"; return record;
+        }
+        // Recheck the production path after the isolated run. Do not
+        // replace a strategy that recovered while the candidates ran.
+        let confirmed = false;
+        for (let t in watched) {
+            let v = watch.sample(t, current.source_scoped);
+            if (v.status == "unknown") { record.reason = "application_unverified"; return record; }
+            let sample = measured_group.watch ? measured_group.watch[t.id] : null;
+            if (v.status == "failure" && sample && sample.failures >= 3) confirmed = true;
+        }
+        if (!confirmed) { record.reason = "degradation_not_confirmed"; return record; }
+        full = { ...full, watch_ids: map(watched, (t) => t.id) };
+    }
     let dir = trim(capture([ "mktemp", "-d", TMP_DIR + "/prokop-autotune-apply.XXXXXX" ]).output);
     if (dir == "") { record.reason = "tempdir_unavailable"; return record; }
     let selection = dir + "/selection.json", plan_file = dir + "/plan.json";
@@ -1140,6 +1189,34 @@ function run_locked(scope, trigger) {
         if (length(items) > 0) set_item(null, {});
         for (let name in chosen) {
             let g = computed.groups[name];
+            let watched = filter(measured, (t) => index(g.targets, t.id) >= 0 && t.watch_min_bps != null);
+            let prior = local.groups[name];
+            let samples = prior && prior.fingerprint == g.fingerprint ? prior.watch : null;
+            // A failed DNS lookup must not quietly remove a monitor
+            // and let the remaining targets change the strategy.
+            let missing = filter(read.targets, (t) => t.enabled && t.watch_min_bps != null &&
+                prior && prior.watch && prior.watch[t.id] && length(filter(outside, (o) => o.id == t.id)));
+            if ((length(watched) || length(missing)) && trigger == "schedule") {
+                let current = watch.measure(watched, samples, g.source_scoped, now());
+                samples = current.samples;
+                for (let t in missing) {
+                    samples[t.id] = { status: "unknown", reason: "path_unproven", at: now(),
+                        key: watch.identity(t), failures: 0 };
+                    current.unknown = true;
+                }
+                if (!current.degraded || current.unknown) {
+                    let why = current.unknown ? "application_unverified" : "watching";
+                    let result = { status: "inconclusive", reason: why };
+                    updates.groups[name] = { ...(prior || hysteresis.empty_group()), fingerprint: g.fingerprint,
+                        current: g.current, targets: g.targets, label: g.label, source_scoped: g.source_scoped,
+                        watch: samples, pending: null, ready: false, ready_auto: false, events: [],
+                        result, last: { status: result.status, reason: why, at: now(), trigger },
+                        decision: { at: now(), reason: why } };
+                    report[name] = { result, watch: samples, decision: why, ready: false };
+                    for (let id in g.targets) set_item(id, { state: "skipped", reason: why });
+                    continue;
+                }
+            }
             for (let id in g.targets) {
                 if (interrupted) { stop = "interrupted"; break; }
                 stop = blocker();
@@ -1169,12 +1246,18 @@ function run_locked(scope, trigger) {
             // Only what this run measured counts: a cached result never
             // confirms a recommendation a second time.
             let aggregate = applicable(groups_module.aggregate(map(g.targets, (id) => ({ id, summary: updates.targets[id] || null })), g.current, ttl_based), sections, name, g.provider);
+            if (length(watched) && aggregate.status == "recommendation" &&
+                (length(uniq(map(filter(measured, (t) => index(g.targets, t.id) >= 0), (t) => t.host))) < 2 ||
+                 length(filter(g.targets, (id) => !updates.targets[id] || updates.targets[id].status != "selected"))))
+                aggregate = { status: "inconclusive", reason: "multiple_targets_required" };
             let observed = hysteresis.observe(local.groups[name], { ...aggregate, fingerprint: g.fingerprint }, policy, now(), trigger);
             let was_ready = type(local.groups[name]) == "object" && local.groups[name].ready === true;
             if (observed.ready && !was_ready) history("autotune_recommendation", "success");
             let group = { ...observed.group, label: g.label, targets: g.targets, current: g.current, source_scoped: g.source_scoped,
                 events: observed.events, ready: observed.ready, ready_auto: observed.ready_auto, required: observed.required,
                 result: aggregate };
+            if (length(watched)) group.watch = samples;
+            else delete group.watch;
             // At most one production change per run.
             let decision = applied != null ? { apply: false, reason: "one_apply_per_run" } : autoapply.decide({
                 policy, trigger, group, result: aggregate, custom: g.custom, applies: local.applies, now: now(),
@@ -1184,7 +1267,7 @@ function run_locked(scope, trigger) {
             group.decision = { reason: decision.reason, at: now() };
             if (decision.apply) {
                 let rep = results[aggregate.representative];
-                applied = apply_group(name, aggregate, rep.full, rep.resolver, trigger);
+                applied = apply_group(name, aggregate, rep.full, rep.resolver, trigger, group);
                 group.last_apply = applied;
                 if (applied.outcome != null && applied.outcome.cooldown)
                     group = hysteresis.start_cooldown(group, aggregate.candidate, policy.cooldown_seconds, now());
@@ -1356,7 +1439,7 @@ function manual_apply_locked(name, job) {
     let dns_resolver = resolver_for(t, sections);
     if (dns_resolver == null) return finish(refuse("resolver_missing"));
 
-    let record = apply_group(name, fresh.result, full, dns_resolver.ip, "manual");
+    let record = apply_group(name, fresh.result, full, dns_resolver.ip, "manual", stored.group);
     let recorded = with_state((s) => {
         let g = type(s.groups[name]) == "object" ? s.groups[name] : hysteresis.empty_group();
         g.last_apply = record;
@@ -1556,7 +1639,7 @@ if (mode == "status") output = status();
 else if (mode == "target") output = target(ARGV[1]);
 else if (mode == "groups") output = groups();
 else if (mode == "policy-set") output = policy_set(ARGV[1], ARGV[2]);
-else if (mode == "target-set") output = target_set(ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5], ARGV[6], ARGV[7], ARGV[8], ARGV[9]);
+else if (mode == "target-set") output = target_set(ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5], ARGV[6], ARGV[7], ARGV[8], ARGV[9], ARGV[10]);
 else if (mode == "target-remove") output = target_remove(ARGV[1]);
 else if (mode == "list-domains") output = list_domains(ARGV[1]);
 else if (index([ "run", "if-due", "run-job", "apply", "apply-job" ], mode) >= 0) {
@@ -1575,7 +1658,7 @@ else if (mode == "cron-sync") output = cron_sync();
 else if (mode == "cron-remove") output = cron_remove();
 else {
     warn("Usage: autotune/manager.uc <status|target <id>|groups|policy-set <option> <value>|" +
-        "target-set <id> <host> [enabled] [resolver] [rule_set] [sample] [pins] [large_path] [large_bytes]|target-remove <id>|list-domains <rule_set>|run <all|group>|if-due|" +
+        "target-set <id> <host> [enabled] [resolver] [rule_set] [sample] [pins] [large_path] [large_bytes] [watch_min_bps]|target-remove <id>|list-domains <rule_set>|run <all|group>|if-due|" +
         "run-async <all|group>|run-status <job>|apply <group>|apply-async <group>|rollback|cron-sync|cron-remove>\n");
     exit(1);
 }

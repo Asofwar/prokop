@@ -65,8 +65,9 @@ function classify(curl_status, output, expect, min_bytes) {
 }
 
 // One request through the proxy, judged: { status, reason, http_code, ... }.
-function request(fs, proxy, url, expect, min_bytes, max_time) {
-    let command = join(" ", map([ "curl", "-sS", "-o", "/dev/null",
+function request(fs, proxy, url, expect, min_bytes, max_time, max_bytes) {
+    let limits = max_bytes ? [ "--max-filesize", as_string(max_bytes), "--range", "0-" + (max_bytes - 1) ] : [];
+    let command = join(" ", map([ "curl", "-q", "--globoff", "--noproxy", "", ...limits, "-sS", "-o", "/dev/null",
         "-w", "%{http_code} %{size_download} %{time_total}",
         "--max-time", as_string(max_time),
         "-x", proxy, url ], shell_quote));
@@ -106,7 +107,22 @@ function app_check_profile(section_name, read) {
     let max_time = bounded(read("app_check_max_time", ""), APP_CHECK_MAX_TIME_DEFAULT, 1, APP_CHECK_MAX_TIME_LIMIT);
     if (!valid_url(url) || !valid_expect(expect) || min_bytes == null || max_time == null)
         return null;
-    return { section: as_string(section_name), mode, url, expect, min_bytes, max_time };
+    let profile = { section: as_string(section_name), mode, url, expect, min_bytes, max_time };
+    if (as_string(read("app_check_stable", "0")) == "1") {
+        let limits = {
+            failures: [ 3, 2, 10 ], recovery: [ 2, 1, 10 ], interval: [ 180, 30, 3600 ],
+            hold: [ 300, 0, 86400 ], quarantine: [ 300, 30, 86400 ],
+            switches: [ 3, 1, 60 ], max_bytes: [ 1048576, 1, 67108864 ]
+        };
+        let stable = {};
+        for (let key, range in limits) {
+            stable[key] = bounded(read("app_check_" + key, ""), ...range);
+            if (stable[key] == null) return null;
+        }
+        if (min_bytes > stable.max_bytes) return null;
+        profile.stable = stable;
+    }
+    return profile;
 }
 
 // The profile as a worker reads it back from the section cache, or null.
@@ -114,10 +130,12 @@ function normalize_app_check(value) {
     if (type(value) != "object")
         return null;
     return app_check_profile(value.section, (name, fallback) => {
+        if (name == "app_check_stable") return type(value.stable) == "object" ? "1" : "0";
         let key = {
             app_check: "mode", app_check_url: "url", app_check_expect: "expect",
             app_check_min_bytes: "min_bytes", app_check_max_time: "max_time"
         }[name];
+        if (key == null) return value.stable[substr(name, 10)];
         return value[key] == null ? fallback : as_string(value[key]);
     });
 }

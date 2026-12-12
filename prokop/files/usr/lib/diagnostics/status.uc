@@ -159,6 +159,8 @@ const UCI_MASKED_VALUE = "MASKED";
 // raw DPI strategies are deliberately absent.
 let uci_safe_options = {
     action: true, active_check_interval: true, app_check: true, app_check_expect: true, app_check_max_time: true,
+    app_check_stable: true, app_check_failures: true, app_check_recovery: true, app_check_interval: true,
+    app_check_hold: true, app_check_quarantine: true, app_check_switches: true, app_check_max_bytes: true,
     app_check_min_bytes: true, applied_migrations: true, auto_hwid: true,
     auto_user_agent: true, badwan_monitored_interfaces: true, badwan_reload_delay: true,
     cache_path: true, check_interval: true, check_timeout: true, community_lists: true,

@@ -287,11 +287,57 @@ function app_check_transfer(group, tag_name) {
     if (module_capture([ "set_group_proxy", group.probe_tag, tag_name, "auto" ]).status != 0)
         return { status: "inconclusive", reason: "probe_not_switched" };
     return probe_verdict.request(fs, "http://" + SERVICE_ADDRESS + ":" + as_string(group.probe_port),
-        check.url, check.expect, check.min_bytes, check.max_time);
+        check.url, check.expect, check.min_bytes, check.max_time, check.stable ? check.stable.max_bytes : null);
 }
 
 function new_payload_state() {
     return { quarantine: {}, verified: {}, observations: {}, app: {} };
+}
+
+// Count only fresh requests. A cached verdict must never advance a streak.
+// Keep delay/payload independent: an app quarantine is a preference, not
+// proof that the transport is down.
+function stable_app(payload, group, tag, transfer, now) {
+    let check = group.app_check, policy = check.stable;
+    let node = payload.app[tag] || { failures: 0, successes: 0, blocked: false, until: 0 };
+    let observation = payload.observations[tag];
+    if (now >= node.until && (node.checked == null || now - node.checked >= policy.interval)) {
+        let v = transfer(group, tag);
+        if (v.curl_exit == 63 || (v.reason == "http_status" && index([ "401", "403", "404", "410", "429" ], v.http_code) >= 0))
+            v = { ...v, status: "inconclusive", reason: v.curl_exit == 63 ? "size_limit" : "target_unavailable" };
+        node.status = index([ "failure", "success" ], v.status) >= 0 ? v.status : "inconclusive";
+        node.reason = v.reason || "";
+        node.checked = now;
+        node.at = time();
+        node.bytes = v.bytes;
+        node.seconds = v.seconds;
+        node.http_code = v.http_code;
+        node.failures = node.status == "failure" ? node.failures + 1 : 0;
+        node.successes = node.status == "success" ? node.successes + 1 : 0;
+        if (check.mode == "enforce" && node.status == "failure" && (node.blocked || node.failures >= policy.failures)) {
+            node.blocked = true;
+            node.until = now + policy.quarantine;
+        }
+        if (node.successes >= policy.recovery) node.blocked = false;
+        if (node.status != "success")
+            log_message("application check of " + tag + " in " + group.tag + ": " + node.status +
+                " (" + node.reason + "), failures: " + node.failures, node.blocked ? "warn" : "info");
+        payload.app[tag] = node;
+    }
+    observation.app_check = node.status;
+    observation.app_check_reason = node.reason;
+    observation.app_check_mode = check.mode;
+    observation.app_checked_uptime = node.checked;
+    observation.app_checked_at = node.at;
+    observation.app_bytes = node.bytes;
+    observation.app_seconds = node.seconds;
+    observation.app_http_code = node.http_code;
+    observation.app_failures = node.failures;
+    observation.app_successes = node.successes;
+    observation.app_quarantine_until_uptime = node.until > now ? node.until : null;
+    observation.app_blocked = node.blocked;
+    if (node.blocked) observation.reason = "app_check_failed";
+    return !node.blocked;
 }
 
 // The application check of a node that answers: its status, from the last
@@ -299,13 +345,14 @@ function new_payload_state() {
 // enforce mode's failure, which quarantines the node.
 function checked_app(payload, group, tag_name, app_transfer, now) {
     let check = group.app_check;
+    if (check.stable) return stable_app(payload, group, tag_name, app_transfer, now);
     let observation = payload.observations[tag_name];
     let last = payload.app[tag_name];
     let fresh = last != null && now - int(last.checked) <
         (last.status == "inconclusive" ? PAYLOAD_QUARANTINE_SECONDS : PAYLOAD_RECHECK_SECONDS);
     if (!fresh) {
         let verdict = app_transfer(group, tag_name);
-        last = { status: as_string(verdict.status), reason: as_string(verdict.reason), checked: now };
+        last = { status: as_string(verdict.status), reason: as_string(verdict.reason), checked: now, at: time(), bytes: verdict.bytes, seconds: verdict.seconds };
         if (index([ "success", "failure", "inconclusive" ], last.status) < 0)
             last = { status: "inconclusive", reason: "no_verdict", checked: now };
         payload.app[tag_name] = last;
@@ -321,6 +368,9 @@ function checked_app(payload, group, tag_name, app_transfer, now) {
     observation.app_check_reason = last.reason;
     observation.app_check_mode = check.mode;
     observation.app_checked_uptime = last.checked;
+    observation.app_bytes = last.bytes;
+    observation.app_seconds = last.seconds;
+    observation.app_checked_at = last.at;
     if (last.status != "failure" || check.mode != "enforce")
         return true;
     delete payload.app[tag_name];
@@ -456,7 +506,7 @@ function set_group_proxy(group, tag_name) {
     return result.status == 0;
 }
 
-function switch_group(state, group, selected) {
+function switch_group(state, group, selected, reason) {
     if (selected == null || selected.tag == "")
         return false;
 
@@ -473,6 +523,11 @@ function switch_group(state, group, selected) {
 
     state.failures = 0;
     state.delay_samples = [];
+    state.retained = "";
+    state.selected_at = now_seconds();
+    state.choice = reason || "initial";
+    if (group.app_check && group.app_check.mode == "enforce" && group.app_check.stable && state.active != "")
+        push(state.switches, state.selected_at);
     state.active = selected.tag;
     state.levelIndex = selected.levelIndex;
     state.activeDelay = selected.delay;
@@ -485,6 +540,7 @@ function init_group_state(group) {
         delay_samples: [],
         payload: new_payload_state(),
         active: "",
+        switches: [], selected_at: 0, choice: "", retained: "",
         levelIndex: -1,
         activeDelay: 0,
         nextActiveCheck: now_seconds(),
@@ -495,19 +551,54 @@ function init_group_state(group) {
 
 function tick_group(state, group) {
     let now = now_seconds();
+    let policy = group.app_check && group.app_check.mode == "enforce" ? group.app_check.stable : null;
+    let fallback = null;
     let probe = function(tag_name, probe_group) {
-        return checked_probe(state.payload, probe_group, tag_name, clash_probe, payload_transfer, now, app_check_transfer);
+        let result = checked_probe(state.payload, probe_group, tag_name, clash_probe, payload_transfer, now, app_check_transfer);
+        if (!policy || tag_name == state.active) return result;
+        let o = state.payload.observations[tag_name];
+        if (result.alive && o.app_check == "success") return result;
+        // A delay/payload-qualified fallback is allowed only on startup
+        // or a hard outage, after searching all levels for a proven node.
+        if (fallback == null && (result.alive || (o && o.reason == "app_check_failed"))) {
+            for (let i = 0; i < length(group.levels); i++)
+                if (index(group.levels[i].outbounds, tag_name) >= 0) {
+                    fallback = { tag: tag_name, delay: o.delay, levelIndex: i };
+                    break;
+                }
+        }
+        return { alive: false, delay: 0 };
     };
+    let limited = "";
+    if (policy) {
+        state.switches = filter(state.switches, (at) => now - at < 3600);
+        limited = now - state.selected_at < policy.hold ? "minimum_hold" :
+            length(state.switches) >= policy.switches ? "switch_limit" : "";
+    }
 
     if (state.active == "" && now >= state.nextActiveCheck) {
         let selected = choose_from_level_range(group, 0, length(group.levels) - 1, probe);
-        switch_group(state, group, selected);
+        switch_group(state, group, selected || fallback, selected ? "initial" : "transport_fallback");
         state.nextActiveCheck = now + duration_to_seconds(group.active_check_interval, 5);
         return;
     }
 
     if (state.active != "" && now >= state.nextActiveCheck) {
         let active = probe(state.active, group);
+        state.retained = "";
+        if (policy && !active.alive && state.payload.observations[state.active].reason == "app_check_failed") {
+            state.failures = 0;
+            state.nextActiveCheck = now + duration_to_seconds(group.active_check_interval, 5);
+            if (state.payload.app[state.active].status != "failure") {
+                state.retained = "awaiting_recovery";
+                return;
+            }
+            if (limited) { state.retained = limited; return; }
+            let candidate = choose_from_level_range(group, 0, length(group.levels) - 1, probe, state.active);
+            if (!switch_group(state, group, candidate, "app_degraded"))
+                state.retained = candidate ? "switch_failed" : "no_verified_alternative";
+            return;
+        }
         if (active.alive) {
             state.failures = 0;
             push(state.delay_samples, active.delay);
@@ -518,15 +609,16 @@ function tick_group(state, group) {
         else if (++state.failures >= 2) {
             let selected = choose_from_level_range(
                 group,
-                state.levelIndex,
+                policy ? 0 : state.levelIndex,
                 length(group.levels) - 1,
                 probe,
                 state.active
             );
-            if (switch_group(state, group, selected)) {
+            if (switch_group(state, group, selected || fallback, selected ? "transport_failed" : "transport_fallback")) {
                 state.nextRecoveryCheck = now + duration_to_seconds(group.recovery_check_interval, 15);
                 state.nextFastestCheck = now + duration_to_seconds(group.fastest_check_interval, 180);
             }
+            else if (policy) state.retained = "no_available_alternative";
             else {
                 state.active = "";
                 state.levelIndex = -1;
@@ -535,17 +627,19 @@ function tick_group(state, group) {
         state.nextActiveCheck = now + duration_to_seconds(group.active_check_interval, 5);
     }
 
+    if (policy && (limited || state.failures || state.retained || state.selected_at == now)) return;
     if (state.active != "" && state.levelIndex > 0 && now >= state.nextRecoveryCheck) {
         let selected = choose_from_level_range(group, 0, state.levelIndex - 1, probe);
-        if (switch_group(state, group, selected))
+        if (switch_group(state, group, selected, "higher_priority")) {
             state.nextFastestCheck = now + duration_to_seconds(group.fastest_check_interval, 180);
+        }
         state.nextRecoveryCheck = now + duration_to_seconds(group.recovery_check_interval, 15);
     }
 
     if (state.active != "" && state.failures == 0 && group.switch_to_faster_same_priority && now >= state.nextFastestCheck) {
         let selected = choose_fastest_same_level(group, state.levelIndex, state.active, probe);
         if (selected != null && state.activeDelay - selected.delay >= 50 && selected.delay <= state.activeDelay * 0.8)
-            switch_group(state, group, selected);
+            switch_group(state, group, selected, "faster");
         state.nextFastestCheck = now + duration_to_seconds(group.fastest_check_interval, 180);
     }
 }
@@ -564,7 +658,9 @@ function worker() {
             tick_group(states[group.tag], group);
         let report = {};
         for (let tag, state in states)
-            report[tag] = { active: state.active, failures: state.failures, nodes: state.payload.observations };
+            report[tag] = { active: state.active, failures: state.failures,
+                choice: state.choice, selected_uptime: state.selected_at, retained: state.retained,
+                nodes: state.payload.observations };
         let temporary = HEALTH_FILE + ".tmp";
         if (fs.writefile(temporary, sprintf("%J", { uptime: now_seconds(), groups: report })) != null) {
             fs.chmod(temporary, 0600);

@@ -2081,6 +2081,9 @@ function append_sing_box_rule_signature_body(body, section, sections) {
             body = signature_add_value(body, prefix + ".app_check", app_check_mode);
             for (let name in [ "app_check_url", "app_check_expect", "app_check_min_bytes", "app_check_max_time" ])
                 body = signature_add_value(body, prefix + "." + name, option(section, name, ""));
+            if (option(section, "app_check_stable", "0") == "1")
+                for (let key in [ "stable", "failures", "recovery", "interval", "hold", "quarantine", "switches", "max_bytes" ])
+                    body = signature_add_value(body, prefix + ".app_check_" + key, option(section, "app_check_" + key, ""));
         }
         body = signature_add_value(body, prefix + ".urltest_enabled", bool_option_value(section, "urltest_enabled", false));
         body = signature_add_value(body, prefix + ".detect_server_country", normalize_detect_server_country_method(option(section, "detect_server_country", "flag_emoji")));

@@ -399,7 +399,7 @@ export const ProkopShellMethods = {
     resolver: string,
     list?: { ruleSet: string; sample: string; pins: string[] },
     // A host target's large object for the 16-20 KB cut check.
-    large?: { path: string; bytes: string },
+    large?: { path: string; bytes: string; rate?: string },
   ) =>
     callBaseMethod<Prokop.AutotuneMutationResult>(
       Prokop.AvailableMethods.AUTOTUNE_TARGET_SET,
@@ -409,7 +409,16 @@ export const ProkopShellMethods = {
         enabled ? '1' : '0',
         resolver,
         ...(list ? [list.ruleSet, list.sample, list.pins.join(',')] : []),
-        ...(!list && large?.path ? ['', '', '', large.path, large.bytes] : []),
+        ...(!list && large?.path
+          ? [
+              '',
+              '',
+              '',
+              large.path,
+              large.bytes,
+              ...(large.rate ? [large.rate] : []),
+            ]
+          : []),
       ],
       '/usr/bin/prokop',
       { allowNonZeroWithStdout: true },

@@ -74,6 +74,10 @@ function outcome(result) {
     // clock is to blame, not the candidate (core/clock.uc).
     if (status == "rolled_back" && as_string(result.reason) == "verification_clock_problem")
         return { status, counted: false, cooldown: false, reset: true, history: "recovered" };
+    // No evidence against the candidate if the test object disappeared.
+    // Keep the attempt in the daily budget to avoid repeating changes.
+    if (status == "rolled_back" && result.reason == "application_unverified")
+        return { status, counted: true, cooldown: false, reset: true, history: "recovered" };
     if (status == "rolled_back") return { status, counted: true, cooldown: true, reset: true, history: "recovered" };
     if (status == "no_change_required") return { status, counted: false, cooldown: false, reset: true, history: null };
     // Nothing was changed: the plan went stale or another autotune ran.

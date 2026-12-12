@@ -293,9 +293,9 @@ function probe(options) {
         index([ "", "1.2", "1.3" ], tls) < 0)
         return { class: "invalid_input" };
     let args = handshake_only
-        ? [ CURL, "-s", "-o", "/dev/null", "--ipv4", "--noproxy", "*", "--proto", "=ftp",
+        ? [ CURL, "-q", "-s", "-o", "/dev/null", "--ipv4", "--noproxy", "*", "--proto", "=ftp",
             "--connect-timeout", HANDSHAKE_TIME, "--max-time", HANDSHAKE_TIME, "-w", FIELDS ]
-        : [ CURL, "-s", "-o", "/dev/null", "--ipv4", "--noproxy", "*", "--proto", "=https",
+        : [ CURL, "-q", "-s", "-o", "/dev/null", "--ipv4", "--noproxy", "*", "--proto", "=https",
             "--connect-timeout", CONNECT_TIMEOUT, "--max-time", MAX_TIME, "--max-filesize", PROBE_MAX_BYTES, "-w", FIELDS ];
     if (!handshake_only && min_bytes > 0) push(args, "--range", "0-" + (int(PROBE_MAX_BYTES) - 1));
     if (!handshake_only && tls == "1.2") push(args, "--tls-max", "1.2");

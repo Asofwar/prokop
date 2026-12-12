@@ -655,6 +655,15 @@ function showTargetEditor(target?: Prokop.AutotuneTarget) {
     placeholder: '/static/app.js',
     autocomplete: 'off',
   }) as HTMLInputElement;
+  const watchRate = E('input', {
+    class: 'cbi-input-text',
+    type: 'number',
+    min: '1',
+    max: '100000000',
+    name: 'watch_min_bps',
+    value: String(target?.watch_min_bps ?? ''),
+    autocomplete: 'off',
+  }) as HTMLInputElement;
   const enabled = E('input', {
     type: 'checkbox',
     name: 'enabled',
@@ -670,6 +679,15 @@ function showTargetEditor(target?: Prokop.AutotuneTarget) {
     }
     if (isList && !ruleSet.value) {
       showToast(mutationErrorText('invalid_rule_set'), 'error');
+      return;
+    }
+    if (
+      !isList &&
+      (watchRate.validity?.badInput ||
+        (watchRate.value &&
+          (!largePath.value.trim() || !watchRate.checkValidity())))
+    ) {
+      showToast(mutationErrorText('invalid_watch_rate'), 'error');
       return;
     }
     const manual = choice.value === 'manual';
@@ -702,6 +720,7 @@ function showTargetEditor(target?: Prokop.AutotuneTarget) {
             ? undefined
             : {
                 path: largePath.value.trim(),
+                rate: watchRate.value.trim(),
                 // A size set in the configuration is kept with its path.
                 bytes:
                   target?.large &&
@@ -726,6 +745,13 @@ function showTargetEditor(target?: Prokop.AutotuneTarget) {
       largePath,
       _(
         'Optional path of a file larger than 32 KB on this site, for example a script or a font. The check downloads its first 64 KB and finds a DPI that cuts transfers after 16-20 KB.',
+      ),
+    ),
+    ...field(
+      _('Minimum transfer rate, bytes/s'),
+      watchRate,
+      _(
+        'Optional. Use a public file without tokens. After three failed scheduled checks, Prokop retests the whole rule in isolation. Applying a change requires two distinct sites.',
       ),
     ),
   ];

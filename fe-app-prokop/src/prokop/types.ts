@@ -316,6 +316,16 @@ export namespace Prokop {
     parent?: string;
     // An object of the host larger than min_bytes for the cut check.
     large?: { path: string; min_bytes: number } | null;
+    watch_min_bps?: number;
+    watch?: {
+      status: 'success' | 'failure' | 'unknown';
+      reason: string;
+      failures: number;
+      at: number;
+      bytes?: number;
+      ms?: number;
+      bytes_per_second?: number | null;
+    } | null;
   }
 
   // A local list the routing sends to a DPI rule, for the target editor.

@@ -6766,3 +6766,111 @@ msgstr "sing-box outbound для Zapret2 не настроен"
 
 msgid "ZB"
 msgstr "ЗБ"
+
+msgid "Application check failed"
+msgstr "Прикладная проверка не пройдена"
+
+msgid "Application check interval, seconds"
+msgstr "Интервал прикладных проверок, с"
+
+msgid "Application quarantine, seconds"
+msgstr "Карантин после отказа, с"
+
+msgid "Available fallback"
+msgstr "Доступный резерв"
+
+msgid "Check at least two different sites of this rule."
+msgstr "Проверьте хотя бы два разных сайта этого правила."
+
+msgid "Count consecutive checks and verify the replacement before switching. The limits do not prevent failover when the server is unreachable."
+msgstr "Учитывать последовательные результаты и проверять резерв до переключения. Если сервер недоступен, ограничения не помешают перейти на резерв."
+
+msgid "Download limit reached"
+msgstr "Достигнут лимит загрузки"
+
+msgid "Failures before switching"
+msgstr "Неудач подряд до переключения"
+
+msgid "Failures: %d"
+msgstr "Неудач подряд: %d"
+
+msgid "First selection"
+msgstr "Первичный выбор"
+
+msgid "Higher priority"
+msgstr "Более высокий приоритет"
+
+msgid "Hourly limit reached"
+msgstr "Достигнут лимит переключений в час"
+
+msgid "Insufficient data"
+msgstr "Недостаточно данных"
+
+msgid "Lower latency"
+msgstr "Меньшая задержка"
+
+msgid "Maximum download per check, bytes"
+msgstr "Лимит загрузки за проверку, байт"
+
+msgid "Maximum switches per hour"
+msgstr "Максимум переключений в час"
+
+msgid "Minimum hold time"
+msgstr "Минимальное время удержания"
+
+msgid "Minimum time on a server, seconds"
+msgstr "Минимальное время на сервере, с"
+
+msgid "Minimum transfer rate, bytes/s"
+msgstr "Минимальная скорость загрузки, байт/с"
+
+msgid "Monitoring the current strategy"
+msgstr "Наблюдаем за текущей стратегией"
+
+msgid "No verified replacement"
+msgstr "Нет проверенного резерва"
+
+msgid "Optional. Use a public file without tokens. After three failed scheduled checks, Prokop retests the whole rule in isolation. Applying a change requires two distinct sites."
+msgstr "Необязательно. Укажите общедоступный файл без токенов. После трёх неудачных плановых проверок подряд Prokop повторит изолированный подбор для всего правила. Для применения нужны два разных сайта."
+
+msgid "Quarantine: %d s"
+msgstr "Карантин: %d с"
+
+msgid "Retesting triggered"
+msgstr "Запущен повторный подбор"
+
+msgid "Server unavailable"
+msgstr "Сервер недоступен"
+
+msgid "Set a large file path and a rate from 1 to 100000000 bytes/s."
+msgstr "Укажите путь к большому файлу и скорость от 1 до 100000000 байт/с."
+
+msgid "Slow transfer"
+msgstr "Низкая скорость загрузки"
+
+msgid "Stable Priority switching"
+msgstr "Устойчивое переключение Priority"
+
+msgid "Successful checks before recovery"
+msgstr "Успешных проверок подряд для возврата"
+
+msgid "Target unavailable"
+msgstr "Цель недоступна"
+
+msgid "The download limit must cover the minimum response size."
+msgstr "Лимит загрузки должен быть не меньше минимального размера ответа."
+
+msgid "Transfer interrupted"
+msgstr "Загрузка прервана"
+
+msgid "Transfer quality is unknown"
+msgstr "Качество загрузки неизвестно"
+
+msgid "Unconfirmed route"
+msgstr "Маршрут не подтверждён"
+
+msgid "Unexpected HTTP status"
+msgstr "Неожиданный код HTTP"
+
+msgid "Unknown result"
+msgstr "Неизвестный результат"

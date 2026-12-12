@@ -38,6 +38,36 @@ const status = (
 });
 
 describe('autotune diagnosis texts', () => {
+  it('shows the actual object measurement separately from the last selection', () => {
+    const target = {
+      id: 'cdn',
+      host: 'cdn.example.org',
+      enabled: true,
+      resolver: null,
+      last: null,
+      watch_min_bps: 50000,
+    };
+    expect(targetRows([target])[0].result).toContain('unknown');
+    const [row] = targetRows([
+      {
+        ...target,
+        watch: {
+          at: 1700000000,
+          bytes_per_second: 32768,
+          bytes: 65536,
+          ms: 2000,
+          status: 'failure',
+          reason: 'slow_transfer',
+          failures: 3,
+        },
+      },
+    ]);
+    expect(row.result).toContain('Slow transfer');
+    expect(row.result).toContain('32768 B/s');
+    expect(row.result).toContain('Failures: 3');
+    expect(row.tone).toBe('warning');
+  });
+
   it('names every block type and stays silent for none and unclear', () => {
     for (const type of [
       'ip_block',

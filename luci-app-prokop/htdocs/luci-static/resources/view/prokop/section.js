@@ -9533,6 +9533,77 @@ function createSectionContent(section) {
   o = section.taboption(
     "target",
     form.Flag,
+    "app_check_stable",
+    _("Stable Priority switching"),
+    _(
+      "Count consecutive checks and verify the replacement before switching. The limits do not prevent failover when the server is unreachable.",
+    ),
+  );
+  o.default = "0";
+  o.rmempty = true;
+  o.modalonly = true;
+  o.depends({ action: "connection", app_check: "observe" });
+  o.depends({ action: "connection", app_check: "enforce" });
+
+  for (const [key, label, fallback, datatype] of [
+    ["app_check_failures", _("Failures before switching"), "3", "range(2,10)"],
+    [
+      "app_check_recovery",
+      _("Successful checks before recovery"),
+      "2",
+      "range(1,10)",
+    ],
+    [
+      "app_check_interval",
+      _("Application check interval, seconds"),
+      "180",
+      "range(30,3600)",
+    ],
+    [
+      "app_check_hold",
+      _("Minimum time on a server, seconds"),
+      "300",
+      "range(0,86400)",
+    ],
+    [
+      "app_check_quarantine",
+      _("Application quarantine, seconds"),
+      "300",
+      "range(30,86400)",
+    ],
+    ["app_check_switches", _("Maximum switches per hour"), "3", "range(1,60)"],
+    [
+      "app_check_max_bytes",
+      _("Maximum download per check, bytes"),
+      "1048576",
+      "range(1,67108864)",
+    ],
+  ]) {
+    o = section.taboption("target", form.Value, key, label);
+    o.datatype = datatype;
+    o.placeholder = fallback;
+    o.rmempty = true;
+    o.modalonly = true;
+    for (const mode of ["observe", "enforce"])
+      o.depends({
+        action: "connection",
+        app_check: mode,
+        app_check_stable: "1",
+      });
+    if (key === "app_check_max_bytes") {
+      o.validate = function (sectionId, value) {
+        const min = this.map.lookupOption("app_check_min_bytes", sectionId)[0];
+        return (
+          Number(value || fallback) >= Number(min.formvalue(sectionId) || 0) ||
+          _("The download limit must cover the minimum response size.")
+        );
+      };
+    }
+  }
+
+  o = section.taboption(
+    "target",
+    form.Flag,
     "outbound_detour_enabled",
     _("Cascade connection"),
     _(

@@ -651,6 +651,28 @@ function marked_traffic(plan, owner, checks, result) {
     return result;
 }
 
+// Repeat the same bounded checks after a change and during observation.
+// The plan carries only IDs and configuration fingerprints. Resolve each
+// target from UCI again and require that it still belongs to this rule.
+function verify_objects(target, sections, name) {
+    let policy = require("autotune.policy");
+    let watch = require("autotune.watch");
+    let targets = policy.read(sections).targets;
+    let unknown = false;
+    for (let id, key in target.watch) {
+        let t = filter(targets, (x) => x.id == id && x.enabled && x.watch_min_bps)[0];
+        if (!t || watch.identity(t) != key) return "unknown";
+        let dns = probe_module.production_dns(t.host);
+        if (!dns.fakeip) return "unknown";
+        let owner = owner_of(sections, t.host, dns.ip, true);
+        if (!owner.decided || owner.kind != "zapret" || owner.section != name || owner.source_scoped) return "unknown";
+        let sample = watch.sample(t, false);
+        if (sample.status == "failure") return "failure";
+        if (sample.status != "success") unknown = true;
+    }
+    return unknown ? "unknown" : "success";
+}
+
 // Runtime coherence of the rule with an expected strategy, plus (optionally)
 // a small sample of normal production requests proving they took this rule's
 // zapret path (FakeIP answer, the rule's queue and queue rule counting them).
@@ -726,6 +748,10 @@ function verify_production(plan, expected_opt, traffic) {
     let path = path_probe(plan.target.host, singbox_config(sections));
     if (path.interrupted) return { ok: false, checks, traffic: t, interrupted: true };
     t.path = path;
+    if (type(plan.target.watch) == "object") {
+        t.application = verify_objects(plan.target, sections, plan.owner.section);
+        check(checks, "application_transfer", t.application == "success", t.application);
+    }
     check(checks, "traffic_rule_path", path.ok && path.network == "tcp" && index(path.chains, plan.owner.outbound) >= 0,
         path.ok ? join(",", path.chains) : path.reason);
     for (let c in checks) if (!c.ok) result.ok = false;
@@ -757,6 +783,16 @@ function plan(selection_file, resolver) {
     result.config_hash = sha_text(text);
     if (!valid_hash(result.config_hash)) { result.reason = "hash_unavailable"; return result; }
     let sections = parse_config(text);
+    if (type(sel.watch_ids) == "array" && length(sel.watch_ids)) {
+        let watch = require("autotune.watch");
+        let targets = require("autotune.policy").read(sections).targets;
+        result.target.watch = {};
+        for (let id in sel.watch_ids) {
+            let t = filter(targets, (x) => x.id == id && x.enabled && x.watch_min_bps)[0];
+            if (!t) { result.reason = "watch_changed"; return result; }
+            result.target.watch[id] = watch.identity(t);
+        }
+    }
     // Clients reach the target as production DNS answers it; verification
     // can only prove the sing-box path of a FakeIP-routed target.
     let dns = probe_module.production_dns(sel.target.host);
@@ -1147,7 +1183,10 @@ function apply(plan_file, resolver, observed) {
         // Certificates that failed their time check: the clock, not the
         // candidate, failed the verification. Rolled back all the same.
         let clock = !proven && clock_problem(v.traffic);
-        let result = rollback_to(audit, p, proven ? "verification_network_unavailable" : clock ? "verification_clock_problem" : "verification_failed");
+        let unknown = v.traffic?.application == "unknown" && length(filter(v.checks, (c) => !c.ok)) == 1;
+        let result = rollback_to(audit, p, proven ? "verification_network_unavailable" : clock ? "verification_clock_problem" :
+            unknown ? "application_unverified" : "verification_failed");
+        if (unknown) return result;
         if (proven || clock || result.phase != "rolled_back" || interrupted) return result;
         if (settle_network(p, v.traffic) && v.traffic?.network_unavailable === true)
             audit.reason = "verification_network_unavailable";
@@ -1252,6 +1291,11 @@ function observe(started_at) {
     if (t.network_unavailable === true) { output.reason = "network_unavailable"; return output; }
     // A certificate time error is the clock's, never the candidate's.
     if (clock_problem(t)) { output.reason = "clock_problem"; return output; }
+    if (length(failing) == 1 && failing[0] == "application_transfer") {
+        output.status = t.application == "failure" ? "failed" : "inconclusive";
+        output.reason = t.application == "failure" ? "application_failed" : "application_unverified";
+        return output;
+    }
     if (length(failing) == 1 && failing[0] == "traffic_transport") {
         // Only a check whose requests took the rule's path can blame the
         // candidate, so only it needs the control runs (AT-14).

@@ -88,6 +88,15 @@ export function stabilityView(stability: string | undefined): {
 // isolation.uc and manager.uc reason codes).
 export function targetReasonText(reason: string | null | undefined) {
   switch (reason) {
+    case 'watching':
+      return _('Monitoring the current strategy');
+    case 'multiple_targets_required':
+      return _('Check at least two different sites of this rule.');
+    case 'application_unverified':
+    case 'missing_object':
+      return _('Transfer quality is unknown');
+    case 'slow_transfer':
+      return _('Slow transfer');
     case 'direct_stable':
       return _('Works without bypass.');
     case 'direct_failed_candidate_stable':
@@ -996,6 +1005,46 @@ function targetRow(
   }
   const block = last && target.enabled ? blockTypeText(last.block?.type) : '';
   if (block) result = `${result} ${_('Diagnosis')}: ${block}.`;
+  if (target.enabled && target.watch_min_bps != null) {
+    const w = target.watch;
+    const verdict =
+      !w || w.status === 'unknown'
+        ? _('Transfer quality is unknown')
+        : w.status === 'success'
+          ? _('Healthy')
+          : w.reason === 'slow_transfer'
+            ? _('Slow transfer')
+            : _('Application check failed');
+    const reason =
+      w?.reason === 'http_status'
+        ? _('Unexpected HTTP status')
+        : w?.reason === 'path_unproven' || w?.reason === 'source_scoped'
+          ? _('Unconfirmed route')
+          : w?.reason === 'unverified' || w?.reason === 'missing_object'
+            ? _('Insufficient data')
+            : w?.reason === 'transfer_cut'
+              ? _('Transfer interrupted')
+              : '';
+    result = [
+      verdict,
+      reason,
+      w && new Date(w.at * 1000).toLocaleString(),
+      w?.bytes_per_second != null && `${w.bytes_per_second} B/s`,
+      w?.bytes != null && `${w.bytes} B`,
+      w?.ms != null && `${w.ms} ms`,
+      w && _('Failures: %d').replace('%d', String(w.failures)),
+      w && w.failures >= 3 && _('Retesting triggered'),
+      last && result,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    tone =
+      w?.status === 'success'
+        ? 'success'
+        : w?.status === 'failure'
+          ? 'warning'
+          : 'neutral';
+  }
   return {
     id: target.id,
     host: target.host ?? target.id,
@@ -1257,6 +1306,8 @@ export function mutationErrorText(reason: string | undefined) {
       return _('Check 1 to 8 domains of the list.');
     case 'invalid_pin':
       return _('Pinned domains must be domain names, at most 8.');
+    case 'invalid_watch_rate':
+      return _('Set a large file path and a rate from 1 to 100000000 bytes/s.');
     case 'invalid_large_path':
       return _(
         'The large file path must start with "/" and contain only letters, digits and . _ ~ / -',

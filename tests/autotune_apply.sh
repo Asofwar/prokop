@@ -195,6 +195,10 @@ if [ -n "$marked" ]; then
   read -r v < "$STATE/verify.queued"; echo "$((v + qbump))" > "$STATE/verify.queued"
 fi
 remote="${PROD_REMOTE:-198.18.0.5}"
+if [[ "$url" = https://example.com/test-object ]]; then
+  echo "0|51000|$remote|206|0.020|0.110|0.150|2.000|65536|"
+  exit 0
+fi
 case "$mode" in
   success) echo "0|51000|$remote|404|0.020|0.110|0.150|0.151|900|" ;;
   reset) echo "35|51000|$remote|000|0.020|0.000000|0.000000|0.050|0|Recv failure: Connection reset by peer"; exit 35 ;;
@@ -418,6 +422,26 @@ a.deepEqual(r.scope, { rule: "Dpi", matchers: { domain_suffix: 1 } }); a.equal(r
 [ ! -e "$NFT_STATE/tables/ProkopConfigRestoreDpiGuard" ] || fail "plan installed a guard"
 ! grep -q ' set \| commit ' <(grep -v "/tmp/prokop-autotune-uci" "$STUB_LOG/uci.log") || fail "uci used outside the private copy"
 no_secret "plan"; ok "1 plan is read-only (config, snapshots, reload, guard, state untouched)"
+
+# A successful handshake must not mask degradation of the configured object.
+reset_apply
+cat >>"$PROKOP_CONFIG_FILE" <<'CONF'
+config autotune_target 'video'
+    option host 'example.com'
+    option large_path '/test-object'
+    option watch_min_bps '50000'
+CONF
+confirm
+PRE_HASH="$(chash)"
+selection multisplit
+sed -i 's/^{/{"watch_ids":["video"],/' "$WORK/selection.json"
+at plan "$WORK/selection.json"
+cp "$WORK/out.json" "$WORK/plan.json"
+at apply "$WORK/plan.json"
+json 'a.equal(r.status, "rolled_back", JSON.stringify(r).slice(0, 600));
+a.equal(r.verification.traffic.application, "failure");' "$WORK/out.json"
+[ "$(chash)" = "$PRE_HASH" ] || fail "slow object rollback changed unrelated configuration"
+ok "a slow watched object rolls back despite healthy transport"
 
 # 2 / 23. stale config hash -> no mutation
 reset_apply; plan_ready

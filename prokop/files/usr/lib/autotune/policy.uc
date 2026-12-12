@@ -108,6 +108,12 @@ function large_object(path, bytes) {
     return { path, min_bytes: n };
 }
 
+// A threshold is opt-in. An unusable object stays visible as unknown.
+function valid_rate(value) {
+    let n = int_value(value);
+    return n != null && n >= 1 && n <= 100000000;
+}
+
 function valid_target_id(id) {
     return match(as_string(id), /^[A-Za-z0-9_]{1,32}$/) != null;
 }
@@ -158,6 +164,12 @@ function read(sections) {
         if (problem != null) { push(errors, { target: as_string(s.name), error: problem }); continue; }
         let t = { id: s.name, host: list ? null : host, enabled, resolver: resolver != "" ? resolver : null };
         if (large != null) t.large = large;
+        if (!list && as_string(s.options.watch_min_bps) != "") {
+            if (!valid_rate(s.options.watch_min_bps)) {
+                push(errors, { target: s.name, error: "invalid_watch_rate" });
+                t.watch_min_bps = 0;
+            } else t.watch_min_bps = int(s.options.watch_min_bps);
+        }
         if (list) { t.rule_set = rule_set; t.sample = sample != "" ? int(sample) : lists_module.DEFAULT_SAMPLE; t.pins = uniq(pins); }
         push(targets, t);
     }
@@ -170,4 +182,4 @@ function confidence_at_least(confidence, minimum) {
 }
 
 return { DEFAULTS, LIMITS, MODES, MAX_TARGETS, OBSERVATION_STEP, read, check, duration_seconds, valid_target_id, confidence_at_least,
-    large_object };
+    large_object, valid_rate };

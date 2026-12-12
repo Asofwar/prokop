@@ -1140,11 +1140,14 @@ function tune_options(text) {
         else if (key == "path" && match(value, /^\/[A-Za-z0-9._~\/-]{0,200}$/) != null) o.path = value;
         else if (key == "min_bytes" && match(value, /^[0-9]{1,6}$/) != null &&
             int(value) >= probe_module.MIN_BYTES_FLOOR && int(value) <= probe_module.PROBE_MAX_BYTES) o.min_bytes = int(value);
+        else if (key == "watch_min_bps" && match(value, /^[0-9]{1,9}$/) != null &&
+            int(value) > 0 && int(value) <= 100000000) o.watch_min_bps = int(value);
         else if (key == "provider" && index(catalog.PROVIDERS, value) >= 0) o.provider = value;
         else if (key == "tier" && match(value, /^[1-9]$/) != null) o.tier = int(value);
         else o.invalid = part;
     }
     if ((o.path == null) != (o.min_bytes == 0)) o.invalid = "path_and_min_bytes";
+    if (o.watch_min_bps && !o.path) o.invalid = "missing_object";
     return o;
 }
 
@@ -1372,6 +1375,12 @@ function tune(host, probes, resolver, list, ip, extra) {
                 // a failure of the candidate (AT-8).
                 if (record.class == "local_port_unavailable") return "local_port_unavailable";
                 record = probe_module.handshake(record, counters_after[synack].packets - counters_before[synack].packets);
+                if (opts.watch_min_bps) {
+                    let app = require("autotune.watch").judge(record, opts.watch_min_bps);
+                    // An expired object cannot provide evidence for any candidate.
+                    if (app.status == "unknown") return "application_unverified";
+                    if (app.status == "failure" && record.class == "success") record.class = app.reason;
+                }
                 record.round = r + 1;
                 record.candidate = id;
                 record.port_range = slot.ports;

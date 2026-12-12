@@ -121,6 +121,24 @@ const EntryPoint = view.extend({
         };
         const reasons = {
           handshake_failed: _("The node did not answer the delay check"),
+          initial: _("First selection"),
+          minimum_hold: _("Minimum hold time"),
+          switch_limit: _("Hourly limit reached"),
+          no_verified_alternative: _("No verified replacement"),
+          transport_failed: _("Server unavailable"),
+          transport_fallback: _("Available fallback"),
+          higher_priority: _("Higher priority"),
+          faster: _("Lower latency"),
+          app_degraded: _("Application check failed"),
+          failure: _("Application check failed"),
+          success: _("Healthy"),
+          inconclusive: _("Unknown result"),
+          size_limit: _("Download limit reached"),
+          target_unavailable: _("Target unavailable"),
+          http_status: _("Unexpected HTTP status"),
+          short_body: _("Insufficient data"),
+          transfer_failed: _("Transfer interrupted"),
+          app_check_failed: _("Application check failed"),
           payload_failed: _("The node did not pass the payload download"),
         };
         const rows = [];
@@ -131,7 +149,17 @@ const EntryPoint = view.extend({
                 E("td", {}, [text(group)]),
                 E("td", {}, [text(tag)]),
                 E("td", {}, [
-                  text(state.active === tag ? _("Selected node") : ""),
+                  text(
+                    state.active === tag
+                      ? [
+                          _("Selected node"),
+                          reasons[state.choice] || state.choice,
+                          reasons[state.retained] || state.retained,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")
+                      : "",
+                  ),
                 ]),
                 E("td", {}, [text(node.handshake ? _("Healthy") : _("Error"))]),
                 E("td", {}, [
@@ -142,6 +170,31 @@ const EntryPoint = view.extend({
                     node.handshake && Number(node.delay) > 0
                       ? _("%d ms").format(Number(node.delay))
                       : "",
+                  ),
+                ]),
+                E("td", {}, [
+                  text(
+                    node.app_check
+                      ? [
+                          reasons[node.app_check] || node.app_check,
+                          reasons[node.app_check_reason] ||
+                            node.app_check_reason,
+                          node.app_checked_at &&
+                            new Date(
+                              node.app_checked_at * 1000,
+                            ).toLocaleString(),
+                          node.app_bytes != null && node.app_bytes + " B",
+                          node.app_seconds != null && node.app_seconds + " s",
+                          node.app_failures != null &&
+                            _("Failures: %d").format(node.app_failures),
+                          node.app_quarantine_until_uptime > data.uptime &&
+                            _("Quarantine: %d s").format(
+                              node.app_quarantine_until_uptime - data.uptime,
+                            ),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")
+                      : "—",
                   ),
                 ]),
                 E("td", {}, [
@@ -159,6 +212,7 @@ const EntryPoint = view.extend({
               E("th", {}, _("Delay check")),
               E("th", {}, _("Payload download")),
               E("th", {}, _("Delay")),
+              E("th", {}, _("Application check of servers")),
               E("th", {}, _("Reason")),
             ]),
             ...rows,

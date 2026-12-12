@@ -15,14 +15,14 @@
     "call": "… and more changes, %d in total",
     "key": "… and more changes, %d in total",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:324"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:378"
     ]
   },
   {
     "call": "(not set)",
     "key": "(not set)",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:316"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:370"
     ]
   },
   {
@@ -71,7 +71,7 @@
     "call": "%d confirmations",
     "key": "%d confirmations",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:870"
+      "src/prokop/tabs/autotune/initController.ts:896"
     ]
   },
   {
@@ -85,21 +85,21 @@
     "call": "%d d",
     "key": "%d d",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1304"
+      "src/prokop/tabs/autotune/model.ts:1355"
     ]
   },
   {
     "call": "%d entries without a domain name are skipped",
     "key": "%d entries without a domain name are skipped",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:921"
+      "src/prokop/tabs/autotune/model.ts:930"
     ]
   },
   {
     "call": "%d h",
     "key": "%d h",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1303"
+      "src/prokop/tabs/autotune/model.ts:1354"
     ]
   },
   {
@@ -113,7 +113,7 @@
     "call": "%d min",
     "key": "%d min",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1301"
+      "src/prokop/tabs/autotune/model.ts:1352"
     ]
   },
   {
@@ -141,8 +141,8 @@
     "call": "%d ms",
     "key": "%d ms",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:143",
-      "src/prokop/tabs/autotune/model.ts:845",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:171",
+      "src/prokop/tabs/autotune/model.ts:854",
       "src/prokop/tabs/dashboard/initController.ts:1102",
       "src/prokop/tabs/dashboard/overview.ts:383",
       "src/prokop/tabs/dashboard/partials/renderSections.ts:441",
@@ -169,14 +169,14 @@
     "call": "%d of %d checks failed",
     "key": "%d of %d checks failed",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:562"
+      "src/prokop/tabs/autotune/model.ts:571"
     ]
   },
   {
     "call": "%d of %d checks passed",
     "key": "%d of %d checks passed",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:546"
+      "src/prokop/tabs/autotune/model.ts:555"
     ]
   },
   {
@@ -300,7 +300,7 @@
     "call": "%s in the rule \"%t\"",
     "key": "%s in the rule \"%t\"",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1634"
+      "src/prokop/tabs/autotune/model.ts:1685"
     ]
   },
   {
@@ -314,7 +314,7 @@
     "call": "%s is not applied again before %t",
     "key": "%s is not applied again before %t",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1224"
+      "src/prokop/tabs/autotune/initController.ts:1250"
     ]
   },
   {
@@ -510,7 +510,7 @@
     "call": "1–8 domains, spread evenly over the list; a domain without an address is replaced by the next one.",
     "key": "1–8 domains, spread evenly over the list; a domain without an address is replaced by the next one.",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:745"
+      "src/prokop/tabs/autotune/initController.ts:771"
     ]
   },
   {
@@ -531,7 +531,7 @@
     "call": "A check failed and the last one gave no result; one more failure rolls the change back.",
     "key": "A check failed and the last one gave no result; one more failure rolls the change back.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:531"
+      "src/prokop/tabs/autotune/model.ts:540"
     ]
   },
   {
@@ -541,7 +541,7 @@
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:17",
       "src/prokop/tabs/autotune/initController.ts:256",
       "src/prokop/tabs/autotune/initController.ts:421",
-      "src/prokop/tabs/autotune/model.ts:1246"
+      "src/prokop/tabs/autotune/model.ts:1295"
     ]
   },
   {
@@ -562,7 +562,7 @@
     "call": "A configuration change did not finish and its protection is still active. Restore a snapshot in History and recovery.",
     "key": "A configuration change did not finish and its protection is still active. Restore a snapshot in History and recovery.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1708"
+      "src/prokop/tabs/autotune/model.ts:1759"
     ]
   },
   {
@@ -618,14 +618,14 @@
     "call": "A domain, or a list of a DPI rule measured through a few of its domains.",
     "key": "A domain, or a list of a DPI rule measured through a few of its domains.",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:778"
+      "src/prokop/tabs/autotune/initController.ts:804"
     ]
   },
   {
     "call": "a failed change left the DPI guard in place; restart Prokop",
     "key": "a failed change left the DPI guard in place; restart Prokop",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1218"
+      "src/prokop/tabs/autotune/model.ts:1267"
     ]
   },
   {
@@ -681,14 +681,14 @@
     "call": "A large file can be set for a site target only.",
     "key": "A large file can be set for a site target only.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1268"
+      "src/prokop/tabs/autotune/model.ts:1319"
     ]
   },
   {
     "call": "A list of a DPI rule. Each check takes a few of its domains; keywords and regular expressions are skipped.",
     "key": "A list of a DPI rule. Each check takes a few of its domains; keywords and regular expressions are skipped.",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:736"
+      "src/prokop/tabs/autotune/initController.ts:762"
     ]
   },
   {
@@ -709,7 +709,7 @@
     "call": "a previous apply is not resolved",
     "key": "a previous apply is not resolved",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1224"
+      "src/prokop/tabs/autotune/model.ts:1273"
     ]
   },
   {
@@ -779,35 +779,35 @@
     "call": "A safe isolated check is not possible right now.",
     "key": "A safe isolated check is not possible right now.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:157"
+      "src/prokop/tabs/autotune/model.ts:166"
     ]
   },
   {
     "call": "A site or service checked through the DPI rule that routes it.",
     "key": "A site or service checked through the DPI rule that routes it.",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:722"
+      "src/prokop/tabs/autotune/initController.ts:741"
     ]
   },
   {
     "call": "a snapshot operation is in progress",
     "key": "a snapshot operation is in progress",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1220"
+      "src/prokop/tabs/autotune/model.ts:1269"
     ]
   },
   {
     "call": "A strategy is being applied and checked; change the settings when it finishes.",
     "key": "A strategy is being applied and checked; change the settings when it finishes.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1242"
+      "src/prokop/tabs/autotune/model.ts:1291"
     ]
   },
   {
     "call": "A strategy is set for the whole rule, so Prokop does not change it. You can split the targets into separate rules.",
     "key": "A strategy is set for the whole rule, so Prokop does not change it. You can split the targets into separate rules.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:471"
+      "src/prokop/tabs/autotune/model.ts:480"
     ]
   },
   {
@@ -821,7 +821,7 @@
     "call": "about %d min",
     "key": "about %d min",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1082"
+      "src/prokop/tabs/autotune/model.ts:1131"
     ]
   },
   {
@@ -843,8 +843,8 @@
     "call": "Action required",
     "key": "Action required",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1004",
-      "src/prokop/tabs/autotune/initController.ts:1180"
+      "src/prokop/tabs/autotune/initController.ts:1030",
+      "src/prokop/tabs/autotune/initController.ts:1206"
     ]
   },
   {
@@ -861,7 +861,7 @@
     "call": "Activate profile",
     "key": "Activate profile",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:342"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:396"
     ]
   },
   {
@@ -954,7 +954,7 @@
     "call": "Add a target first",
     "key": "Add a target first",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1063"
+      "src/prokop/tabs/autotune/initController.ts:1089"
     ]
   },
   {
@@ -975,7 +975,7 @@
     "call": "Add domain to pending changes",
     "key": "Add domain to pending changes",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:251"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:305"
     ]
   },
   {
@@ -989,8 +989,8 @@
     "call": "Add target",
     "key": "Add target",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:772",
-      "src/prokop/tabs/autotune/initController.ts:1424"
+      "src/prokop/tabs/autotune/initController.ts:798",
+      "src/prokop/tabs/autotune/initController.ts:1450"
     ]
   },
   {
@@ -1011,35 +1011,35 @@
     "call": "Add the sites that go through your DPI rules, for example youtube.com.",
     "key": "Add the sites that go through your DPI rules, for example youtube.com.",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1365"
+      "src/prokop/tabs/autotune/initController.ts:1391"
     ]
   },
   {
     "call": "Add URLs or local paths to .lst lists containing domains and subnets.",
     "key": "Add URLs or local paths to .lst lists containing domains and subnets.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10206"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10277"
     ]
   },
   {
     "call": "Add URLs or local paths to .lst lists containing domains. IP entries are ignored.",
     "key": "Add URLs or local paths to .lst lists containing domains. IP entries are ignored.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10227"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10298"
     ]
   },
   {
     "call": "Add URLs or local paths to .srs / .json lists. Only domain rules are supported.",
     "key": "Add URLs or local paths to .srs / .json lists. Only domain rules are supported.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10181"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10252"
     ]
   },
   {
     "call": "Add URLs or local paths to .srs / .json lists. Subnets are ignored by default.",
     "key": "Add URLs or local paths to .srs / .json lists. Subnets are ignored by default.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10146"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10217"
     ]
   },
   {
@@ -1099,7 +1099,7 @@
     "call": "Adds X25519MLKEM768 to the TLS ClientHello of this rule's REALITY servers with the chrome fingerprint. Needed by REALITY servers on Xray-core 26.9.8 and newer (3x-ui 3.8.0 and newer) that answer with their mask site otherwise. Breaks REALITY servers without ML-KEM support: turn it on only for such servers.",
     "key": "Adds X25519MLKEM768 to the TLS ClientHello of this rule's REALITY servers with the chrome fingerprint. Needed by REALITY servers on Xray-core 26.9.8 and newer (3x-ui 3.8.0 and newer) that answer with their mask site otherwise. Breaks REALITY servers without ML-KEM support: turn it on only for such servers.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10008"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10079"
     ]
   },
   {
@@ -1150,7 +1150,7 @@
     "call": "All events",
     "key": "All events",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1595",
+      "src/prokop/tabs/autotune/initController.ts:1621",
       "src/prokop/tabs/dashboard/overviewCards.ts:340"
     ]
   },
@@ -1214,7 +1214,7 @@
     "call": "All traffic from these IP addresses will be routed through the section unconditionally, ignoring all other conditions.",
     "key": "All traffic from these IP addresses will be routed through the section unconditionally, ignoring all other conditions.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10272"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10343"
     ]
   },
   {
@@ -1263,7 +1263,7 @@
     "call": "An administrator can roll it back.",
     "key": "An administrator can roll it back.",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1011"
+      "src/prokop/tabs/autotune/initController.ts:1037"
     ]
   },
   {
@@ -1314,35 +1314,35 @@
     "key": "Another autotune operation is running.",
     "places": [
       "src/prokop/tabs/autotune/initController.ts:355",
-      "src/prokop/tabs/autotune/model.ts:1448"
+      "src/prokop/tabs/autotune/model.ts:1499"
     ]
   },
   {
     "call": "Another certificate answers (a stub page or interception)",
     "key": "Another certificate answers (a stub page or interception)",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:187"
+      "src/prokop/tabs/autotune/model.ts:196"
     ]
   },
   {
     "call": "another check is running",
     "key": "another check is running",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1222"
+      "src/prokop/tabs/autotune/model.ts:1271"
     ]
   },
   {
     "call": "Another check was running.",
     "key": "Another check was running.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:160"
+      "src/prokop/tabs/autotune/model.ts:169"
     ]
   },
   {
     "call": "Another group was changed in this run; at most one change per run.",
     "key": "Another group was changed in this run; at most one change per run.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:308"
+      "src/prokop/tabs/autotune/model.ts:317"
     ]
   },
   {
@@ -1403,17 +1403,42 @@
     ]
   },
   {
+    "call": "Application check failed",
+    "key": "Application check failed",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:132",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:133",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:141",
+      "src/prokop/tabs/autotune/model.ts:1017"
+    ]
+  },
+  {
+    "call": "Application check interval, seconds",
+    "key": "Application check interval, seconds",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9558"
+    ]
+  },
+  {
     "call": "Application check of servers",
     "key": "Application check of servers",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9455"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9455",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:215"
+    ]
+  },
+  {
+    "call": "Application quarantine, seconds",
+    "key": "Application quarantine, seconds",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9570"
     ]
   },
   {
     "call": "Applied and checked, but not confirmed as the working configuration",
     "key": "Applied and checked, but not confirmed as the working configuration",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:395"
+      "src/prokop/tabs/autotune/model.ts:404"
     ]
   },
   {
@@ -1427,14 +1452,14 @@
     "call": "Applied, check passed",
     "key": "Applied, check passed",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:349"
+      "src/prokop/tabs/autotune/model.ts:358"
     ]
   },
   {
     "call": "Apply",
     "key": "Apply",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1332",
+      "src/prokop/tabs/autotune/model.ts:1383",
       "src/prokop/tabs/updates/initController.ts:938"
     ]
   },
@@ -1442,21 +1467,21 @@
     "call": "Apply %s",
     "key": "Apply %s",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1287"
+      "src/prokop/tabs/autotune/initController.ts:1313"
     ]
   },
   {
     "call": "Apply %s?",
     "key": "Apply %s?",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1319"
+      "src/prokop/tabs/autotune/model.ts:1370"
     ]
   },
   {
     "call": "Apply did not finish: configuration edited",
     "key": "Apply did not finish: configuration edited",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:414"
+      "src/prokop/tabs/autotune/model.ts:423"
     ]
   },
   {
@@ -1470,7 +1495,7 @@
     "call": "Apply section rules only to the specified local IP addresses",
     "key": "Apply section rules only to the specified local IP addresses",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10252"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10323"
     ]
   },
   {
@@ -1498,8 +1523,8 @@
     "call": "Applying a strategy",
     "key": "Applying a strategy",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:956",
-      "src/prokop/tabs/autotune/model.ts:1163"
+      "src/prokop/tabs/autotune/initController.ts:982",
+      "src/prokop/tabs/autotune/model.ts:1212"
     ]
   },
   {
@@ -1528,7 +1553,7 @@
     "call": "Applying the new strategy did not finish: its reload did not succeed, and the configuration was changed meanwhile. Prokop kept that change instead of rolling back. Check the rule, or restore the snapshot you need in History and recovery.",
     "key": "Applying the new strategy did not finish: its reload did not succeed, and the configuration was changed meanwhile. Prokop kept that change instead of rolling back. Check the rule, or restore the snapshot you need in History and recovery.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1580"
+      "src/prokop/tabs/autotune/model.ts:1631"
     ]
   },
   {
@@ -1593,14 +1618,14 @@
     "call": "Automatic applies are disabled by the policy (0 per day).",
     "key": "Automatic applies are disabled by the policy (0 per day).",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:304"
+      "src/prokop/tabs/autotune/model.ts:313"
     ]
   },
   {
     "call": "Automatic apply requires high confidence.",
     "key": "Automatic apply requires high confidence.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:292"
+      "src/prokop/tabs/autotune/model.ts:301"
     ]
   },
   {
@@ -1614,7 +1639,7 @@
     "call": "automatic changes per day: up to %d",
     "key": "automatic changes per day: up to %d",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:871"
+      "src/prokop/tabs/autotune/initController.ts:897"
     ]
   },
   {
@@ -1635,7 +1660,7 @@
     "call": "Automatic recovery did not finish.",
     "key": "Automatic recovery did not finish.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1601"
+      "src/prokop/tabs/autotune/model.ts:1652"
     ]
   },
   {
@@ -1727,14 +1752,14 @@
     "call": "Autotune cannot change the strategy of this rule.",
     "key": "Autotune cannot change the strategy of this rule.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:727"
+      "src/prokop/tabs/autotune/model.ts:736"
     ]
   },
   {
     "call": "Autotune checks only the sites listed here.",
     "key": "Autotune checks only the sites listed here.",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1549"
+      "src/prokop/tabs/autotune/initController.ts:1575"
     ]
   },
   {
@@ -1748,7 +1773,7 @@
     "call": "Autotune is off. To apply the recommendation, switch to \"Recommendations only\" and apply it here, or to \"Automatic\".",
     "key": "Autotune is off. To apply the recommendation, switch to \"Recommendations only\" and apply it here, or to \"Automatic\".",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1255"
+      "src/prokop/tabs/autotune/initController.ts:1281"
     ]
   },
   {
@@ -1805,7 +1830,7 @@
     "call": "Autotune state is unavailable",
     "key": "Autotune state is unavailable",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:897",
+      "src/prokop/tabs/autotune/initController.ts:923",
       "src/prokop/tabs/dashboard/overview.ts:512"
     ]
   },
@@ -1894,6 +1919,13 @@
     ]
   },
   {
+    "call": "Available fallback",
+    "key": "Available fallback",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:129"
+    ]
+  },
+  {
     "call": "Available to administrators only.",
     "key": "Available to administrators only.",
     "places": [
@@ -1960,8 +1992,8 @@
     "call": "Best",
     "key": "Best",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:991",
-      "src/prokop/tabs/autotune/model.ts:1099"
+      "src/prokop/tabs/autotune/model.ts:1000",
+      "src/prokop/tabs/autotune/model.ts:1148"
     ]
   },
   {
@@ -1991,21 +2023,21 @@
     "call": "Block this section's traffic instead of sending it directly when the VPN, sing-box or Prokop itself is not running. Applies to forwarded client traffic, survives a Prokop stop, firewall reloads and reboots. Earlier Zapret and Bypass sections keep working. For a section with a subscription, changing it restarts sing-box: a section whose subscription could not be loaded is rejected only while it is protected.",
     "key": "Block this section's traffic instead of sending it directly when the VPN, sing-box or Prokop itself is not running. Applies to forwarded client traffic, survives a Prokop stop, firewall reloads and reboots. Earlier Zapret and Bypass sections keep working. For a section with a subscription, changing it restarts sing-box: a section whose subscription could not be loaded is rejected only while it is protected.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9687"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9758"
     ]
   },
   {
     "call": "Blocked by address",
     "key": "Blocked by address",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:175"
+      "src/prokop/tabs/autotune/model.ts:184"
     ]
   },
   {
     "call": "Blocked by site name (SNI)",
     "key": "Blocked by site name (SNI)",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:177"
+      "src/prokop/tabs/autotune/model.ts:186"
     ]
   },
   {
@@ -2085,8 +2117,8 @@
     "call": "Built-in rule sets",
     "key": "Built-in rule sets",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10046",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10066"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10117",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10137"
     ]
   },
   {
@@ -2252,7 +2284,7 @@
     "call": "Bypass not needed",
     "key": "Bypass not needed",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:713"
+      "src/prokop/tabs/autotune/model.ts:722"
     ]
   },
   {
@@ -2331,7 +2363,7 @@
     "call": "Cannot be applied",
     "key": "Cannot be applied",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:724"
+      "src/prokop/tabs/autotune/model.ts:733"
     ]
   },
   {
@@ -2358,16 +2390,16 @@
     "call": "Cannot save the rule",
     "key": "Cannot save the rule",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10438"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10509"
     ]
   },
   {
     "call": "Cascade connection",
     "key": "Cascade connection",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9537",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9609",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9630"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9608",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9680",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9701"
     ]
   },
   {
@@ -2388,7 +2420,7 @@
     "call": "Certificates failed the time check: the router clock is wrong. Nothing was measured; check the time synchronization (NTP).",
     "key": "Certificates failed the time check: the router clock is wrong. Nothing was measured; check the time synchronization (NTP).",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:134"
+      "src/prokop/tabs/autotune/model.ts:143"
     ]
   },
   {
@@ -2454,7 +2486,7 @@
     "call": "Check 1 to 8 domains of the list.",
     "key": "Check 1 to 8 domains of the list.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1257"
+      "src/prokop/tabs/autotune/model.ts:1306"
     ]
   },
   {
@@ -2482,7 +2514,14 @@
     "call": "Check all now",
     "key": "Check all now",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1068"
+      "src/prokop/tabs/autotune/initController.ts:1094"
+    ]
+  },
+  {
+    "call": "Check at least two different sites of this rule.",
+    "key": "Check at least two different sites of this rule.",
+    "places": [
+      "src/prokop/tabs/autotune/model.ts:94"
     ]
   },
   {
@@ -2510,28 +2549,28 @@
     "call": "Check failed because of the router clock, rolled back; the strategy is not blamed",
     "key": "Check failed because of the router clock, rolled back; the strategy is not blamed",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:360"
+      "src/prokop/tabs/autotune/model.ts:369"
     ]
   },
   {
     "call": "Check failed, not rolled back: configuration edited",
     "key": "Check failed, not rolled back: configuration edited",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:402"
+      "src/prokop/tabs/autotune/model.ts:411"
     ]
   },
   {
     "call": "Check failed, rollback did not finish: configuration edited",
     "key": "Check failed, rollback did not finish: configuration edited",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:407"
+      "src/prokop/tabs/autotune/model.ts:416"
     ]
   },
   {
     "call": "Check failed, rolled back automatically",
     "key": "Check failed, rolled back automatically",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:366"
+      "src/prokop/tabs/autotune/model.ts:375"
     ]
   },
   {
@@ -2547,14 +2586,14 @@
     "call": "check interval: %s",
     "key": "check interval: %s",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:869"
+      "src/prokop/tabs/autotune/initController.ts:895"
     ]
   },
   {
     "call": "Check now",
     "key": "Check now",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1304"
+      "src/prokop/tabs/autotune/initController.ts:1330"
     ]
   },
   {
@@ -2620,14 +2659,14 @@
     "call": "Checked",
     "key": "Checked",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1203"
+      "src/prokop/tabs/autotune/initController.ts:1229"
     ]
   },
   {
     "call": "Checked %d of %d domains",
     "key": "Checked %d of %d domains",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:913"
+      "src/prokop/tabs/autotune/model.ts:922"
     ]
   },
   {
@@ -2635,16 +2674,16 @@
     "key": "Checking now",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:119",
-      "src/prokop/tabs/autotune/model.ts:1091"
+      "src/prokop/tabs/autotune/model.ts:1140"
     ]
   },
   {
     "call": "Checking targets",
     "key": "Checking targets",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:965",
-      "src/prokop/tabs/autotune/initController.ts:1111",
-      "src/prokop/tabs/autotune/model.ts:1164"
+      "src/prokop/tabs/autotune/initController.ts:991",
+      "src/prokop/tabs/autotune/initController.ts:1137",
+      "src/prokop/tabs/autotune/model.ts:1213"
     ]
   },
   {
@@ -2658,21 +2697,21 @@
     "call": "Checking the configuration before the change",
     "key": "Checking the configuration before the change",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1343"
+      "src/prokop/tabs/autotune/model.ts:1394"
     ]
   },
   {
     "call": "Checking the real production path",
     "key": "Checking the real production path",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1347"
+      "src/prokop/tabs/autotune/model.ts:1398"
     ]
   },
   {
     "call": "Checking the recommendation",
     "key": "Checking the recommendation",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1352"
+      "src/prokop/tabs/autotune/model.ts:1403"
     ]
   },
   {
@@ -2702,8 +2741,8 @@
     "call": "Checking…",
     "key": "Checking…",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1068",
-      "src/prokop/tabs/autotune/initController.ts:1304",
+      "src/prokop/tabs/autotune/initController.ts:1094",
+      "src/prokop/tabs/autotune/initController.ts:1330",
       "src/prokop/tabs/dashboard/overview.ts:268",
       "src/prokop/tabs/diagnostic/connectivityMatrix.ts:115",
       "src/prokop/tabs/diagnostic/dpiPlayground.ts:48",
@@ -2715,7 +2754,7 @@
     "call": "Checks and changes wait until it is rolled back.",
     "key": "Checks and changes wait until it is rolled back.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1698"
+      "src/prokop/tabs/autotune/model.ts:1749"
     ]
   },
   {
@@ -2768,14 +2807,14 @@
     "call": "Choose a list of a DPI rule.",
     "key": "Choose a list of a DPI rule.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1255"
+      "src/prokop/tabs/autotune/model.ts:1304"
     ]
   },
   {
     "call": "Choose at least one domain of the list.",
     "key": "Choose at least one domain of the list.",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:677"
+      "src/prokop/tabs/autotune/initController.ts:695"
     ]
   },
   {
@@ -2865,7 +2904,7 @@
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:3772",
       "src/partials/modal/renderModal.ts:284",
-      "src/prokop/tabs/autotune/initController.ts:858",
+      "src/prokop/tabs/autotune/initController.ts:884",
       "src/prokop/tabs/dashboard/initController.ts:1316",
       "src/prokop/tabs/dashboard/initController.ts:1717",
       "src/prokop/tabs/history/initController.ts:318",
@@ -2981,14 +3020,14 @@
     "call": "Compare direct and proxy",
     "key": "Compare direct and proxy",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:216"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:270"
     ]
   },
   {
     "call": "Compare profile",
     "key": "Compare profile",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:312"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:366"
     ]
   },
   {
@@ -3051,15 +3090,15 @@
     "call": "confidence",
     "key": "confidence",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:991",
-      "src/prokop/tabs/autotune/model.ts:1099"
+      "src/prokop/tabs/autotune/model.ts:1000",
+      "src/prokop/tabs/autotune/model.ts:1148"
     ]
   },
   {
     "call": "Confidence",
     "key": "Confidence",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1200"
+      "src/prokop/tabs/autotune/initController.ts:1226"
     ]
   },
   {
@@ -3095,7 +3134,7 @@
     "call": "Configuration profiles",
     "key": "Configuration profiles",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:285"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:339"
     ]
   },
   {
@@ -3172,14 +3211,14 @@
     "call": "Confirmation",
     "key": "Confirmation",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1202"
+      "src/prokop/tabs/autotune/initController.ts:1228"
     ]
   },
   {
     "call": "Confirmation %d / %d",
     "key": "Confirmation %d / %d",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1170"
+      "src/prokop/tabs/autotune/initController.ts:1196"
     ]
   },
   {
@@ -3193,28 +3232,28 @@
     "call": "Confirmed by two checks.",
     "key": "Confirmed by two checks.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:244"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:298"
     ]
   },
   {
     "call": "Confirming",
     "key": "Confirming",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:687"
+      "src/prokop/tabs/autotune/model.ts:696"
     ]
   },
   {
     "call": "Conflict",
     "key": "Conflict",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:730"
+      "src/prokop/tabs/autotune/model.ts:739"
     ]
   },
   {
     "call": "Connect through",
     "key": "Connect through",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9580"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9651"
     ]
   },
   {
@@ -3415,7 +3454,7 @@
     "call": "Could not determine the current rule of each target; results of the last check are shown.",
     "key": "Could not determine the current rule of each target; results of the last check are shown.",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1345"
+      "src/prokop/tabs/autotune/initController.ts:1371"
     ]
   },
   {
@@ -3561,6 +3600,13 @@
     ]
   },
   {
+    "call": "Count consecutive checks and verify the replacement before switching. The limits do not prevent failover when the server is unreachable.",
+    "key": "Count consecutive checks and verify the replacement before switching. The limits do not prevent failover when the server is unreachable.",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9538"
+    ]
+  },
+  {
     "call": "Count traffic per device",
     "key": "Count traffic per device",
     "places": [
@@ -3599,14 +3645,14 @@
     "call": "Creating a snapshot and reloading the service",
     "key": "Creating a snapshot and reloading the service",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1345"
+      "src/prokop/tabs/autotune/model.ts:1396"
     ]
   },
   {
     "call": "Current section cannot be used as its own transit section",
     "key": "Current section cannot be used as its own transit section",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9599"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9670"
     ]
   },
   {
@@ -3627,7 +3673,7 @@
     "call": "custom list",
     "key": "custom list",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:869"
+      "src/prokop/tabs/autotune/model.ts:878"
     ]
   },
   {
@@ -3697,14 +3743,14 @@
     "call": "Delay",
     "key": "Delay",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:161"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:214"
     ]
   },
   {
     "call": "Delay check",
     "key": "Delay check",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:159"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:212"
     ]
   },
   {
@@ -3806,8 +3852,8 @@
     "call": "Details",
     "key": "Details",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1455",
-      "src/prokop/tabs/autotune/initController.ts:1496",
+      "src/prokop/tabs/autotune/initController.ts:1481",
+      "src/prokop/tabs/autotune/initController.ts:1522",
       "src/prokop/tabs/monitoring/connectionView.ts:220",
       "src/prokop/tabs/diagnostic/partials/renderCheckSection.ts:191"
     ]
@@ -3824,7 +3870,7 @@
     "call": "Determining which rule routes each target…",
     "key": "Determining which rule routes each target…",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1337"
+      "src/prokop/tabs/autotune/initController.ts:1363"
     ]
   },
   {
@@ -3854,7 +3900,7 @@
     "call": "Device filter",
     "key": "Device filter",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10250"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10321"
     ]
   },
   {
@@ -3933,7 +3979,7 @@
     "call": "Diagnosis",
     "key": "Diagnosis",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:998"
+      "src/prokop/tabs/autotune/model.ts:1007"
     ]
   },
   {
@@ -4050,8 +4096,8 @@
     "key": "Disabled",
     "places": [
       "src/prokop/ui/status.ts:42",
-      "src/prokop/tabs/autotune/model.ts:953",
-      "src/prokop/tabs/autotune/model.ts:986",
+      "src/prokop/tabs/autotune/model.ts:962",
+      "src/prokop/tabs/autotune/model.ts:995",
       "src/prokop/tabs/updates/initController.ts:1401"
     ]
   },
@@ -4218,7 +4264,7 @@
     "call": "DNS server for checks",
     "key": "DNS server for checks",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:788"
+      "src/prokop/tabs/autotune/initController.ts:814"
     ]
   },
   {
@@ -4247,7 +4293,7 @@
     "call": "DNS through proxy",
     "key": "DNS through proxy",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10620",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10691",
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:597"
     ]
   },
@@ -4297,7 +4343,7 @@
     "call": "Do not apply this section to the specified local IP addresses; matching continues with the next section.",
     "key": "Do not apply this section to the specified local IP addresses; matching continues with the next section.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10285"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10356"
     ]
   },
   {
@@ -4353,7 +4399,7 @@
     "call": "Does not work without bypass; a stable strategy was found.",
     "key": "Does not work without bypass; a stable strategy was found.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:94"
+      "src/prokop/tabs/autotune/model.ts:103"
     ]
   },
   {
@@ -4368,14 +4414,14 @@
     "key": "Domain",
     "places": [
       "src/prokop/tabs/autotune/initController.ts:572",
-      "src/prokop/tabs/autotune/initController.ts:720"
+      "src/prokop/tabs/autotune/initController.ts:739"
     ]
   },
   {
     "call": "Domain added to pending changes. Save & Apply to validate routing and create a rollback snapshot.",
     "key": "Domain added to pending changes. Save & Apply to validate routing and create a rollback snapshot.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:263"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:317"
     ]
   },
   {
@@ -4389,7 +4435,7 @@
     "call": "Domain and IP lists",
     "key": "Domain and IP lists",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10205",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10276",
       "src/prokop/tabs/updates/listsUpdate.ts:98"
     ]
   },
@@ -4411,7 +4457,7 @@
     "call": "Domain lists",
     "key": "Domain lists",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10226"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10297"
     ]
   },
   {
@@ -4432,7 +4478,7 @@
     "call": "Domains",
     "key": "Domains",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9975"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10046"
     ]
   },
   {
@@ -4468,7 +4514,7 @@
     "call": "Domains of the list",
     "key": "Domains of the list",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:750"
+      "src/prokop/tabs/autotune/initController.ts:776"
     ]
   },
   {
@@ -4482,7 +4528,7 @@
     "call": "Domains to check",
     "key": "Domains to check",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:743"
+      "src/prokop/tabs/autotune/initController.ts:769"
     ]
   },
   {
@@ -4490,7 +4536,7 @@
     "key": "Domains: %d",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:4510",
-      "src/prokop/tabs/autotune/model.ts:959"
+      "src/prokop/tabs/autotune/model.ts:968"
     ]
   },
   {
@@ -4539,8 +4585,15 @@
     "call": "Download components through a section",
     "key": "Download components through a section",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10633",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10704",
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:932"
+    ]
+  },
+  {
+    "call": "Download limit reached",
+    "key": "Download limit reached",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:136"
     ]
   },
   {
@@ -4554,7 +4607,7 @@
     "call": "Download lists through a section",
     "key": "Download lists through a section",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10626",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10697",
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:912"
     ]
   },
@@ -4656,7 +4709,7 @@
     "call": "DPI protection is active",
     "key": "DPI protection is active",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1214"
+      "src/prokop/tabs/autotune/model.ts:1263"
     ]
   },
   {
@@ -4713,7 +4766,7 @@
     "call": "Each target is measured in isolation; production traffic is not changed. After the probes Prokop waits until their connections close, which can take a few minutes on a blocked site.",
     "key": "Each target is measured in isolation; production traffic is not changed. After the probes Prokop waits until their connections close, which can take a few minutes on a blocked site.",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1152"
+      "src/prokop/tabs/autotune/initController.ts:1178"
     ]
   },
   {
@@ -4741,7 +4794,7 @@
     "call": "Edit target",
     "key": "Edit target",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:772"
+      "src/prokop/tabs/autotune/initController.ts:798"
     ]
   },
   {
@@ -4755,7 +4808,7 @@
     "call": "Edit…",
     "key": "Edit…",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1505"
+      "src/prokop/tabs/autotune/initController.ts:1531"
     ]
   },
   {
@@ -4854,14 +4907,14 @@
     "call": "Enable Mixed Proxy",
     "key": "Enable Mixed Proxy",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9741"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9812"
     ]
   },
   {
     "call": "Enable Mixed Proxy Authentication",
     "key": "Enable Mixed Proxy Authentication",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9827"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9898"
     ]
   },
   {
@@ -4903,7 +4956,7 @@
     "call": "Enabled",
     "key": "Enabled",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:794",
+      "src/prokop/tabs/autotune/initController.ts:820",
       "src/prokop/tabs/updates/initController.ts:1400"
     ]
   },
@@ -4935,14 +4988,14 @@
     "call": "Enter a domain name, for example youtube.com.",
     "key": "Enter a domain name, for example youtube.com.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1248"
+      "src/prokop/tabs/autotune/model.ts:1297"
     ]
   },
   {
     "call": "Enter a domain observed to fail. A recommendation requires two checks at least two minutes apart: direct transport fails while HTTPS through the chosen proxy succeeds. DNS and certificate errors remain inconclusive.",
     "key": "Enter a domain observed to fail. A recommendation requires two checks at least two minutes apart: direct transport fails while HTTPS through the chosen proxy succeeds. DNS and certificate errors remain inconclusive.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:273"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:327"
     ]
   },
   {
@@ -5085,7 +5138,7 @@
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:1023",
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:118",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:136",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:164",
       "src/prokop/ui/status.ts:32",
       "src/prokop/tabs/diagnostic/statusLabels.ts:26"
     ]
@@ -5101,7 +5154,7 @@
     "call": "Every change made since the last known working configuration is undone, your own edits included. The current configuration is kept as a \"Before restore\" snapshot in History and recovery.",
     "key": "Every change made since the last known working configuration is undone, your own edits included. The current configuration is kept as a \"Before restore\" snapshot in History and recovery.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1754"
+      "src/prokop/tabs/autotune/model.ts:1805"
     ]
   },
   {
@@ -5146,7 +5199,7 @@
     "call": "Exclude devices",
     "key": "Exclude devices",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10283"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10354"
     ]
   },
   {
@@ -5203,7 +5256,7 @@
     "call": "Excluded devices resolve these names while Prokop is stopped",
     "key": "Excluded devices resolve these names while Prokop is stopped",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9705"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9776"
     ]
   },
   {
@@ -5238,7 +5291,7 @@
     "call": "Expose this section as a local HTTP+SOCKS proxy",
     "key": "Expose this section as a local HTTP+SOCKS proxy",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9742"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9813"
     ]
   },
   {
@@ -5456,14 +5509,29 @@
     "call": "Failed too many checks, rolled back",
     "key": "Failed too many checks, rolled back",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:556"
+      "src/prokop/tabs/autotune/model.ts:565"
     ]
   },
   {
     "call": "Failed twice in a row, rolled back",
     "key": "Failed twice in a row, rolled back",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:555"
+      "src/prokop/tabs/autotune/model.ts:564"
+    ]
+  },
+  {
+    "call": "Failures before switching",
+    "key": "Failures before switching",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9549"
+    ]
+  },
+  {
+    "call": "Failures: %d",
+    "key": "Failures: %d",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:189",
+      "src/prokop/tabs/autotune/model.ts:1035"
     ]
   },
   {
@@ -5542,14 +5610,14 @@
     "call": "Find domains in recent error logs",
     "key": "Find domains in recent error logs",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:196"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:250"
     ]
   },
   {
     "call": "finding out how the site is blocked",
     "key": "finding out how the site is blocked",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1064"
+      "src/prokop/tabs/autotune/model.ts:1113"
     ]
   },
   {
@@ -5557,6 +5625,13 @@
     "key": "Firewall rules that send traffic to Prokop are missing or not hit, so rules may not apply.",
     "places": [
       "src/prokop/tabs/diagnostic/checkCards.ts:44"
+    ]
+  },
+  {
+    "call": "First selection",
+    "key": "First selection",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:124"
     ]
   },
   {
@@ -5634,7 +5709,7 @@
     "call": "Forced device routing",
     "key": "Forced device routing",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10270"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10341"
     ]
   },
   {
@@ -5705,7 +5780,7 @@
     "call": "Group",
     "key": "Group",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:156"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:209"
     ]
   },
   {
@@ -5748,8 +5823,10 @@
     "key": "Healthy",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:117",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:136",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:134",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:164",
       "src/prokop/ui/status.ts:28",
+      "src/prokop/tabs/autotune/model.ts:1014",
       "src/prokop/tabs/diagnostic/statusLabels.ts:22"
     ]
   },
@@ -5779,6 +5856,13 @@
     "key": "high",
     "places": [
       "src/prokop/tabs/autotune/model.ts:59"
+    ]
+  },
+  {
+    "call": "Higher priority",
+    "key": "Higher priority",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:130"
     ]
   },
   {
@@ -5830,7 +5914,7 @@
     "call": "History is unavailable",
     "key": "History is unavailable",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1559",
+      "src/prokop/tabs/autotune/initController.ts:1585",
       "src/prokop/tabs/history/initController.ts:185",
       "src/prokop/tabs/history/initController.ts:510"
     ]
@@ -5868,6 +5952,13 @@
     "key": "Host",
     "places": [
       "src/prokop/tabs/monitoring/initController.ts:1137"
+    ]
+  },
+  {
+    "call": "Hourly limit reached",
+    "key": "Hourly limit reached",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:126"
     ]
   },
   {
@@ -6024,7 +6115,7 @@
     "call": "In automatic mode only scheduled checks count; \"Check now\" does not.",
     "key": "In automatic mode only scheduled checks count; \"Check now\" does not.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:697"
+      "src/prokop/tabs/autotune/model.ts:706"
     ]
   },
   {
@@ -6191,6 +6282,14 @@
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/core_versions.js:80",
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/core_versions.js:84"
+    ]
+  },
+  {
+    "call": "Insufficient data",
+    "key": "Insufficient data",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:139",
+      "src/prokop/tabs/autotune/model.ts:1024"
     ]
   },
   {
@@ -6502,7 +6601,7 @@
     "call": "Invalid port number. Must be between 1 and 65535",
     "key": "Invalid port number. Must be between 1 and 65535",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9778",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9849",
       "src/validators/validateShadowsocksUrl.ts:146"
     ]
   },
@@ -6956,7 +7055,7 @@
     "call": "IPs",
     "key": "IPs",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10035"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10106"
     ]
   },
   {
@@ -7014,63 +7113,63 @@
     "call": "It goes directly and is not in a DPI rule. No bypass is configured for it.",
     "key": "It goes directly and is not in a DPI rule. No bypass is configured for it.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:251"
+      "src/prokop/tabs/autotune/model.ts:260"
     ]
   },
   {
     "call": "It goes through a ByeDPI rule. ByeDPI connections cannot be checked apart from your traffic, so autotune does not measure them.",
     "key": "It goes through a ByeDPI rule. ByeDPI connections cannot be checked apart from your traffic, so autotune does not measure them.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:243"
+      "src/prokop/tabs/autotune/model.ts:252"
     ]
   },
   {
     "call": "It goes through a DPI bypass by sing-box rule. Autotune has no isolated way to measure it, so it does not.",
     "key": "It goes through a DPI bypass by sing-box rule. Autotune has no isolated way to measure it, so it does not.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:239"
+      "src/prokop/tabs/autotune/model.ts:248"
     ]
   },
   {
     "call": "It goes through a proxy or VPN rule. DPI autotune does not apply.",
     "key": "It goes through a proxy or VPN rule. DPI autotune does not apply.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:247"
+      "src/prokop/tabs/autotune/model.ts:256"
     ]
   },
   {
     "call": "It goes through a Zapret2 or ByeDPI rule; autotune supports Zapret rules only.",
     "key": "It goes through a Zapret2 or ByeDPI rule; autotune supports Zapret rules only.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:235"
+      "src/prokop/tabs/autotune/model.ts:244"
     ]
   },
   {
     "call": "It is blocked by a rule.",
     "key": "It is blocked by a rule.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:257"
+      "src/prokop/tabs/autotune/model.ts:266"
     ]
   },
   {
     "call": "It is excluded from Prokop routing.",
     "key": "It is excluded from Prokop routing.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:255"
+      "src/prokop/tabs/autotune/model.ts:264"
     ]
   },
   {
     "call": "It is not in a DPI rule.",
     "key": "It is not in a DPI rule.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:268"
+      "src/prokop/tabs/autotune/model.ts:277"
     ]
   },
   {
     "call": "It is not routed by a DPI rule.",
     "key": "It is not routed by a DPI rule.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:260"
+      "src/prokop/tabs/autotune/model.ts:269"
     ]
   },
   {
@@ -7084,7 +7183,7 @@
     "call": "Its measurements are deleted as well. Routing rules are not changed.",
     "key": "Its measurements are deleted as well. Routing rules are not changed.",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:803"
+      "src/prokop/tabs/autotune/initController.ts:829"
     ]
   },
   {
@@ -7206,7 +7305,7 @@
     "call": "Kill-switch status",
     "key": "Kill-switch status",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9724"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9795"
     ]
   },
   {
@@ -7220,31 +7319,31 @@
     "call": "Large file of the site",
     "key": "Large file of the site",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:725"
+      "src/prokop/tabs/autotune/initController.ts:744"
     ]
   },
   {
     "call": "Last change",
     "key": "Last change",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1001",
-      "src/prokop/tabs/autotune/initController.ts:1206"
+      "src/prokop/tabs/autotune/initController.ts:1027",
+      "src/prokop/tabs/autotune/initController.ts:1232"
     ]
   },
   {
     "call": "last check",
     "key": "last check",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:818"
+      "src/prokop/tabs/autotune/initController.ts:844"
     ]
   },
   {
     "call": "Last check",
     "key": "Last check",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:970",
-      "src/prokop/tabs/autotune/initController.ts:976",
-      "src/prokop/tabs/autotune/initController.ts:977",
+      "src/prokop/tabs/autotune/initController.ts:996",
+      "src/prokop/tabs/autotune/initController.ts:1002",
+      "src/prokop/tabs/autotune/initController.ts:1003",
       "src/prokop/tabs/dashboard/overview.ts:573",
       "src/prokop/tabs/diagnostic/partials/renderRunAction.ts:56"
     ]
@@ -7253,14 +7352,14 @@
     "call": "Last check completed",
     "key": "Last check completed",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1172"
+      "src/prokop/tabs/autotune/model.ts:1221"
     ]
   },
   {
     "call": "Last check postponed",
     "key": "Last check postponed",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1177"
+      "src/prokop/tabs/autotune/model.ts:1226"
     ]
   },
   {
@@ -7338,8 +7437,8 @@
     "call": "Latency test failed",
     "key": "Latency test failed",
     "places": [
-      "src/prokop/methods/shell/index.ts:691",
-      "src/prokop/methods/shell/index.ts:712",
+      "src/prokop/methods/shell/index.ts:700",
+      "src/prokop/methods/shell/index.ts:721",
       "src/prokop/tabs/dashboard/initController.ts:1061",
       "src/prokop/tabs/dashboard/latencyJob.ts:9"
     ]
@@ -7377,21 +7476,21 @@
     "call": "left",
     "key": "left",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1118"
+      "src/prokop/tabs/autotune/initController.ts:1144"
     ]
   },
   {
     "call": "Legacy settings",
     "key": "Legacy settings",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10314"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10385"
     ]
   },
   {
     "call": "less than a minute",
     "key": "less than a minute",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1081"
+      "src/prokop/tabs/autotune/model.ts:1130"
     ]
   },
   {
@@ -7419,8 +7518,8 @@
     "call": "List",
     "key": "List",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:734",
-      "src/prokop/tabs/autotune/model.ts:963"
+      "src/prokop/tabs/autotune/initController.ts:760",
+      "src/prokop/tabs/autotune/model.ts:972"
     ]
   },
   {
@@ -7550,7 +7649,7 @@
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/devices.js:88",
       "src/prokop/ui/states.ts:35",
       "src/prokop/tabs/autotune/domainPicker.ts:122",
-      "src/prokop/tabs/autotune/initController.ts:1361",
+      "src/prokop/tabs/autotune/initController.ts:1387",
       "src/prokop/tabs/autotune/render.ts:15",
       "src/prokop/tabs/autotune/render.ts:26",
       "src/prokop/tabs/autotune/render.ts:30",
@@ -7590,6 +7689,13 @@
     "key": "Low memory mode",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:1095"
+    ]
+  },
+  {
+    "call": "Lower latency",
+    "key": "Lower latency",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:131"
     ]
   },
   {
@@ -7659,14 +7765,14 @@
     "call": "Manual apply is available only in \"Recommendations only\" mode.",
     "key": "Manual apply is available only in \"Recommendations only\" mode.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1435"
+      "src/prokop/tabs/autotune/model.ts:1486"
     ]
   },
   {
     "call": "Manual checks only measure; changes are applied only on schedule.",
     "key": "Manual checks only measure; changes are applied only on schedule.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:286"
+      "src/prokop/tabs/autotune/model.ts:295"
     ]
   },
   {
@@ -7687,21 +7793,35 @@
     "call": "manually",
     "key": "manually",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:786"
+      "src/prokop/tabs/autotune/model.ts:795"
     ]
   },
   {
     "call": "Match destination IPs or subnets",
     "key": "Match destination IPs or subnets",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10036"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10107"
     ]
   },
   {
     "call": "Match destination ports. Use a single port or a range",
     "key": "Match destination ports. Use a single port or a range",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10301"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10372"
+    ]
+  },
+  {
+    "call": "Maximum download per check, bytes",
+    "key": "Maximum download per check, bytes",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9577"
+    ]
+  },
+  {
+    "call": "Maximum switches per hour",
+    "key": "Maximum switches per hour",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9574"
     ]
   },
   {
@@ -7722,7 +7842,7 @@
     "call": "measured in isolation from production traffic",
     "key": "measured in isolation from production traffic",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:823"
+      "src/prokop/tabs/autotune/initController.ts:849"
     ]
   },
   {
@@ -7740,6 +7860,13 @@
     ]
   },
   {
+    "call": "Minimum hold time",
+    "key": "Minimum hold time",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:125"
+    ]
+  },
+  {
     "call": "Minimum latency difference in milliseconds that triggers switching to a faster server.",
     "key": "Minimum latency difference in milliseconds that triggers switching to a faster server.",
     "places": [
@@ -7754,32 +7881,46 @@
     ]
   },
   {
+    "call": "Minimum time on a server, seconds",
+    "key": "Minimum time on a server, seconds",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9564"
+    ]
+  },
+  {
+    "call": "Minimum transfer rate, bytes/s",
+    "key": "Minimum transfer rate, bytes/s",
+    "places": [
+      "src/prokop/tabs/autotune/initController.ts:751"
+    ]
+  },
+  {
     "call": "Mixed Proxy Password",
     "key": "Mixed Proxy Password",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9896"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9967"
     ]
   },
   {
     "call": "Mixed Proxy Port",
     "key": "Mixed Proxy Port",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9759"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9830"
     ]
   },
   {
     "call": "Mixed Proxy Username",
     "key": "Mixed Proxy Username",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9845"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9916"
     ]
   },
   {
     "call": "Mode",
     "key": "Mode",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:910",
-      "src/prokop/tabs/autotune/initController.ts:918",
+      "src/prokop/tabs/autotune/initController.ts:936",
+      "src/prokop/tabs/autotune/initController.ts:944",
       "src/prokop/tabs/dashboard/overview.ts:583"
     ]
   },
@@ -7809,6 +7950,13 @@
     "key": "Monitoring",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/monitoring.js:26"
+    ]
+  },
+  {
+    "call": "Monitoring the current strategy",
+    "key": "Monitoring the current strategy",
+    "places": [
+      "src/prokop/tabs/autotune/model.ts:92"
     ]
   },
   {
@@ -7927,7 +8075,7 @@
     "call": "Next scheduled check",
     "key": "Next scheduled check",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:979",
+      "src/prokop/tabs/autotune/initController.ts:1005",
       "src/prokop/tabs/dashboard/overview.ts:577"
     ]
   },
@@ -8018,7 +8166,7 @@
     "call": "No autotune events yet",
     "key": "No autotune events yet",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1586"
+      "src/prokop/tabs/autotune/initController.ts:1612"
     ]
   },
   {
@@ -8039,14 +8187,14 @@
     "call": "No change needed",
     "key": "No change needed",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:710"
+      "src/prokop/tabs/autotune/model.ts:719"
     ]
   },
   {
     "call": "No change was needed",
     "key": "No change was needed",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:370"
+      "src/prokop/tabs/autotune/model.ts:379"
     ]
   },
   {
@@ -8116,9 +8264,9 @@
     "call": "No data",
     "key": "No data",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1325",
-      "src/prokop/tabs/autotune/initController.ts:1431",
-      "src/prokop/tabs/autotune/model.ts:733"
+      "src/prokop/tabs/autotune/initController.ts:1351",
+      "src/prokop/tabs/autotune/initController.ts:1457",
+      "src/prokop/tabs/autotune/model.ts:742"
     ]
   },
   {
@@ -8132,28 +8280,28 @@
     "call": "No DNS server for measurements: set a plain IPv4 DNS server in Prokop or on the target.",
     "key": "No DNS server for measurements: set a plain IPv4 DNS server in Prokop or on the target.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:162"
+      "src/prokop/tabs/autotune/model.ts:171"
     ]
   },
   {
     "call": "No domain candidates in recent error logs.",
     "key": "No domain candidates in recent error logs.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:213"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:267"
     ]
   },
   {
     "call": "No domain of the list has an address at the DNS server.",
     "key": "No domain of the list has an address at the DNS server.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:902"
+      "src/prokop/tabs/autotune/model.ts:911"
     ]
   },
   {
     "call": "No DPI rule has a downloaded list; only domains can be added.",
     "key": "No DPI rule has a downloaded list; only domains can be added.",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:781"
+      "src/prokop/tabs/autotune/initController.ts:807"
     ]
   },
   {
@@ -8189,8 +8337,8 @@
     "call": "No measurements yet.",
     "key": "No measurements yet.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:479",
-      "src/prokop/tabs/autotune/model.ts:682"
+      "src/prokop/tabs/autotune/model.ts:488",
+      "src/prokop/tabs/autotune/model.ts:691"
     ]
   },
   {
@@ -8284,29 +8432,29 @@
     "call": "No strategies were measured",
     "key": "No strategies were measured",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:849"
+      "src/prokop/tabs/autotune/initController.ts:875"
     ]
   },
   {
     "call": "No strategy is stable. The current strategy is kept.",
     "key": "No strategy is stable. The current strategy is kept.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:126"
+      "src/prokop/tabs/autotune/model.ts:135"
     ]
   },
   {
     "call": "No target is routed through a Zapret DPI rule",
     "key": "No target is routed through a Zapret DPI rule",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1360"
+      "src/prokop/tabs/autotune/initController.ts:1386"
     ]
   },
   {
     "call": "No targets yet",
     "key": "No targets yet",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1362",
-      "src/prokop/tabs/autotune/initController.ts:1546"
+      "src/prokop/tabs/autotune/initController.ts:1388",
+      "src/prokop/tabs/autotune/initController.ts:1572"
     ]
   },
   {
@@ -8327,15 +8475,22 @@
     "call": "No usable result",
     "key": "No usable result",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:994",
-      "src/prokop/tabs/autotune/model.ts:1103"
+      "src/prokop/tabs/autotune/model.ts:1003",
+      "src/prokop/tabs/autotune/model.ts:1152"
+    ]
+  },
+  {
+    "call": "No verified replacement",
+    "key": "No verified replacement",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:127"
     ]
   },
   {
     "call": "Node",
     "key": "Node",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:157"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:210"
     ]
   },
   {
@@ -8396,14 +8551,14 @@
     "call": "Not applied",
     "key": "Not applied",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:374"
+      "src/prokop/tabs/autotune/model.ts:383"
     ]
   },
   {
     "call": "Not applied, the previous configuration is kept",
     "key": "Not applied, the previous configuration is kept",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:384"
+      "src/prokop/tabs/autotune/model.ts:393"
     ]
   },
   {
@@ -8450,12 +8605,12 @@
     "key": "Not checked",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:120",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:138",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:166",
       "src/prokop/ui/status.ts:38",
       "src/prokop/tabs/autotune/model.ts:83",
-      "src/prokop/tabs/autotune/model.ts:681",
-      "src/prokop/tabs/autotune/model.ts:950",
-      "src/prokop/tabs/autotune/model.ts:989",
+      "src/prokop/tabs/autotune/model.ts:690",
+      "src/prokop/tabs/autotune/model.ts:959",
+      "src/prokop/tabs/autotune/model.ts:998",
       "src/prokop/tabs/diagnostic/connectivityMatrix.ts:113",
       "src/prokop/tabs/diagnostic/statusLabels.ts:32",
       "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:23"
@@ -8465,7 +8620,7 @@
     "call": "Not checked yet",
     "key": "Not checked yet",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:977",
+      "src/prokop/tabs/autotune/initController.ts:1003",
       "src/prokop/tabs/dashboard/overview.ts:573"
     ]
   },
@@ -8511,7 +8666,7 @@
     "key": "not in the list",
     "places": [
       "src/prokop/tabs/autotune/domainPicker.ts:85",
-      "src/prokop/tabs/autotune/model.ts:918"
+      "src/prokop/tabs/autotune/model.ts:927"
     ]
   },
   {
@@ -8554,7 +8709,7 @@
     "call": "Not observed: the change cannot be identified",
     "key": "Not observed: the change cannot be identified",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:575"
+      "src/prokop/tabs/autotune/model.ts:584"
     ]
   },
   {
@@ -8642,7 +8797,7 @@
     "call": "Nothing to check",
     "key": "Nothing to check",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:956"
+      "src/prokop/tabs/autotune/model.ts:965"
     ]
   },
   {
@@ -8657,18 +8812,18 @@
     "call": "Nothing was rolled back",
     "key": "Nothing was rolled back",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1901",
-      "src/prokop/tabs/autotune/model.ts:1907",
-      "src/prokop/tabs/autotune/model.ts:1916",
-      "src/prokop/tabs/autotune/model.ts:1922",
-      "src/prokop/tabs/autotune/model.ts:1930"
+      "src/prokop/tabs/autotune/model.ts:1952",
+      "src/prokop/tabs/autotune/model.ts:1958",
+      "src/prokop/tabs/autotune/model.ts:1967",
+      "src/prokop/tabs/autotune/model.ts:1973",
+      "src/prokop/tabs/autotune/model.ts:1981"
     ]
   },
   {
     "call": "Nothing was rolled back: the router has uncommitted uci changes of Prokop (made with \"uci set\" without a commit). Commit or revert them, then roll back again.",
     "key": "Nothing was rolled back: the router has uncommitted uci changes of Prokop (made with \"uci set\" without a commit). Commit or revert them, then roll back again.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1885"
+      "src/prokop/tabs/autotune/model.ts:1936"
     ]
   },
   {
@@ -8689,8 +8844,8 @@
     "call": "Now",
     "key": "Now",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1196",
-      "src/prokop/tabs/autotune/model.ts:1323",
+      "src/prokop/tabs/autotune/initController.ts:1222",
+      "src/prokop/tabs/autotune/model.ts:1374",
       "src/prokop/tabs/history/initController.ts:281"
     ]
   },
@@ -8719,14 +8874,14 @@
     "call": "NTP has not synchronized the router clock since boot yet. Autotune measures, applies and judges nothing until it does.",
     "key": "NTP has not synchronized the router clock since boot yet. Autotune measures, applies and judges nothing until it does.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:207"
+      "src/prokop/tabs/autotune/model.ts:216"
     ]
   },
   {
     "call": "Observation",
     "key": "Observation",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1215"
+      "src/prokop/tabs/autotune/initController.ts:1241"
     ]
   },
   {
@@ -8740,63 +8895,63 @@
     "call": "observation after a change %s",
     "key": "observation after a change %s",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:881"
+      "src/prokop/tabs/autotune/initController.ts:907"
     ]
   },
   {
     "call": "Observation passed",
     "key": "Observation passed",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:544"
+      "src/prokop/tabs/autotune/model.ts:553"
     ]
   },
   {
     "call": "Observation stopped",
     "key": "Observation stopped",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:632"
+      "src/prokop/tabs/autotune/model.ts:641"
     ]
   },
   {
     "call": "Observation stopped: automatic mode was turned off",
     "key": "Observation stopped: automatic mode was turned off",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:607"
+      "src/prokop/tabs/autotune/model.ts:616"
     ]
   },
   {
     "call": "Observation stopped: not enough checks in a day",
     "key": "Observation stopped: not enough checks in a day",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:613"
+      "src/prokop/tabs/autotune/model.ts:622"
     ]
   },
   {
     "call": "Observation stopped: the change needs attention after a rollback",
     "key": "Observation stopped: the change needs attention after a rollback",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:599"
+      "src/prokop/tabs/autotune/model.ts:608"
     ]
   },
   {
     "call": "Observation stopped: the change was rolled back",
     "key": "Observation stopped: the change was rolled back",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:593"
+      "src/prokop/tabs/autotune/model.ts:602"
     ]
   },
   {
     "call": "Observation stopped: the checks passed, but the configuration was not recorded as the last known working one",
     "key": "Observation stopped: the checks passed, but the configuration was not recorded as the last known working one",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:621"
+      "src/prokop/tabs/autotune/model.ts:630"
     ]
   },
   {
     "call": "Observation stopped: the rule or its strategy was edited",
     "key": "Observation stopped: the rule or its strategy was edited",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:584"
+      "src/prokop/tabs/autotune/model.ts:593"
     ]
   },
   {
@@ -8943,14 +9098,14 @@
     "call": "Only TLS 1.2 gets through",
     "key": "Only TLS 1.2 gets through",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:181"
+      "src/prokop/tabs/autotune/model.ts:190"
     ]
   },
   {
     "call": "Only TLS 1.3 gets through",
     "key": "Only TLS 1.3 gets through",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:183"
+      "src/prokop/tabs/autotune/model.ts:192"
     ]
   },
   {
@@ -8979,7 +9134,7 @@
     "call": "Open History and recovery",
     "key": "Open History and recovery",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1189"
+      "src/prokop/tabs/autotune/initController.ts:1215"
     ]
   },
   {
@@ -9001,7 +9156,7 @@
     "call": "Open rules",
     "key": "Open rules",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1314",
+      "src/prokop/tabs/autotune/initController.ts:1340",
       "src/prokop/tabs/diagnostic/partials/renderCheckSection.ts:91"
     ]
   },
@@ -9035,8 +9190,8 @@
     "key": "Operation timed out",
     "places": [
       "src/helpers/withTimeout.ts:7",
-      "src/prokop/methods/shell/index.ts:660",
-      "src/prokop/methods/shell/index.ts:750"
+      "src/prokop/methods/shell/index.ts:669",
+      "src/prokop/methods/shell/index.ts:759"
     ]
   },
   {
@@ -9057,14 +9212,14 @@
     "call": "Optional IPv4 address. By default the first IPv4 DNS server of Prokop is used.",
     "key": "Optional IPv4 address. By default the first IPv4 DNS server of Prokop is used.",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:790"
+      "src/prokop/tabs/autotune/initController.ts:816"
     ]
   },
   {
     "call": "Optional path of a file larger than 32 KB on this site, for example a script or a font. The check downloads its first 64 KB and finds a DPI that cuts transfers after 16-20 KB.",
     "key": "Optional path of a file larger than 32 KB on this site, for example a script or a font. The check downloads its first 64 KB and finds a DPI that cuts transfers after 16-20 KB.",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:727"
+      "src/prokop/tabs/autotune/initController.ts:746"
     ]
   },
   {
@@ -9086,6 +9241,13 @@
     "key": "Optional. An IP address or subnet sent to the upstream DNS servers with every query, so services with servers in many places answer with ones near you. Useful when DNS goes through a proxy or a public resolver. Leave empty to send nothing",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:575"
+    ]
+  },
+  {
+    "call": "Optional. Use a public file without tokens. After three failed scheduled checks, Prokop retests the whole rule in isolation. Applying a change requires two distinct sites.",
+    "key": "Optional. Use a public file without tokens. After three failed scheduled checks, Prokop retests the whole rule in isolation. Applying a change requires two distinct sites.",
+    "places": [
+      "src/prokop/tabs/autotune/initController.ts:753"
     ]
   },
   {
@@ -9157,7 +9319,7 @@
     "call": "Outcome unknown",
     "key": "Outcome unknown",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:419"
+      "src/prokop/tabs/autotune/model.ts:428"
     ]
   },
   {
@@ -9236,7 +9398,7 @@
     "call": "Password cannot be empty",
     "key": "Password cannot be empty",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9938"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10009"
     ]
   },
   {
@@ -9288,7 +9450,7 @@
     "call": "Pause",
     "key": "Pause",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1223"
+      "src/prokop/tabs/autotune/initController.ts:1249"
     ]
   },
   {
@@ -9302,7 +9464,7 @@
     "call": "pause after a rollback %s",
     "key": "pause after a rollback %s",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:875"
+      "src/prokop/tabs/autotune/initController.ts:901"
     ]
   },
   {
@@ -9325,7 +9487,7 @@
     "call": "Payload download",
     "key": "Payload download",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:160"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:213"
     ]
   },
   {
@@ -9361,14 +9523,14 @@
     "call": "Pinned domains must be domain names, at most 8.",
     "key": "Pinned domains must be domain names, at most 8.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1259"
+      "src/prokop/tabs/autotune/model.ts:1308"
     ]
   },
   {
     "call": "Pinned domains: %d",
     "key": "Pinned domains: %d",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:912"
+      "src/prokop/tabs/autotune/model.ts:921"
     ]
   },
   {
@@ -9396,7 +9558,7 @@
     "call": "Policy",
     "key": "Policy",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:943"
+      "src/prokop/tabs/autotune/initController.ts:969"
     ]
   },
   {
@@ -9410,7 +9572,7 @@
     "call": "Policy…",
     "key": "Policy…",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1054"
+      "src/prokop/tabs/autotune/initController.ts:1080"
     ]
   },
   {
@@ -9426,23 +9588,23 @@
     "call": "Port %s is already used by %s",
     "key": "Port %s is already used by %s",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9792",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9802",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9815"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9863",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9873",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9886"
     ]
   },
   {
     "call": "Port cannot be empty",
     "key": "Port cannot be empty",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9773"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9844"
     ]
   },
   {
     "call": "Port for the local mixed proxy of this section",
     "key": "Port for the local mixed proxy of this section",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9760"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9831"
     ]
   },
   {
@@ -9464,7 +9626,7 @@
     "call": "Ports",
     "key": "Ports",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10300"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10371"
     ]
   },
   {
@@ -9478,7 +9640,7 @@
     "call": "Post-quantum REALITY key share",
     "key": "Post-quantum REALITY key share",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10007"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10078"
     ]
   },
   {
@@ -9513,14 +9675,14 @@
     "call": "Preparing the change",
     "key": "Preparing the change",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1351"
+      "src/prokop/tabs/autotune/model.ts:1402"
     ]
   },
   {
     "call": "preparing the isolated check",
     "key": "preparing the isolated check",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1062"
+      "src/prokop/tabs/autotune/model.ts:1111"
     ]
   },
   {
@@ -9589,7 +9751,7 @@
     "call": "probes done, removing the temporary rules",
     "key": "probes done, removing the temporary rules",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1070"
+      "src/prokop/tabs/autotune/model.ts:1119"
     ]
   },
   {
@@ -9603,7 +9765,7 @@
     "call": "probes: %d of %d",
     "key": "probes: %d of %d",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1066"
+      "src/prokop/tabs/autotune/model.ts:1115"
     ]
   },
   {
@@ -9624,7 +9786,7 @@
     "call": "Profile name",
     "key": "Profile name",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:289"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:343"
     ]
   },
   {
@@ -9645,14 +9807,14 @@
     "call": "Profile value → current value",
     "key": "Profile value → current value",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:335"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:389"
     ]
   },
   {
     "call": "Profiles use manual snapshots. Removing a name keeps its snapshot in History.",
     "key": "Profiles use manual snapshots. Removing a name keeps its snapshot in History.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:300"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:354"
     ]
   },
   {
@@ -9694,7 +9856,7 @@
     "call": "Prokop does not apply recommendations in this mode.",
     "key": "Prokop does not apply recommendations in this mode.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:284"
+      "src/prokop/tabs/autotune/model.ts:293"
     ]
   },
   {
@@ -9708,7 +9870,7 @@
     "call": "Prokop has been installed",
     "key": "Prokop has been installed",
     "places": [
-      "src/prokop/methods/shell/index.ts:900"
+      "src/prokop/methods/shell/index.ts:909"
     ]
   },
   {
@@ -9772,7 +9934,7 @@
     "call": "Prokop is stopped; start it first",
     "key": "Prokop is stopped; start it first",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1226"
+      "src/prokop/tabs/autotune/model.ts:1275"
     ]
   },
   {
@@ -9857,15 +10019,15 @@
     "call": "Prokop never turns DPI bypass off by itself; remove the targets from the rule manually if you want.",
     "key": "Prokop never turns DPI bypass off by itself; remove the targets from the rule manually if you want.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:716"
+      "src/prokop/tabs/autotune/model.ts:725"
     ]
   },
   {
     "call": "Prokop never turns DPI bypass off by itself.",
     "key": "Prokop never turns DPI bypass off by itself.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:312",
-      "src/prokop/tabs/autotune/model.ts:1419"
+      "src/prokop/tabs/autotune/model.ts:321",
+      "src/prokop/tabs/autotune/model.ts:1470"
     ]
   },
   {
@@ -9879,14 +10041,14 @@
     "call": "Prokop restores the \"Before autotune\" snapshot, reloads the service and checks that the previous strategy works.",
     "key": "Prokop restores the \"Before autotune\" snapshot, reloads the service and checks that the previous strategy works.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1770"
+      "src/prokop/tabs/autotune/model.ts:1821"
     ]
   },
   {
     "call": "Prokop restores the last known working configuration if the current one differs from it, and reloads the service.",
     "key": "Prokop restores the last known working configuration if the current one differs from it, and reloads the service.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1751"
+      "src/prokop/tabs/autotune/model.ts:1802"
     ]
   },
   {
@@ -9991,14 +10153,14 @@
     "call": "Prokop will create a configuration snapshot, reload the service and check the new strategy with router requests sent through the queue of this rule. If the check fails, the previous configuration is restored automatically.",
     "key": "Prokop will create a configuration snapshot, reload the service and check the new strategy with router requests sent through the queue of this rule. If the check fails, the previous configuration is restored automatically.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1325"
+      "src/prokop/tabs/autotune/model.ts:1376"
     ]
   },
   {
     "call": "Prokop will create a configuration snapshot, reload the service and check the real production path. If the check fails, the previous configuration is restored automatically.",
     "key": "Prokop will create a configuration snapshot, reload the service and check the real production path. If the check fails, the previous configuration is restored automatically.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1328"
+      "src/prokop/tabs/autotune/model.ts:1379"
     ]
   },
   {
@@ -10165,6 +10327,13 @@
     ]
   },
   {
+    "call": "Quarantine: %d s",
+    "key": "Quarantine: %d s",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:191"
+    ]
+  },
+  {
     "call": "RAM",
     "key": "RAM",
     "places": [
@@ -10212,7 +10381,7 @@
     "key": "Reason",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/devices.js:156",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:162"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:216"
     ]
   },
   {
@@ -10229,7 +10398,7 @@
     "call": "Recommendation confirmed",
     "key": "Recommendation confirmed",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:686"
+      "src/prokop/tabs/autotune/model.ts:695"
     ]
   },
   {
@@ -10250,7 +10419,7 @@
     "call": "Recommended",
     "key": "Recommended",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1198"
+      "src/prokop/tabs/autotune/initController.ts:1224"
     ]
   },
   {
@@ -10307,14 +10476,14 @@
     "call": "Refresh health",
     "key": "Refresh health",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:169"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:223"
     ]
   },
   {
     "call": "Refresh profiles",
     "key": "Refresh profiles",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:311"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:365"
     ]
   },
   {
@@ -10343,7 +10512,7 @@
     "key": "Remove",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:5485",
-      "src/prokop/tabs/autotune/initController.ts:804",
+      "src/prokop/tabs/autotune/initController.ts:830",
       "src/prokop/tabs/diagnostic/connectivityMatrix.ts:308",
       "src/prokop/tabs/diagnostic/connectivityMatrix.ts:309",
       "src/prokop/tabs/updates/initController.ts:907",
@@ -10384,7 +10553,7 @@
     "call": "Remove profile name",
     "key": "Remove profile name",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:351"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:405"
     ]
   },
   {
@@ -10433,7 +10602,7 @@
     "call": "Remove target?",
     "key": "Remove target?",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:802"
+      "src/prokop/tabs/autotune/initController.ts:828"
     ]
   },
   {
@@ -10455,7 +10624,7 @@
     "key": "Remove…",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:5478",
-      "src/prokop/tabs/autotune/initController.ts:1510"
+      "src/prokop/tabs/autotune/initController.ts:1536"
     ]
   },
   {
@@ -10484,14 +10653,14 @@
     "call": "Repeat the check in two minutes to confirm.",
     "key": "Repeat the check in two minutes to confirm.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:245"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:299"
     ]
   },
   {
     "call": "Require a username and password for the local mixed proxy",
     "key": "Require a username and password for the local mixed proxy",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9828"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9899"
     ]
   },
   {
@@ -10506,14 +10675,14 @@
     "call": "Resolve domain names before routing so sing-box can use real destination IPs.",
     "key": "Resolve domain names before routing so sing-box can use real destination IPs.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9949"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10020"
     ]
   },
   {
     "call": "Resolve real IP for routing",
     "key": "Resolve real IP for routing",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9948"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10019"
     ]
   },
   {
@@ -10796,7 +10965,7 @@
     "call": "Restoring the previous configuration",
     "key": "Restoring the previous configuration",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1349"
+      "src/prokop/tabs/autotune/model.ts:1400"
     ]
   },
   {
@@ -10830,10 +10999,17 @@
     ]
   },
   {
+    "call": "Retesting triggered",
+    "key": "Retesting triggered",
+    "places": [
+      "src/prokop/tabs/autotune/model.ts:1036"
+    ]
+  },
+  {
     "call": "Retired rule sets",
     "key": "Retired rule sets",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10125"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10196"
     ]
   },
   {
@@ -10868,36 +11044,36 @@
     "call": "Roll back",
     "key": "Roll back",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1760",
-      "src/prokop/tabs/autotune/model.ts:1778"
+      "src/prokop/tabs/autotune/model.ts:1811",
+      "src/prokop/tabs/autotune/model.ts:1829"
     ]
   },
   {
     "call": "Roll back %s?",
     "key": "Roll back %s?",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1763"
+      "src/prokop/tabs/autotune/model.ts:1814"
     ]
   },
   {
     "call": "Roll back the last autotune change?",
     "key": "Roll back the last autotune change?",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1748"
+      "src/prokop/tabs/autotune/model.ts:1799"
     ]
   },
   {
     "call": "Roll back the last change…",
     "key": "Roll back the last change…",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1084"
+      "src/prokop/tabs/autotune/initController.ts:1110"
     ]
   },
   {
     "call": "Rollback did not finish",
     "key": "Rollback did not finish",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:417"
+      "src/prokop/tabs/autotune/model.ts:426"
     ]
   },
   {
@@ -10918,21 +11094,21 @@
     "call": "Rolled back by an administrator",
     "key": "Rolled back by an administrator",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:352"
+      "src/prokop/tabs/autotune/model.ts:361"
     ]
   },
   {
     "call": "Rolling back the last change",
     "key": "Rolling back the last change",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:949"
+      "src/prokop/tabs/autotune/initController.ts:975"
     ]
   },
   {
     "call": "Rolling back…",
     "key": "Rolling back…",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1083"
+      "src/prokop/tabs/autotune/initController.ts:1109"
     ]
   },
   {
@@ -10963,7 +11139,7 @@
     "call": "Router clock",
     "key": "Router clock",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:983",
+      "src/prokop/tabs/autotune/initController.ts:1009",
       "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:85"
     ]
   },
@@ -11128,8 +11304,8 @@
     "call": "Rule sets",
     "key": "Rule sets",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10145",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10180"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10216",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10251"
     ]
   },
   {
@@ -11237,7 +11413,7 @@
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:3781",
       "src/prokop/tabs/autotune/initController.ts:563",
-      "src/prokop/tabs/autotune/initController.ts:796",
+      "src/prokop/tabs/autotune/initController.ts:822",
       "src/prokop/tabs/dashboard/initController.ts:1448",
       "src/prokop/tabs/history/initController.ts:476",
       "src/prokop/tabs/history/initController.ts:613"
@@ -11254,7 +11430,7 @@
     "call": "Save current configuration",
     "key": "Save current configuration",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:306"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:360"
     ]
   },
   {
@@ -11366,14 +11542,14 @@
     "call": "Select a predefined domain list",
     "key": "Select a predefined domain list",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10047"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10118"
     ]
   },
   {
     "call": "Select a predefined IP rule set from b4geoip-forkop",
     "key": "Select a predefined IP rule set from b4geoip-forkop",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10067"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10138"
     ]
   },
   {
@@ -11395,7 +11571,7 @@
     "call": "Select a transit section",
     "key": "Select a transit section",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9581"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9652"
     ]
   },
   {
@@ -11409,14 +11585,14 @@
     "call": "Select an intermediate section",
     "key": "Select an intermediate section",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9596"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9667"
     ]
   },
   {
     "call": "Select an observed domain, then compare paths.",
     "key": "Select an observed domain, then compare paths.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:212"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:266"
     ]
   },
   {
@@ -11516,14 +11692,14 @@
     "call": "Selected node",
     "key": "Selected node",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:134"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:155"
     ]
   },
   {
     "call": "Selection",
     "key": "Selection",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:158"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:211"
     ]
   },
   {
@@ -11686,6 +11862,13 @@
     ]
   },
   {
+    "call": "Server unavailable",
+    "key": "Server unavailable",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:128"
+    ]
+  },
+  {
     "call": "server_port must be a number from 1 to 65535",
     "key": "server_port must be a number from 1 to 65535",
     "places": [
@@ -11705,8 +11888,8 @@
     "places": [
       "src/prokop/helpers/serviceActionNotice.ts:30",
       "src/prokop/helpers/serviceActionNotice.ts:31",
-      "src/prokop/methods/shell/index.ts:571",
-      "src/prokop/methods/shell/index.ts:621"
+      "src/prokop/methods/shell/index.ts:580",
+      "src/prokop/methods/shell/index.ts:630"
     ]
   },
   {
@@ -11720,15 +11903,15 @@
     "call": "Service list",
     "key": "Service list",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10050",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10087"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10121",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10158"
     ]
   },
   {
     "call": "Service reload failed, previous configuration restored",
     "key": "Service reload failed, previous configuration restored",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:380"
+      "src/prokop/tabs/autotune/model.ts:389"
     ]
   },
   {
@@ -11753,6 +11936,13 @@
     ]
   },
   {
+    "call": "Set a large file path and a rate from 1 to 100000000 bytes/s.",
+    "key": "Set a large file path and a rate from 1 to 100000000 bytes/s.",
+    "places": [
+      "src/prokop/tabs/autotune/model.ts:1310"
+    ]
+  },
+  {
     "call": "Setting",
     "key": "Setting",
     "places": [
@@ -11771,7 +11961,7 @@
     "call": "Several strategies are stable with similar latency; the simplest one was chosen.",
     "key": "Several strategies are stable with similar latency; the simplest one was chosen.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:103"
+      "src/prokop/tabs/autotune/model.ts:112"
     ]
   },
   {
@@ -11932,10 +12122,18 @@
     ]
   },
   {
+    "call": "Slow transfer",
+    "key": "Slow transfer",
+    "places": [
+      "src/prokop/tabs/autotune/model.ts:99",
+      "src/prokop/tabs/autotune/model.ts:1016"
+    ]
+  },
+  {
     "call": "Smart Detect",
     "key": "Smart Detect",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:173"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:227"
     ]
   },
   {
@@ -12069,7 +12267,7 @@
     "call": "Some autotune settings are invalid; safe defaults are used for them.",
     "key": "Some autotune settings are invalid; safe defaults are used for them.",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1022"
+      "src/prokop/tabs/autotune/initController.ts:1048"
     ]
   },
   {
@@ -12083,7 +12281,7 @@
     "call": "Sort by latency",
     "key": "Sort by latency",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9673"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9744"
     ]
   },
   {
@@ -12097,7 +12295,7 @@
     "call": "Sorts servers in this section by lowest latency in the dashboard.",
     "key": "Sorts servers in this section by lowest latency in the dashboard.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9674"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9745"
     ]
   },
   {
@@ -12140,7 +12338,7 @@
     "call": "Stability",
     "key": "Stability",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:832"
+      "src/prokop/tabs/autotune/initController.ts:858"
     ]
   },
   {
@@ -12148,6 +12346,13 @@
     "key": "Stable",
     "places": [
       "src/prokop/tabs/autotune/model.ts:75"
+    ]
+  },
+  {
+    "call": "Stable Priority switching",
+    "key": "Stable Priority switching",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9537"
     ]
   },
   {
@@ -12268,7 +12473,7 @@
     "call": "starting",
     "key": "starting",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1076"
+      "src/prokop/tabs/autotune/model.ts:1125"
     ]
   },
   {
@@ -12292,9 +12497,9 @@
     "call": "State",
     "key": "State",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:947",
-      "src/prokop/tabs/autotune/initController.ts:955",
-      "src/prokop/tabs/autotune/initController.ts:961",
+      "src/prokop/tabs/autotune/initController.ts:973",
+      "src/prokop/tabs/autotune/initController.ts:981",
+      "src/prokop/tabs/autotune/initController.ts:987",
       "src/prokop/tabs/dashboard/overviewCards.ts:201"
     ]
   },
@@ -12382,7 +12587,7 @@
     "call": "Stopped working under observation, rolled back",
     "key": "Stopped working under observation, rolled back",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:355"
+      "src/prokop/tabs/autotune/model.ts:364"
     ]
   },
   {
@@ -12403,7 +12608,7 @@
     "call": "Strategy",
     "key": "Strategy",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:830",
+      "src/prokop/tabs/autotune/initController.ts:856",
       "src/prokop/tabs/diagnostic/renderDiagnostic.ts:41"
     ]
   },
@@ -12411,7 +12616,7 @@
     "call": "Strategy %s applied and checked.",
     "key": "Strategy %s applied and checked.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1491"
+      "src/prokop/tabs/autotune/model.ts:1542"
     ]
   },
   {
@@ -12467,8 +12672,8 @@
     "call": "Subscription update failed",
     "key": "Subscription update failed",
     "places": [
-      "src/prokop/methods/shell/index.ts:948",
-      "src/prokop/methods/shell/index.ts:968"
+      "src/prokop/methods/shell/index.ts:957",
+      "src/prokop/methods/shell/index.ts:977"
     ]
   },
   {
@@ -12517,7 +12722,14 @@
     "call": "Successful",
     "key": "Successful",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:831"
+      "src/prokop/tabs/autotune/initController.ts:857"
+    ]
+  },
+  {
+    "call": "Successful checks before recovery",
+    "key": "Successful checks before recovery",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9552"
     ]
   },
   {
@@ -12587,35 +12799,42 @@
     "call": "Target %d of %d",
     "key": "Target %d of %d",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1142"
+      "src/prokop/tabs/autotune/model.ts:1191"
     ]
   },
   {
     "call": "Target actions",
     "key": "Target actions",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1503"
+      "src/prokop/tabs/autotune/initController.ts:1529"
     ]
   },
   {
     "call": "Target removed",
     "key": "Target removed",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:810"
+      "src/prokop/tabs/autotune/initController.ts:836"
     ]
   },
   {
     "call": "Target saved",
     "key": "Target saved",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:714"
+      "src/prokop/tabs/autotune/initController.ts:733"
+    ]
+  },
+  {
+    "call": "Target unavailable",
+    "key": "Target unavailable",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:137"
     ]
   },
   {
     "call": "Targets",
     "key": "Targets",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1228",
+      "src/prokop/tabs/autotune/initController.ts:1254",
       "src/prokop/tabs/autotune/render.ts:29"
     ]
   },
@@ -12623,15 +12842,15 @@
     "call": "Targets of this rule need different strategies.",
     "key": "Targets of this rule need different strategies.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:467",
-      "src/prokop/tabs/autotune/model.ts:1417"
+      "src/prokop/tabs/autotune/model.ts:476",
+      "src/prokop/tabs/autotune/model.ts:1468"
     ]
   },
   {
     "call": "Targets outside DPI rules (%d)",
     "key": "Targets outside DPI rules (%d)",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1376"
+      "src/prokop/tabs/autotune/initController.ts:1402"
     ]
   },
   {
@@ -12840,35 +13059,35 @@
     "call": "The autotune state could not be saved. Check the free space on the router.",
     "key": "The autotune state could not be saved. Check the free space on the router.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1194"
+      "src/prokop/tabs/autotune/model.ts:1243"
     ]
   },
   {
     "call": "The autotune state was damaged and has been reset; automatic changes wait for the pause after a rollback.",
     "key": "The autotune state was damaged and has been reset; automatic changes wait for the pause after a rollback.",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:990"
+      "src/prokop/tabs/autotune/initController.ts:1016"
     ]
   },
   {
     "call": "The autotune state was restored after damage; automatic apply waits for the cooldown.",
     "key": "The autotune state was restored after damage; automatic apply waits for the cooldown.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:300"
+      "src/prokop/tabs/autotune/model.ts:309"
     ]
   },
   {
     "call": "The autotune state was restored after damage. Run the check again.",
     "key": "The autotune state was restored after damage. Run the check again.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1439"
+      "src/prokop/tabs/autotune/model.ts:1490"
     ]
   },
   {
     "call": "The best strategy is not stable for every target of the rule.",
     "key": "The best strategy is not stable for every target of the rule.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:466"
+      "src/prokop/tabs/autotune/model.ts:475"
     ]
   },
   {
@@ -12917,7 +13136,7 @@
     "call": "The change affects the whole group:",
     "key": "The change affects the whole group:",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1320"
+      "src/prokop/tabs/autotune/model.ts:1371"
     ]
   },
   {
@@ -12938,7 +13157,7 @@
     "call": "The change was not saved.",
     "key": "The change was not saved.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1279"
+      "src/prokop/tabs/autotune/model.ts:1330"
     ]
   },
   {
@@ -12982,14 +13201,14 @@
     "call": "The check gave no usable result.",
     "key": "The check gave no usable result.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:166"
+      "src/prokop/tabs/autotune/model.ts:175"
     ]
   },
   {
     "call": "The check needs more probe connections than one run can make; lower the number of probes.",
     "key": "The check needs more probe connections than one run can make; lower the number of probes.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:122"
+      "src/prokop/tabs/autotune/model.ts:131"
     ]
   },
   {
@@ -13003,21 +13222,21 @@
     "call": "The check was invalid: a strategy did not process every packet. It will be repeated.",
     "key": "The check was invalid: a strategy did not process every packet. It will be repeated.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:109"
+      "src/prokop/tabs/autotune/model.ts:118"
     ]
   },
   {
     "call": "The check was invalid: a strategy process stopped during it. It will be repeated.",
     "key": "The check was invalid: a strategy process stopped during it. It will be repeated.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:118"
+      "src/prokop/tabs/autotune/model.ts:127"
     ]
   },
   {
     "call": "The check was invalid: its probe ports were still busy. It will be repeated.",
     "key": "The check was invalid: its probe ports were still busy. It will be repeated.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:114"
+      "src/prokop/tabs/autotune/model.ts:123"
     ]
   },
   {
@@ -13031,7 +13250,7 @@
     "call": "The checks passed; the configuration is recorded as the last known working one at the next check.",
     "key": "The checks passed; the configuration is recorded as the last known working one at the next check.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:521"
+      "src/prokop/tabs/autotune/model.ts:530"
     ]
   },
   {
@@ -13073,7 +13292,7 @@
     "call": "The confidence of the recommendation is below the policy minimum.",
     "key": "The confidence of the recommendation is below the policy minimum.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1423"
+      "src/prokop/tabs/autotune/model.ts:1474"
     ]
   },
   {
@@ -13087,7 +13306,7 @@
     "call": "The configuration before the change is restored.",
     "key": "The configuration before the change is restored.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1822"
+      "src/prokop/tabs/autotune/model.ts:1873"
     ]
   },
   {
@@ -13122,7 +13341,7 @@
     "call": "The configuration was changed after the apply, so nothing was rolled back. Restore a snapshot in History and recovery if needed.",
     "key": "The configuration was changed after the apply, so nothing was rolled back. Restore a snapshot in History and recovery if needed.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1857"
+      "src/prokop/tabs/autotune/model.ts:1908"
     ]
   },
   {
@@ -13136,7 +13355,7 @@
     "call": "The connection section no longer exists",
     "key": "The connection section no longer exists",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:254"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:308"
     ]
   },
   {
@@ -13150,35 +13369,35 @@
     "call": "The current strategy is already the best.",
     "key": "The current strategy is already the best.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:711"
+      "src/prokop/tabs/autotune/model.ts:720"
     ]
   },
   {
     "call": "The current strategy is kept.",
     "key": "The current strategy is kept.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:484"
+      "src/prokop/tabs/autotune/model.ts:493"
     ]
   },
   {
     "call": "The daily limit of automatic applies is reached.",
     "key": "The daily limit of automatic applies is reached.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:306"
+      "src/prokop/tabs/autotune/model.ts:315"
     ]
   },
   {
     "call": "The damaged record is kept aside for inspection.",
     "key": "The damaged record is kept aside for inspection.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1757"
+      "src/prokop/tabs/autotune/model.ts:1808"
     ]
   },
   {
     "call": "The damaged record is set aside; the configuration already was the last known working one.",
     "key": "The damaged record is set aside; the configuration already was the last known working one.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1814"
+      "src/prokop/tabs/autotune/model.ts:1865"
     ]
   },
   {
@@ -13201,49 +13420,56 @@
     "call": "The direct connection fails while the selected connection works.",
     "key": "The direct connection fails while the selected connection works.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:224"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:278"
     ]
   },
   {
     "call": "The direct connection works; no change is recommended.",
     "key": "The direct connection works; no change is recommended.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:227"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:281"
     ]
   },
   {
     "call": "the direct proxy",
     "key": "the direct proxy",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9804"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9875"
     ]
   },
   {
     "call": "The DNS answer is replaced",
     "key": "The DNS answer is replaced",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:191"
+      "src/prokop/tabs/autotune/model.ts:200"
     ]
   },
   {
     "call": "The DNS server must be an IPv4 address.",
     "key": "The DNS server must be an IPv4 address.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1250"
+      "src/prokop/tabs/autotune/model.ts:1299"
     ]
   },
   {
     "call": "The DNS server returned an address no public site has: the answer is replaced. Use another DNS server for the target.",
     "key": "The DNS server returned an address no public site has: the answer is replaced. Use another DNS server for the target.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:142"
+      "src/prokop/tabs/autotune/model.ts:151"
     ]
   },
   {
     "call": "The domain could not be resolved; the result is inconclusive.",
     "key": "The domain could not be resolved; the result is inconclusive.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:230"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:284"
+    ]
+  },
+  {
+    "call": "The download limit must cover the minimum response size.",
+    "key": "The download limit must cover the minimum response size.",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9598"
     ]
   },
   {
@@ -13287,7 +13513,7 @@
     "call": "The DPI rule that routes it could not be identified safely.",
     "key": "The DPI rule that routes it could not be identified safely.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:233"
+      "src/prokop/tabs/autotune/model.ts:242"
     ]
   },
   {
@@ -13301,7 +13527,7 @@
     "call": "The encrypted connection is blocked",
     "key": "The encrypted connection is blocked",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:179"
+      "src/prokop/tabs/autotune/model.ts:188"
     ]
   },
   {
@@ -13427,21 +13653,21 @@
     "call": "The large file path must start with \"/\" and contain only letters, digits and . _ ~ / -",
     "key": "The large file path must start with \"/\" and contain only letters, digits and . _ ~ / -",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1261"
+      "src/prokop/tabs/autotune/model.ts:1312"
     ]
   },
   {
     "call": "The large file size must be from 20480 to 65536 bytes.",
     "key": "The large file size must be from 20480 to 65536 bytes.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1266"
+      "src/prokop/tabs/autotune/model.ts:1317"
     ]
   },
   {
     "call": "The last autotune change is not resolved.",
     "key": "The last autotune change is not resolved.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1715"
+      "src/prokop/tabs/autotune/model.ts:1766"
     ]
   },
   {
@@ -13455,35 +13681,35 @@
     "call": "The last change (%s) can be rolled back to the configuration before it.",
     "key": "The last change (%s) can be rolled back to the configuration before it.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1733"
+      "src/prokop/tabs/autotune/model.ts:1784"
     ]
   },
   {
     "call": "The last change (%s) failed its check, and the automatic rollback did not finish.",
     "key": "The last change (%s) failed its check, and the automatic rollback did not finish.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1655"
+      "src/prokop/tabs/autotune/model.ts:1706"
     ]
   },
   {
     "call": "The last change (%s) passed its check, but it could not be recorded as the last known working configuration.",
     "key": "The last change (%s) passed its check, but it could not be recorded as the last known working configuration.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1651"
+      "src/prokop/tabs/autotune/model.ts:1702"
     ]
   },
   {
     "call": "The last change (%s) was not checked to the end.",
     "key": "The last change (%s) was not checked to the end.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1660"
+      "src/prokop/tabs/autotune/model.ts:1711"
     ]
   },
   {
     "call": "The last change (%s) was not confirmed by its check, and the configuration was changed since; the rule still uses that strategy. Until you choose another strategy for the rule, turn the rule off or restore a snapshot in History and recovery, Prokop does not record this configuration as the last known working one, and autotune applies nothing.",
     "key": "The last change (%s) was not confirmed by its check, and the configuration was changed since; the rule still uses that strategy. Until you choose another strategy for the rule, turn the rule off or restore a snapshot in History and recovery, Prokop does not record this configuration as the last known working one, and autotune applies nothing.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1725"
+      "src/prokop/tabs/autotune/model.ts:1776"
     ]
   },
   {
@@ -13497,72 +13723,72 @@
     "call": "the last check could not prove the route through the rule",
     "key": "the last check could not prove the route through the rule",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:493"
+      "src/prokop/tabs/autotune/model.ts:502"
     ]
   },
   {
     "call": "the last check could not reach the network",
     "key": "the last check could not reach the network",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:491"
+      "src/prokop/tabs/autotune/model.ts:500"
     ]
   },
   {
     "call": "The last check failed",
     "key": "The last check failed",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1184",
-      "src/prokop/tabs/autotune/model.ts:1185"
+      "src/prokop/tabs/autotune/model.ts:1233",
+      "src/prokop/tabs/autotune/model.ts:1234"
     ]
   },
   {
     "call": "The last check failed; one more failure in a row rolls the change back.",
     "key": "The last check failed; one more failure in a row rolls the change back.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:527"
+      "src/prokop/tabs/autotune/model.ts:536"
     ]
   },
   {
     "call": "the last check found Prokop stopped",
     "key": "the last check found Prokop stopped",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:497"
+      "src/prokop/tabs/autotune/model.ts:506"
     ]
   },
   {
     "call": "the last check found the DPI service not ready",
     "key": "the last check found the DPI service not ready",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:495"
+      "src/prokop/tabs/autotune/model.ts:504"
     ]
   },
   {
     "call": "the last check gave no result",
     "key": "the last check gave no result",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:502"
+      "src/prokop/tabs/autotune/model.ts:511"
     ]
   },
   {
     "call": "The last check gave no usable result. The current strategy is kept.",
     "key": "The last check gave no usable result. The current strategy is kept.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:481"
+      "src/prokop/tabs/autotune/model.ts:490"
     ]
   },
   {
     "call": "the last check waited for the router clock",
     "key": "the last check waited for the router clock",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:500"
+      "src/prokop/tabs/autotune/model.ts:509"
     ]
   },
   {
     "call": "The last check was interrupted",
     "key": "The last check was interrupted",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1167",
-      "src/prokop/tabs/autotune/model.ts:1174"
+      "src/prokop/tabs/autotune/model.ts:1216",
+      "src/prokop/tabs/autotune/model.ts:1223"
     ]
   },
   {
@@ -13598,14 +13824,14 @@
     "call": "The last known working configuration is missing; nothing was rolled back. Restore a snapshot in History and recovery first.",
     "key": "The last known working configuration is missing; nothing was rolled back. Restore a snapshot in History and recovery first.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1873"
+      "src/prokop/tabs/autotune/model.ts:1924"
     ]
   },
   {
     "call": "The last known working configuration is restored; the damaged record is set aside.",
     "key": "The last known working configuration is restored; the damaged record is set aside.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1811"
+      "src/prokop/tabs/autotune/model.ts:1862"
     ]
   },
   {
@@ -13668,15 +13894,15 @@
     "call": "The list could not be read.",
     "key": "The list could not be read.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:896",
-      "src/prokop/tabs/autotune/model.ts:904"
+      "src/prokop/tabs/autotune/model.ts:905",
+      "src/prokop/tabs/autotune/model.ts:913"
     ]
   },
   {
     "call": "The list has no domain names to check (only keywords, regular expressions or addresses).",
     "key": "The list has no domain names to check (only keywords, regular expressions or addresses).",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:898"
+      "src/prokop/tabs/autotune/model.ts:907"
     ]
   },
   {
@@ -13690,7 +13916,7 @@
     "call": "The list is not downloaded on the router; update the lists or save the rule.",
     "key": "The list is not downloaded on the router; update the lists or save the rule.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:892"
+      "src/prokop/tabs/autotune/model.ts:901"
     ]
   },
   {
@@ -13711,14 +13937,14 @@
     "call": "The maximum number of targets is reached.",
     "key": "The maximum number of targets is reached.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1252"
+      "src/prokop/tabs/autotune/model.ts:1301"
     ]
   },
   {
     "call": "the mixed proxy of rule %s",
     "key": "the mixed proxy of rule %s",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9817"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9888"
     ]
   },
   {
@@ -13739,35 +13965,35 @@
     "call": "The new strategy did not pass the check, but the configuration was changed during the check, so Prokop kept that change and did not roll back. The rule may still use the new strategy: check it, or restore the \"Before autotune\" snapshot in History and recovery.",
     "key": "The new strategy did not pass the check, but the configuration was changed during the check, so Prokop kept that change and did not roll back. The rule may still use the new strategy: check it, or restore the \"Before autotune\" snapshot in History and recovery.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1564"
+      "src/prokop/tabs/autotune/model.ts:1615"
     ]
   },
   {
     "call": "The new strategy did not pass the check. Prokop began to restore the \"Before autotune\" snapshot, but the configuration was changed meanwhile, and Prokop kept that change. It is not known whether Prokop now runs the snapshot or the change: check the rule, or restore the snapshot you need in History and recovery.",
     "key": "The new strategy did not pass the check. Prokop began to restore the \"Before autotune\" snapshot, but the configuration was changed meanwhile, and Prokop kept that change. It is not known whether Prokop now runs the snapshot or the change: check the rule, or restore the snapshot you need in History and recovery.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1572"
+      "src/prokop/tabs/autotune/model.ts:1623"
     ]
   },
   {
     "call": "The new strategy did not pass the check. Prokop restored the previous configuration automatically.",
     "key": "The new strategy did not pass the check. Prokop restored the previous configuration automatically.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1497"
+      "src/prokop/tabs/autotune/model.ts:1548"
     ]
   },
   {
     "call": "The new strategy was not applied: the service reload failed and the previous configuration was restored automatically.",
     "key": "The new strategy was not applied: the service reload failed and the previous configuration was restored automatically.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1542"
+      "src/prokop/tabs/autotune/model.ts:1593"
     ]
   },
   {
     "call": "The new strategy was not applied: the service was busy and only queued the reload. The previous configuration is kept.",
     "key": "The new strategy was not applied: the service was busy and only queued the reload. The previous configuration is kept.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1534"
+      "src/prokop/tabs/autotune/model.ts:1585"
     ]
   },
   {
@@ -13789,7 +14015,7 @@
     "call": "The node did not pass the payload download",
     "key": "The node did not pass the payload download",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:124"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:142"
     ]
   },
   {
@@ -13810,7 +14036,7 @@
     "call": "The previous automatic change is still under observation; the next one waits for it.",
     "key": "The previous automatic change is still under observation; the next one waits for it.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:314"
+      "src/prokop/tabs/autotune/model.ts:323"
     ]
   },
   {
@@ -13845,7 +14071,7 @@
     "call": "The profile matches the current configuration.",
     "key": "The profile matches the current configuration.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:336"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:390"
     ]
   },
   {
@@ -13859,7 +14085,7 @@
     "call": "the Prokop DNS of devices",
     "key": "the Prokop DNS of devices",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9788"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9859"
     ]
   },
   {
@@ -13873,50 +14099,50 @@
     "call": "the Prokop transparent proxy",
     "key": "the Prokop transparent proxy",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9787"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9858"
     ]
   },
   {
     "call": "The recommendation is not confirmed yet.",
     "key": "The recommendation is not confirmed yet.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:290",
-      "src/prokop/tabs/autotune/model.ts:1413"
+      "src/prokop/tabs/autotune/model.ts:299",
+      "src/prokop/tabs/autotune/model.ts:1464"
     ]
   },
   {
     "call": "The recommendation is outdated: the configuration changed after the check. Run the check again.",
     "key": "The recommendation is outdated: the configuration changed after the check. Run the check again.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1482"
+      "src/prokop/tabs/autotune/model.ts:1533"
     ]
   },
   {
     "call": "The recommended strategy is not an HTTPS (TCP/443) strategy.",
     "key": "The recommended strategy is not an HTTPS (TCP/443) strategy.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1396"
+      "src/prokop/tabs/autotune/model.ts:1447"
     ]
   },
   {
     "call": "The record of the last autotune change is damaged, and the last known working configuration is missing. Restore a snapshot in History and recovery: it becomes the last known working one, and the change can then be rolled back here.",
     "key": "The record of the last autotune change is damaged, and the last known working configuration is missing. Restore a snapshot in History and recovery: it becomes the last known working one, and the change can then be rolled back here.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1687"
+      "src/prokop/tabs/autotune/model.ts:1738"
     ]
   },
   {
     "call": "The record of the last autotune change is damaged.",
     "key": "The record of the last autotune change is damaged.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1749"
+      "src/prokop/tabs/autotune/model.ts:1800"
     ]
   },
   {
     "call": "The record of the last autotune change is damaged. Checks and changes wait until an administrator rolls it back: Prokop then makes sure the last known working configuration is active.",
     "key": "The record of the last autotune change is damaged. Checks and changes wait until an administrator rolls it back: Prokop then makes sure the last known working configuration is active.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1684"
+      "src/prokop/tabs/autotune/model.ts:1735"
     ]
   },
   {
@@ -13937,43 +14163,43 @@
     "call": "The result is inconclusive.",
     "key": "The result is inconclusive.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:233",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:239"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:287",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:293"
     ]
   },
   {
     "call": "The rollback after the observation did not finish",
     "key": "The rollback after the observation did not finish",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:569"
+      "src/prokop/tabs/autotune/model.ts:578"
     ]
   },
   {
     "call": "The rollback did not finish: the configuration was changed while the \"Before autotune\" snapshot was being restored, and Prokop kept that change. It is not known whether Prokop now runs the snapshot or the change: check the rule, or restore the snapshot you need in History and recovery.",
     "key": "The rollback did not finish: the configuration was changed while the \"Before autotune\" snapshot was being restored, and Prokop kept that change. It is not known whether Prokop now runs the snapshot or the change: check the rule, or restore the snapshot you need in History and recovery.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1839"
+      "src/prokop/tabs/autotune/model.ts:1890"
     ]
   },
   {
     "call": "The rollback did not finish. Open History and recovery.",
     "key": "The rollback did not finish. Open History and recovery.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1847"
+      "src/prokop/tabs/autotune/model.ts:1898"
     ]
   },
   {
     "call": "The rollback failed.",
     "key": "The rollback failed.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1933"
+      "src/prokop/tabs/autotune/model.ts:1984"
     ]
   },
   {
     "call": "The rollback of the last change (%s) did not finish.",
     "key": "The rollback of the last change (%s) did not finish.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1659"
+      "src/prokop/tabs/autotune/model.ts:1710"
     ]
   },
   {
@@ -14001,35 +14227,35 @@
     "call": "The router clock is behind (earlier than the release of this version). Autotune measures, applies and judges nothing until NTP sets the time.",
     "key": "The router clock is behind (earlier than the release of this version). Autotune measures, applies and judges nothing until NTP sets the time.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:203"
+      "src/prokop/tabs/autotune/model.ts:212"
     ]
   },
   {
     "call": "the router clock is not synchronized by NTP yet",
     "key": "the router clock is not synchronized by NTP yet",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1228"
+      "src/prokop/tabs/autotune/model.ts:1277"
     ]
   },
   {
     "call": "The router clock is not synchronized by NTP yet; nothing is measured or applied until it is.",
     "key": "The router clock is not synchronized by NTP yet; nothing is measured or applied until it is.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:138"
+      "src/prokop/tabs/autotune/model.ts:147"
     ]
   },
   {
     "call": "The router clock is not synchronized. Autotune measures, applies and judges nothing until it is.",
     "key": "The router clock is not synchronized. Autotune measures, applies and judges nothing until it is.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:211"
+      "src/prokop/tabs/autotune/model.ts:220"
     ]
   },
   {
     "call": "The router clock is wrong",
     "key": "The router clock is wrong",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:189"
+      "src/prokop/tabs/autotune/model.ts:198"
     ]
   },
   {
@@ -14043,7 +14269,7 @@
     "call": "The router could not resolve the address.",
     "key": "The router could not resolve the address.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:223"
+      "src/prokop/tabs/autotune/model.ts:232"
     ]
   },
   {
@@ -14064,7 +14290,7 @@
     "call": "The router did not report the outcome of the rollback; it may still be running. This page shows it once the rollback ends.",
     "key": "The router did not report the outcome of the rollback; it may still be running. This page shows it once the rollback ends.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1790"
+      "src/prokop/tabs/autotune/model.ts:1841"
     ]
   },
   {
@@ -14085,7 +14311,7 @@
     "call": "The router does not route this address through FakeIP, so Prokop cannot check a strategy change for it.",
     "key": "The router does not route this address through FakeIP, so Prokop cannot check a strategy change for it.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:225"
+      "src/prokop/tabs/autotune/model.ts:234"
     ]
   },
   {
@@ -14099,7 +14325,7 @@
     "call": "The rule applies to the domain and all its subdomains. Use full:, keyword:, or regex: prefixes for exact match, keyword match, or regular expression.",
     "key": "The rule applies to the domain and all its subdomains. Use full:, keyword:, or regex: prefixes for exact match, keyword match, or regular expression.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9976"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10047"
     ]
   },
   {
@@ -14113,23 +14339,23 @@
     "call": "The rule has a custom strategy; Prokop keeps it.",
     "key": "The rule has a custom strategy; Prokop keeps it.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:294",
-      "src/prokop/tabs/autotune/model.ts:743",
-      "src/prokop/tabs/autotune/model.ts:1431"
+      "src/prokop/tabs/autotune/model.ts:303",
+      "src/prokop/tabs/autotune/model.ts:752",
+      "src/prokop/tabs/autotune/model.ts:1482"
     ]
   },
   {
     "call": "The rule has no strategy.",
     "key": "The rule has no strategy.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1394"
+      "src/prokop/tabs/autotune/model.ts:1445"
     ]
   },
   {
     "call": "The rule is limited to devices: the result holds for them. Prokop checks a change with router requests sent through the queue of this rule.",
     "key": "The rule is limited to devices: the result holds for them. Prokop checks a change with router requests sent through the queue of this rule.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:276"
+      "src/prokop/tabs/autotune/model.ts:285"
     ]
   },
   {
@@ -14143,49 +14369,49 @@
     "call": "The rule strategy handles HTTPS together with other traffic in one profile; Prokop does not split it. Give HTTPS (--filter-tcp=443) its own profile.",
     "key": "The rule strategy handles HTTPS together with other traffic in one profile; Prokop does not split it. Give HTTPS (--filter-tcp=443) its own profile.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1384"
+      "src/prokop/tabs/autotune/model.ts:1435"
     ]
   },
   {
     "call": "The rule strategy has no HTTPS (TCP/443) profile.",
     "key": "The rule strategy has no HTTPS (TCP/443) profile.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1388"
+      "src/prokop/tabs/autotune/model.ts:1439"
     ]
   },
   {
     "call": "The rule strategy writes a filter as two words (--filter-tcp 443); write it as --filter-tcp=443.",
     "key": "The rule strategy writes a filter as two words (--filter-tcp 443); write it as --filter-tcp=443.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1390"
+      "src/prokop/tabs/autotune/model.ts:1441"
     ]
   },
   {
     "call": "The rule that routes it cannot be determined unambiguously (for example, a remote list comes first).",
     "key": "The rule that routes it cannot be determined unambiguously (for example, a remote list comes first).",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:229"
+      "src/prokop/tabs/autotune/model.ts:238"
     ]
   },
   {
     "call": "The rule was not removed because the page could not be saved: %s",
     "key": "The rule was not removed because the page could not be saved: %s",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10700"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10771"
     ]
   },
   {
     "call": "The rule was not removed. %s",
     "key": "The rule was not removed. %s",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10675"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10746"
     ]
   },
   {
     "call": "The rule window was closed before the save finished. Nothing was saved.",
     "key": "The rule window was closed before the save finished. Nothing was saved.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10486"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10557"
     ]
   },
   {
@@ -14241,7 +14467,7 @@
     "call": "The selected connection does not work for this domain either; no change is recommended.",
     "key": "The selected connection does not work for this domain either; no change is recommended.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:234"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:288"
     ]
   },
   {
@@ -14300,7 +14526,7 @@
     "call": "the service is busy",
     "key": "the service is busy",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1230"
+      "src/prokop/tabs/autotune/model.ts:1279"
     ]
   },
   {
@@ -14356,7 +14582,7 @@
     "call": "The site address itself is blocked: no DPI bypass strategy can help. Route this site through a connection (proxy or VPN) rule; Prokop changes nothing by itself.",
     "key": "The site address itself is blocked: no DPI bypass strategy can help. Route this site through a connection (proxy or VPN) rule; Prokop changes nothing by itself.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:130"
+      "src/prokop/tabs/autotune/model.ts:139"
     ]
   },
   {
@@ -14384,14 +14610,14 @@
     "call": "The snapshot to return to is missing; nothing was rolled back.",
     "key": "The snapshot to return to is missing; nothing was rolled back.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1865"
+      "src/prokop/tabs/autotune/model.ts:1916"
     ]
   },
   {
     "call": "The snapshot to return to is missing: restore a snapshot in History and recovery. Checks and changes wait until then.",
     "key": "The snapshot to return to is missing: restore a snapshot in History and recovery. Checks and changes wait until then.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1699"
+      "src/prokop/tabs/autotune/model.ts:1750"
     ]
   },
   {
@@ -14419,7 +14645,7 @@
     "call": "The state of the last autotune change could not be read.",
     "key": "The state of the last autotune change could not be read.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1677"
+      "src/prokop/tabs/autotune/model.ts:1728"
     ]
   },
   {
@@ -14433,74 +14659,74 @@
     "call": "The strategy could not be applied. The previous configuration is kept.",
     "key": "The strategy could not be applied. The previous configuration is kept.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1550"
+      "src/prokop/tabs/autotune/model.ts:1601"
     ]
   },
   {
     "call": "The strategy depends on the distance to the DPI and was checked on one address only, so its confidence is at most medium.",
     "key": "The strategy depends on the distance to the DPI and was checked on one address only, so its confidence is at most medium.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:705"
+      "src/prokop/tabs/autotune/model.ts:714"
     ]
   },
   {
     "call": "The strategy is changed only after %d checks in a row with the same result.",
     "key": "The strategy is changed only after %d checks in a row with the same result.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:692"
+      "src/prokop/tabs/autotune/model.ts:701"
     ]
   },
   {
     "call": "The strategy is more reliable than no bypass.",
     "key": "The strategy is more reliable than no bypass.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:98"
+      "src/prokop/tabs/autotune/model.ts:107"
     ]
   },
   {
     "call": "The strategy is noticeably faster.",
     "key": "The strategy is noticeably faster.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:101"
+      "src/prokop/tabs/autotune/model.ts:110"
     ]
   },
   {
     "call": "The strategy of the DPI rule \"%s\" returns to the one before autotune.",
     "key": "The strategy of the DPI rule \"%s\" returns to the one before autotune.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1765"
+      "src/prokop/tabs/autotune/model.ts:1816"
     ]
   },
   {
     "call": "The strategy of the DPI rule \"%s\" will be changed.",
     "key": "The strategy of the DPI rule \"%s\" will be changed.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1320"
+      "src/prokop/tabs/autotune/model.ts:1371"
     ]
   },
   {
     "call": "The strategy returns to the one before autotune.",
     "key": "The strategy returns to the one before autotune.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1768"
+      "src/prokop/tabs/autotune/model.ts:1819"
     ]
   },
   {
     "call": "The strategy was not applied",
     "key": "The strategy was not applied",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1410",
-      "src/prokop/tabs/autotune/model.ts:1443",
-      "src/prokop/tabs/autotune/model.ts:1453",
-      "src/prokop/tabs/autotune/model.ts:1457",
-      "src/prokop/tabs/autotune/model.ts:1458"
+      "src/prokop/tabs/autotune/model.ts:1461",
+      "src/prokop/tabs/autotune/model.ts:1494",
+      "src/prokop/tabs/autotune/model.ts:1504",
+      "src/prokop/tabs/autotune/model.ts:1508",
+      "src/prokop/tabs/autotune/model.ts:1509"
     ]
   },
   {
     "call": "The strategy was not applied: the current configuration is not yet the last known working one. Prokop records it once it starts or reloads with it; while a rule still uses a strategy that did not pass its check, it is not recorded.",
     "key": "The strategy was not applied: the current configuration is not yet the last known working one. Prokop records it once it starts or reloads with it; while a rule still uses a strategy that did not pass its check, it is not recorded.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1524"
+      "src/prokop/tabs/autotune/model.ts:1575"
     ]
   },
   {
@@ -14528,28 +14754,28 @@
     "call": "The target address could not be determined reliably during the check.",
     "key": "The target address could not be determined reliably during the check.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:152"
+      "src/prokop/tabs/autotune/model.ts:161"
     ]
   },
   {
     "call": "The target is disabled.",
     "key": "The target is disabled.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:221"
+      "src/prokop/tabs/autotune/model.ts:230"
     ]
   },
   {
     "call": "The target is unreachable in every way; the problem may not be DPI.",
     "key": "The target is unreachable in every way; the problem may not be DPI.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:147"
+      "src/prokop/tabs/autotune/model.ts:156"
     ]
   },
   {
     "call": "The targets work without bypass.",
     "key": "The targets work without bypass.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:715"
+      "src/prokop/tabs/autotune/model.ts:724"
     ]
   },
   {
@@ -14614,7 +14840,7 @@
     "call": "The value is outside the allowed range.",
     "key": "The value is outside the allowed range.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1277"
+      "src/prokop/tabs/autotune/model.ts:1328"
     ]
   },
   {
@@ -14656,21 +14882,21 @@
     "call": "There are unsaved configuration changes. Save or reset them in Settings first.",
     "key": "There are unsaved configuration changes. Save or reset them in Settings first.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1238"
+      "src/prokop/tabs/autotune/model.ts:1287"
     ]
   },
   {
     "call": "There is no recommendation to apply.",
     "key": "There is no recommendation to apply.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1415"
+      "src/prokop/tabs/autotune/model.ts:1466"
     ]
   },
   {
     "call": "There is nothing to roll back.",
     "key": "There is nothing to roll back.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1894"
+      "src/prokop/tabs/autotune/model.ts:1945"
     ]
   },
   {
@@ -14762,7 +14988,7 @@
     "call": "This is a Zapret2 rule: Prokop shows the best strategy but never changes a Zapret2 strategy. Set it in the rule yourself if you want.",
     "key": "This is a Zapret2 rule: Prokop shows the best strategy but never changes a Zapret2 strategy. Set it in the rule yourself if you want.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1398"
+      "src/prokop/tabs/autotune/model.ts:1449"
     ]
   },
   {
@@ -14833,7 +15059,7 @@
     "call": "This rule is selected in Settings for: %s. Choose another section there first.",
     "key": "This rule is selected in Settings for: %s. Choose another section there first.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10637"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10708"
     ]
   },
   {
@@ -14903,29 +15129,29 @@
     "call": "This strategy is already active; nothing was changed.",
     "key": "This strategy is already active; nothing was changed.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1505"
+      "src/prokop/tabs/autotune/model.ts:1556"
     ]
   },
   {
     "call": "This strategy is not applied again during the pause after a rollback.",
     "key": "This strategy is not applied again during the pause after a rollback.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1773"
+      "src/prokop/tabs/autotune/model.ts:1824"
     ]
   },
   {
     "call": "This strategy is not supported by the installed Zapret.",
     "key": "This strategy is not supported by the installed Zapret.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1421"
+      "src/prokop/tabs/autotune/model.ts:1472"
     ]
   },
   {
     "call": "This strategy was rolled back recently; it waits for the cooldown.",
     "key": "This strategy was rolled back recently; it waits for the cooldown.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:296",
-      "src/prokop/tabs/autotune/model.ts:1427"
+      "src/prokop/tabs/autotune/model.ts:305",
+      "src/prokop/tabs/autotune/model.ts:1478"
     ]
   },
   {
@@ -15040,7 +15266,7 @@
     "call": "TLS, median",
     "key": "TLS, median",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:833"
+      "src/prokop/tabs/autotune/initController.ts:859"
     ]
   },
   {
@@ -15227,10 +15453,26 @@
     ]
   },
   {
+    "call": "Transfer interrupted",
+    "key": "Transfer interrupted",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:140",
+      "src/prokop/tabs/autotune/model.ts:1026"
+    ]
+  },
+  {
+    "call": "Transfer quality is unknown",
+    "key": "Transfer quality is unknown",
+    "places": [
+      "src/prokop/tabs/autotune/model.ts:97",
+      "src/prokop/tabs/autotune/model.ts:1012"
+    ]
+  },
+  {
     "call": "Transfers are cut after the first 16-20 KB",
     "key": "Transfers are cut after the first 16-20 KB",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:185"
+      "src/prokop/tabs/autotune/model.ts:194"
     ]
   },
   {
@@ -15365,10 +15607,17 @@
     ]
   },
   {
+    "call": "Unconfirmed route",
+    "key": "Unconfirmed route",
+    "places": [
+      "src/prokop/tabs/autotune/model.ts:1022"
+    ]
+  },
+  {
     "call": "Under observation: %d of %d checks passed",
     "key": "Under observation: %d of %d checks passed",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:513"
+      "src/prokop/tabs/autotune/model.ts:522"
     ]
   },
   {
@@ -15384,6 +15633,14 @@
     "key": "Unexpected failure",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/killswitch.js:230"
+    ]
+  },
+  {
+    "call": "Unexpected HTTP status",
+    "key": "Unexpected HTTP status",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:138",
+      "src/prokop/tabs/autotune/model.ts:1020"
     ]
   },
   {
@@ -15491,7 +15748,14 @@
     "call": "unknown reason",
     "key": "unknown reason",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1230"
+      "src/prokop/tabs/autotune/model.ts:1279"
+    ]
+  },
+  {
+    "call": "Unknown result",
+    "key": "Unknown result",
+    "places": [
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:135"
     ]
   },
   {
@@ -15512,14 +15776,14 @@
     "call": "Unstable without bypass; a stable strategy was found.",
     "key": "Unstable without bypass; a stable strategy was found.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:96"
+      "src/prokop/tabs/autotune/model.ts:105"
     ]
   },
   {
     "call": "Up to 8 domains; exactly these are checked.",
     "key": "Up to 8 domains; exactly these are checked.",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:752"
+      "src/prokop/tabs/autotune/initController.ts:778"
     ]
   },
   {
@@ -15699,7 +15963,7 @@
     "call": "Use another section as an intermediate hop to connect to servers in this section. Does not apply to network interfaces or JSON outbounds.",
     "key": "Use another section as an intermediate hop to connect to servers in this section. Does not apply to network interfaces or JSON outbounds.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9538"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9609"
     ]
   },
   {
@@ -15823,7 +16087,7 @@
     "call": "Username cannot be empty",
     "key": "Username cannot be empty",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9886"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9957"
     ]
   },
   {
@@ -15913,7 +16177,7 @@
     "key": "VPN kill-switch",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:4543",
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9686",
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9757",
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:613"
     ]
   },
@@ -15921,7 +16185,7 @@
     "call": "Waiting",
     "key": "Waiting",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1093"
+      "src/prokop/tabs/autotune/model.ts:1142"
     ]
   },
   {
@@ -15943,7 +16207,7 @@
     "call": "waiting for probe connections to close: %d s (up to %d s)",
     "key": "waiting for probe connections to close: %d s (up to %d s)",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1072"
+      "src/prokop/tabs/autotune/model.ts:1121"
     ]
   },
   {
@@ -15973,8 +16237,8 @@
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:1022",
       "src/prokop/ui/status.ts:30",
-      "src/prokop/tabs/autotune/initController.ts:988",
-      "src/prokop/tabs/autotune/initController.ts:1020"
+      "src/prokop/tabs/autotune/initController.ts:1014",
+      "src/prokop/tabs/autotune/initController.ts:1046"
     ]
   },
   {
@@ -16030,7 +16294,7 @@
     "call": "What to check",
     "key": "What to check",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:775"
+      "src/prokop/tabs/autotune/initController.ts:801"
     ]
   },
   {
@@ -16079,14 +16343,14 @@
     "call": "Which domains to check",
     "key": "Which domains to check",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:740"
+      "src/prokop/tabs/autotune/initController.ts:766"
     ]
   },
   {
     "call": "While Prokop is stopped, the kill-switch answers this rule's names with NXDOMAIN for every device, the devices excluded from this rule included: DNS is shared by all devices. With this option the excluded devices of this rule resolve its names through a separate resolver of their own; every other device stays blocked and the firewall part of the kill-switch does not change. While Prokop is stopped, all DNS of these devices goes through that resolver, past the router's own DNS settings: host names without the local domain, address overrides, blocking lists and rebind protection of the router do not apply to them. Each group of excluded devices with different blocked names gets its own resolver with a copy of the block list in memory, at most 4; the devices of further groups stay blocked. Applies from the next successful Prokop start or reload.",
     "key": "While Prokop is stopped, the kill-switch answers this rule's names with NXDOMAIN for every device, the devices excluded from this rule included: DNS is shared by all devices. With this option the excluded devices of this rule resolve its names through a separate resolver of their own; every other device stays blocked and the firewall part of the kill-switch does not change. While Prokop is stopped, all DNS of these devices goes through that resolver, past the router's own DNS settings: host names without the local domain, address overrides, blocking lists and rebind protection of the router do not apply to them. Each group of excluded devices with different blocked names gets its own resolver with a copy of the block list in memory, at most 4; the devices of further groups stay blocked. Applies from the next successful Prokop start or reload.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9706"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9777"
     ]
   },
   {
@@ -16100,21 +16364,21 @@
     "call": "Will be",
     "key": "Will be",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:1323"
+      "src/prokop/tabs/autotune/model.ts:1374"
     ]
   },
   {
     "call": "With another action the rule cannot use its cascade setting: saving the rule removes it, and its servers no longer connect through the rule “%s”.",
     "key": "With another action the rule cannot use its cascade setting: saving the rule removes it, and its servers no longer connect through the rule “%s”.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9659"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9730"
     ]
   },
   {
     "call": "With another action the rule cannot use its cascade setting: saving the rule removes the switched-off cascade setting.",
     "key": "With another action the rule cannot use its cascade setting: saving the rule removes the switched-off cascade setting.",
     "places": [
-      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9662"
+      "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9733"
     ]
   },
   {
@@ -16128,7 +16392,7 @@
     "call": "Works without bypass.",
     "key": "Works without bypass.",
     "places": [
-      "src/prokop/tabs/autotune/model.ts:92"
+      "src/prokop/tabs/autotune/model.ts:101"
     ]
   },
   {
@@ -16254,7 +16518,7 @@
     "call": "Zapret rule",
     "key": "Zapret rule",
     "places": [
-      "src/prokop/tabs/autotune/initController.ts:1235"
+      "src/prokop/tabs/autotune/initController.ts:1261"
     ]
   },
   {
