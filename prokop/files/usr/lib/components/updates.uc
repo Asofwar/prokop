@@ -4598,12 +4598,15 @@ function subscription_cache_env() {
     };
 }
 
-function module_env_capture(env, args) {
+function module_env_capture(env, args, stdout_only) {
     let output_path = temp_path();
     if (output_path == "")
         return { status: 1, output: "" };
 
-    let status = command_status(command_env(env) + " " + module_command(args) + " >" + shell_quote(output_path) + " 2>&1");
+    // update-request prints a machine-readable summary. curl may write to
+    // stderr even on a successful retry; the cache logs failed attempts.
+    let redirect = stdout_only ? " 2>/dev/null" : " 2>&1";
+    let status = command_status(command_env(env) + " " + module_command(args) + " >" + shell_quote(output_path) + redirect);
     let output = as_string(fs.readfile(output_path) || "");
     remove_file(output_path);
     return { status, output };
@@ -4697,17 +4700,18 @@ function subscription_prepare_cache_request(force, target_section, target_source
         force ? "1" : "0",
         as_string(target_section),
         as_string(target_source_index)
-    ]);
-    if (result.status != 0) {
-        log_file_lines_from_text(result.output, "error", "subscription update: ");
+    ], true);
+    let summary = trim(result.output);
+    if (result.status != 0 || match(summary, /^[0-9]+([ \t]+[0-9]+){3}$/) == null) {
+        log_message("Subscription update failed or returned an invalid summary", "error");
         return { ok: false, updated: 0, failed: 0, unchanged: 0, superseded: 0 };
     }
 
-    let fields = split(trim(result.output), /[ \t\r\n]+/);
-    let updated = arg_number(fields[0] || "0");
-    let failed = arg_number(fields[1] || "0");
-    let unchanged = arg_number(fields[2] || "0");
-    let superseded = arg_number(fields[3] || "0");
+    let fields = split(summary, /[ \t]+/);
+    let updated = arg_number(fields[0]);
+    let failed = arg_number(fields[1]);
+    let unchanged = arg_number(fields[2]);
+    let superseded = arg_number(fields[3]);
 
     if (updated == 0) {
         if (superseded > 0) {

@@ -51,6 +51,8 @@ record("subscription/cache:" + mode);
 if (mode == "ensure-runtime-dirs")
     exit(0);
 if (mode == "update-request") {
+    if (getenv("FAKE_CURL_RETRY") == "1")
+        warn("curl: (7) Failed to connect on first attempt\n");
     print(getenv("FAKE_SUBSCRIPTION_UPDATE_SUMMARY") || "1 0 0 0", "\n");
     exit(0);
 }
@@ -182,7 +184,11 @@ run_update() {
 }
 
 updated_log="$WORK_DIR/updated.log"
-run_update "1 0 0 0" "$updated_log"
+FAKE_CURL_RETRY=1 run_update $'5\t0\t3\t0' "$updated_log"
+
+if run_update "invalid summary" "$WORK_DIR/malformed.log"; then
+  fail "malformed update summary must fail instead of reporting no updates due"
+fi
 
 node - "$updated_log" <<'JS'
 const fs = require("fs");
