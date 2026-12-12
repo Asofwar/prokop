@@ -2061,6 +2061,67 @@ function drop_exemption(reason) {
     return ok;
 }
 
+// If any protected subscription is deferred or a list is unreadable, the
+// normal DNS sync retains the old lists. They may predate the profile or
+// not exist yet. Its fixed names are known even on the very first boot.
+// Keep every previous block, but never a stale, more specific "#" exception
+// for a name that the new profile protects.
+function with_profile_domains(content, domains) {
+    let present = {};
+    let lines = [];
+    for (let line in split(content, "\n")) {
+        if (line == "")
+            continue;
+        let exception = match(line, /^server=\/([^\/#]+)\/#$/);
+        if (exception != null) {
+            let name = lc(exception[1]);
+            while (name != null && !domains[name])
+                name = parent_domain(name);
+            if (name != null)
+                continue;
+        }
+        push(lines, line);
+        let block = match(line, /^server=\/([^\/#]+)\/$/);
+        if (block != null && domains[block[1]])
+            present[line] = true;
+    }
+    for (let name in keys(domains)) {
+        let line = "server=/" + name + "/";
+        if (!present[line])
+            push(lines, line);
+    }
+    return join("\n", lines) + "\n";
+}
+
+function retain_profile_dns(sections, release_legacy) {
+    let domains = {};
+    for (let section in sections)
+        if (section_protected(section) && section.ai_privacy)
+            for (let domain in require("config.ai_privacy").domains(section))
+                domains[domain] = true;
+    if (!length(keys(domains)))
+        return null;
+
+    let saved = fs.readfile(DNS_BLOCKED_FILE);
+    let standby = fs.readfile(STANDBY_BLOCKED_FILE);
+    if ((saved == null && fs.stat(DNS_BLOCKED_FILE)) || (standby == null && fs.stat(STANDBY_BLOCKED_FILE)))
+        return false;
+    let blocked = with_profile_domains(as_string(saved), domains);
+    let backup = standby == null ? blocked : with_profile_domains(standby, domains);
+    // Old per-device resolvers have their own exceptions. They will be
+    // rebuilt from the full policy on the next successful sync.
+    let ok = true;
+    if (saved != blocked) {
+        if (!drop_exemption("privacy domains changed while the DNS block list was incomplete"))
+            ok = false;
+        if (!write_durable(DNS_BLOCKED_FILE, blocked))
+            ok = false;
+    }
+    if (standby != backup && !write_atomic(STANDBY_BLOCKED_FILE, backup))
+        ok = false;
+    return dns_refresh(release_legacy) && ok;
+}
+
 function sync_locked(reason, manual) {
     let settings = config_settings();
     let sections = config_sections();
@@ -2118,9 +2179,17 @@ function sync_locked(reason, manual) {
     let dns_result = sync_dns(settings, names, config, vpn_section_names(sections), unrouted, sections, release_legacy);
     if (release_legacy)
         legacy_dir_release();
-    if (!dns_result.ok)
-        warn_about(as_string(dns_result.error) + "; the previous DNS block list stays in place",
-            "dns_list_failed", { detail: as_string(dns_result.error) });
+    if (!dns_result.ok) {
+        let retained = retain_profile_dns(sections, release_legacy);
+        if (retained == null)
+            warn_about(as_string(dns_result.error) + "; the previous DNS block list stays in place",
+                "dns_list_failed", { detail: as_string(dns_result.error) });
+        else
+            warn_about(as_string(dns_result.error) + (retained
+                ? ". Previous blocks and privacy domains are retained"
+                : ". Could not save all privacy domains for offline DNS protection"),
+                retained ? "privacy_dns_retained" : "privacy_dns_failed", { detail: as_string(dns_result.error) });
+    }
     else if (dns_result.warning)
         warn_about(as_string(dns_result.warning), "dns_warning", { detail: as_string(dns_result.warning) });
     if (dns_result.ok && dns_result.managed) {

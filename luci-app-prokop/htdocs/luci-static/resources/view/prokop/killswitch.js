@@ -176,13 +176,18 @@ const KNOWN_DETAILS = [
     /^could not (remove|write) (\S+)$/,
     (m) =>
       format(
-        m[1] === "remove" ? _("could not remove {file}") : _("could not write {file}"),
+        m[1] === "remove"
+          ? _("could not remove {file}")
+          : _("could not write {file}"),
         { file: m[2] },
       ),
   ],
   [
     /^sing-box config (\S+) is not readable$/,
-    (m) => format(_("the sing-box configuration {file} cannot be read"), { file: m[1] }),
+    (m) =>
+      format(_("the sing-box configuration {file} cannot be read"), {
+        file: m[1],
+      }),
   ],
   [
     /^protected section\(s\) (.+) not routed by the running Prokop yet/,
@@ -235,14 +240,29 @@ function codedMessage(item, fallback) {
       ),
     legacy_nft_incomplete: () =>
       format(
-        _("The {product} kill-switch policy {table} could not be removed completely"),
+        _(
+          "The {product} kill-switch policy {table} could not be removed completely",
+        ),
         p,
       ),
     dns_list_failed: () =>
       `${detailText(p.detail)}; ${_("the previous DNS block list stays in place")}`,
+    privacy_dns_retained: () =>
+      format(
+        _(
+          "The DNS list is incomplete. Previous blocks and privacy domains are retained. {detail}",
+        ),
+        { detail: detailText(p.detail) },
+      ),
+    privacy_dns_failed: () =>
+      format(
+        _(
+          "Could not save all privacy domains for offline DNS protection. {detail}",
+        ),
+        { detail: detailText(p.detail) },
+      ),
     dns_warning: () => detailText(p.detail),
-    exempt: () =>
-      `${_("Excluded devices")}: ${detailText(p.detail)}`,
+    exempt: () => `${_("Excluded devices")}: ${detailText(p.detail)}`,
     uncovered_matchers: () =>
       format(
         _(

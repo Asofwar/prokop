@@ -23,7 +23,7 @@ for (const [name, block] of hiddenBlocks)
 const helper = source.match(/\nfunction isOutboundDetourRuleAction\([\s\S]*?\nfunction parseOutboundDetourOption\(parentParse\) \{[\s\S]*?\n\}\n/);
 assert(helper, 'parseOutboundDetourOption not found');
 const start = source.lastIndexOf('o = section.taboption(', source.search(/form\.\w+,\s*"outbound_detour_enabled"/));
-const end = source.indexOf('addTextConditionField(section, {', source.indexOf('"resolve_real_ip_for_routing"'));
+const end = source.indexOf('addTextConditionField(section, {', source.search(/form\.Flag,\s*"resolve_real_ip_for_routing"/));
 assert(start >= 0 && end > start, 'hidden rule options not found');
 
 const UCI_PACKAGE = 'prokop';
@@ -96,6 +96,8 @@ vm.runInNewContext(`${helper[0]}\n${source.slice(start, end)}`, {
   refreshOutboundDetourSectionOptionValues() {},
   // The kill-switch flags between the hidden options (luci_killswitch_dns_exempt.sh).
   keepBackendFlagSpelling() {},
+  // The privacy fields have their own full-modal tests (luci_ai_privacy.sh).
+  addAiPrivacyOptions() {},
 });
 
 const saved = {

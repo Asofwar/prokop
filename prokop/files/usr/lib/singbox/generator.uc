@@ -8,6 +8,7 @@ let probe_verdict = require("singbox.probe_verdict");
 let runtime_country = require("singbox.country");
 let runtime_dns = require("singbox.dns");
 let runtime_route = require("singbox.route");
+let ai_privacy = require("singbox.ai_privacy");
 let runtime_dpi = require("singbox.dpi");
 let runtime_rulesets = require("singbox.rulesets");
 let runtime_subscription = require("singbox.subscription");
@@ -509,7 +510,7 @@ function base_config(settings, service_address, runtime_context) {
     if (dns_config.unsupported)
         runtime_generate_unsupported(dns_config.unsupported);
 
-    let dns_rules = [];
+    let dns_rules = array_or_empty(runtime_context?.privacy?.dns);
     for (let rule in dns_config.rules)
         push(dns_rules, rule);
     if ((bool_option(settings, "alice_mode_enabled", false) || bool_option(settings, "gaming_enabled", false)))
@@ -3739,14 +3740,21 @@ function deferred_section_rejected(section) {
 
 function enabled_sections(deferred_sections) {
     let deferred = deferred_section_set(deferred_sections);
-    let result = [];
+    let enabled = [];
     uci_cursor().foreach(CONFIG_NAME, "section", function(section) {
-        let rejected = deferred[as_string(section[".name"])] ? deferred_section_rejected(section) : null;
-        if (section_enabled(section) && !deferred[as_string(section[".name"])])
-            push(result, section);
-        else if (section_enabled(section) && rejected != null)
-            push(result, rejected);
+        if (section_enabled(section))
+            push(enabled, section);
     });
+    // Validate before deferred subscriptions lose their original action.
+    let error = require("config.ai_privacy").validation_error(runtime_settings(), enabled, fixture_uci_data);
+    if (error != null)
+        runtime_generate_unsupported(error);
+    let result = [];
+    for (let section in enabled) {
+        let effective = deferred[as_string(section[".name"])] ? deferred_section_rejected(section) : section;
+        if (effective != null)
+            push(result, effective);
+    }
     return result;
 }
 
@@ -3848,7 +3856,8 @@ function generate_config(output_path, service_address, mwan3_active, supports_xh
     let source_aware_dns = source_aware_dns_sources(sections);
     let config = base_config(settings, service_address, {
         mwan3_active: cli_bool(mwan3_active),
-        source_aware_dns: length(source_aware_dns) > 0
+        source_aware_dns: length(source_aware_dns) > 0,
+        privacy: ai_privacy.rules(settings, sections, tproxy_inbound_matcher())
     });
     apply_sing_box_version(config, sing_box_version);
     runtime_provider_nodes = runtime_providers.active(settings, sing_box_version);
@@ -3857,6 +3866,9 @@ function generate_config(output_path, service_address, mwan3_active, supports_xh
     reserve_section_outbound_tags(sections, taken);
     for (let section in sections)
         add_outbound_for_section(config, section, taken, sections);
+    let privacy_error = ai_privacy.outbound_error(sections, config.outbounds);
+    if (privacy_error != null)
+        runtime_generate_unsupported(privacy_error);
     add_direct_proxy(config, settings, service_address);
     add_service_route_rules(config, sections);
     for (let section in sections)

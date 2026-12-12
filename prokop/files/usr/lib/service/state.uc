@@ -2070,6 +2070,11 @@ function append_sing_box_rule_signature_body(body, section, sections) {
         // reload rewrites; only when on, so other rules keep their signature.
         if (bool_option_value(section, "pin_guard", false) == "1")
             body = signature_add_value(body, prefix + ".pin_guard", "1");
+        // Include the domain set so a package update that changes it also
+        // refreshes sing-box and the saved kill-switch DNS protection.
+        let privacy_domains = section.ai_privacy ? require("config.ai_privacy").domains(section) : [];
+        if (length(privacy_domains))
+            body = signature_add_value(body, prefix + ".ai_privacy", join(",", privacy_domains));
         // Issue #8: the node probe adds a selector and an inbound; only when
         // on, so other rules keep their signature.
         if (bool_option_value(section, "node_probe", false) == "1")

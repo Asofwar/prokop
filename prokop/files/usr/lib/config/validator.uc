@@ -1535,6 +1535,9 @@ function validate_outbound_json_values(section) {
             fail_validation("Connection rule '" + name + "' must contain valid sing-box outbound JSON objects with a type field. Aborted.");
 
         let outbound = outbound_json_object(value);
+        if (section.ai_privacy && length(require("config.ai_privacy").domains(section)) &&
+            !require("singbox.ai_privacy").supported_node(outbound))
+            fail_validation("AI privacy in rule '" + name + "' requires remote proxy JSON outbounds or explicit groups. Check for Direct, SOCKS4 or unsupported nodes. Aborted.");
         let tag_name = trim(as_string(outbound.tag || ""));
         if (tag_name == "" && require_user_tag)
             fail_validation("Connection rule '" + name + "' has JSON outbound without a non-empty tag. Aborted.");
@@ -2041,6 +2044,8 @@ function report_ignored_legacy_domain_conditions(section) {
 const ROUTING_RULE_ACTIONS = [ "connection", "proxy", "outbound", "vpn", "bypass", "block", "zapret", "zapret2", "byedpi", "singbox_dpi" ];
 
 function routing_rule_has_conditions(section) {
+    if (section.ai_privacy && length(require("config.ai_privacy").domains(section)))
+        return true;
     let domains = rule_conditions.domain_conditions(section);
     for (let key in [ "domain", "domain_suffix", "domain_keyword", "domain_regex" ])
         if (length(domains[key]) > 0)
@@ -2183,6 +2188,9 @@ function validate_runtime_config(context) {
     validate_runtime_mark_ranges_context(context);
     validate_source_network_interfaces(settings);
     validate_client_dns_intercept_exclusions(settings);
+    let privacy_error = require("config.ai_privacy").validation_error(settings, sections, fixture_uci_data);
+    if (privacy_error != null)
+        fail_validation(privacy_error + " Aborted.");
     validate_dns_settings(settings, sections, context);
     validate_list_update_settings(settings);
     validate_http_url_option(option(settings, "latency_test_url", DEFAULT_LATENCY_TEST_URL) || DEFAULT_LATENCY_TEST_URL, "settings.latency_test_url");

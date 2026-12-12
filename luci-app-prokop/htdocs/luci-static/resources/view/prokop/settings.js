@@ -136,6 +136,14 @@ function isRuleEnabled(sec) {
   );
 }
 
+function hasPrivacyProfile() {
+  return (uci.sections(UCI_PACKAGE, "section") || []).some(
+    (rule) =>
+      isRuleEnabled(rule) &&
+      ["claude", "codex", "both"].includes(rule.ai_privacy),
+  );
+}
+
 function isDownloadSection(sec, capabilities) {
   return (
     sec?.[".type"] === "section" &&
@@ -583,6 +591,11 @@ function createSettingsContent(sections, capabilities) {
     if (!text) {
       return true;
     }
+    if (hasPrivacyProfile()) {
+      return _(
+        "Leave EDNS Client Subnet empty while a Claude or Codex privacy profile is enabled.",
+      );
+    }
     // The strict parser of the other address fields: what it takes the
     // router takes too (config/validator.uc valid_netip_addr_or_prefix,
     // FE-14).
@@ -954,6 +967,13 @@ function createSettingsContent(sections, capabilities) {
   );
   o.default = "0";
   o.rmempty = false;
+  o.validate = function (section_id) {
+    return this.formvalue(section_id) === "1" && hasPrivacyProfile()
+      ? _(
+          "Let Prokop manage dnsmasq while a Claude or Codex privacy profile is enabled.",
+        )
+      : true;
+  };
 
   o = sections.service.option(
     form.ListValue,
@@ -1065,6 +1085,13 @@ function createSettingsContent(sections, capabilities) {
   o.value("1", _("Always"));
   o.default = "0";
   o.rmempty = false;
+  o.validate = function (_section_id, value) {
+    return value === "0" && hasPrivacyProfile()
+      ? _(
+          "Keep client DNS interception enabled while a Claude or Codex privacy profile is active.",
+        )
+      : true;
+  };
 
   o = sections.network.option(
     form.DynamicList,

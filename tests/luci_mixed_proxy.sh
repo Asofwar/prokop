@@ -7,8 +7,8 @@ const fs = require('fs');
 const vm = require('vm');
 const assert = require('assert/strict');
 const source = fs.readFileSync(process.argv[2], 'utf8');
-const start = source.lastIndexOf('o = section.taboption(', source.indexOf('"mixed_proxy_enabled"'));
-const end = source.lastIndexOf('o = section.taboption(', source.indexOf('"resolve_real_ip_for_routing"'));
+const start = source.lastIndexOf('o = section.taboption(', source.search(/form\.Flag,\s*"mixed_proxy_enabled"/));
+const end = source.lastIndexOf('o = section.taboption(', source.search(/form\.Flag,\s*"resolve_real_ip_for_routing"/));
 assert(start >= 0 && end > start, 'mixed proxy form not found');
 const options = {};
 // C7: settings and the other rules for the port conflict check.

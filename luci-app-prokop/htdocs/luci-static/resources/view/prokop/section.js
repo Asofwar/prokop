@@ -4516,6 +4516,9 @@ function getRuleConditionsSummary(section_id) {
     .filter(([, count]) => count > 0)
     .map(([label, count]) => label.format(count));
 
+  const profile = uci.get(UCI_PACKAGE, section_id, "ai_privacy");
+  if (profile === "claude" || profile === "both") parts.unshift("Claude Code");
+  if (profile === "codex" || profile === "both") parts.unshift("Codex");
   return parts.length ? parts.join(" · ") : "—";
 }
 
@@ -8664,6 +8667,158 @@ function renderRetiredRuleSetsNotice(option, section_id) {
   return node;
 }
 
+// Profiles are destination conditions in their own right. Check the draft
+// before LuCI writes anything. The backend checks again, including the
+// actual selector members and detours after subscriptions load.
+function checkAiPrivacy(section_id) {
+  const mode = this.formvalue(section_id);
+  if (!mode || mode === "off" || !modalRuleEnabled(this, section_id)) {
+    return true;
+  }
+  const field = (key) => this.section.formvalue(section_id, key);
+  if (field("kill_switch") !== "1") {
+    return _("Enable the VPN kill-switch for this privacy profile.");
+  }
+  const intercept = backendOptionText(
+    uci.get(UCI_PACKAGE, "settings", "intercept_client_dns"),
+  ).toLowerCase();
+  if (
+    backendFlag("settings", "dont_touch_dhcp") ||
+    !(backendFlag("settings", "intercept_client_dns") || intercept === "auto")
+  ) {
+    return _(
+      "Let Prokop manage dnsmasq. In Settings → Network, set Intercept client DNS to When a rule has the kill-switch or Always.",
+    );
+  }
+  if (
+    backendOptionText(
+      uci.get(UCI_PACKAGE, "settings", "dns_client_subnet"),
+    ).trim()
+  ) {
+    return _(
+      "Clear EDNS Client Subnet in DNS settings before enabling this profile.",
+    );
+  }
+  if (backendFlag(section_id, "resolve_real_ip_for_routing")) {
+    return _(
+      "Disable resolve_real_ip_for_routing in this rule before enabling the profile.",
+    );
+  }
+  if (normalizeOptionValues(field("interfaces")).length) {
+    return _(
+      "Use remote proxy servers only. Remove network interfaces from this rule.",
+    );
+  }
+  if (
+    ["ports", "source_ip_cidr", "excluded_source_ip_cidr"].some(
+      (key) => normalizeOptionValues(field(key)).length,
+    )
+  ) {
+    return _(
+      "The profile applies to every device and port. Remove the device and port filters or use another rule.",
+    );
+  }
+  let earlierRule = false;
+  for (const item of uci.sections(UCI_PACKAGE, "section") || []) {
+    if (getUciSectionName(item) === section_id) {
+      if (earlierRule) {
+        return _(
+          "Move this rule above ordinary rules before enabling the profile. Save a new rule with the profile off first.",
+        );
+      }
+      continue;
+    }
+    if (!isRuleEnabled(item)) continue;
+    const other = item.ai_privacy;
+    if (!other || other === "off") {
+      earlierRule = true;
+    } else if (other === mode || other === "both" || mode === "both") {
+      return _(
+        "Another enabled rule already protects this service. Choose one rule per service.",
+      );
+    }
+  }
+  return true;
+}
+
+function addAiPrivacyOptions(section) {
+  const profile = section.taboption(
+    "advanced",
+    form.ListValue,
+    "ai_privacy",
+    _("Claude and Codex privacy"),
+    _(
+      "Route the selected services through this proxy for all devices. Put profile rules first. Requires the VPN kill-switch and client DNS interception. Uses FakeIP and blocks UDP for these domains, including the web apps. Private DNS, other services, account details and device location can still reveal your location.",
+    ),
+  );
+  profile.value("", _("Off"));
+  profile.value("claude", "Claude Code");
+  profile.value("codex", "Codex");
+  profile.value("both", "Claude Code + Codex");
+  profile.default = "";
+  profile.rmempty = true;
+  profile.modalonly = true;
+  killswitch.KILL_SWITCH_ACTIONS.forEach((action) =>
+    profile.depends("action", action),
+  );
+  profile.load = function (section_id) {
+    const value = uci.get(UCI_PACKAGE, section_id, this.option);
+    if (value === "off") return "";
+    keepUnavailableChoice(this, value, () => ({
+      label: _("Unknown privacy profile"),
+      message: _(
+        "Choose a supported privacy profile or explicitly turn it off.",
+      ),
+    }));
+    return value;
+  };
+  profile.validate = function (_section_id, value) {
+    return unavailableChoiceError(this, value) || true;
+  };
+  profile.checkBeforeSave = checkAiPrivacy;
+
+  // Local examples only. Never put proxy credentials or user input in them.
+  function addExample(mode, path, example, description) {
+    const help = section.taboption(
+      "advanced",
+      form.DummyValue,
+      "_ai_privacy_" + mode,
+      path,
+      description,
+    );
+    for (const action of killswitch.KILL_SWITCH_ACTIONS) {
+      help.depends({ action, ai_privacy: mode });
+      help.depends({ action, ai_privacy: "both" });
+    }
+    help.modalonly = true;
+    help.write = function () {};
+    help.remove = function () {};
+    help.renderWidget = function () {
+      return E("pre", {}, [example]);
+    };
+  }
+  addExample(
+    "claude",
+    "~/.claude/settings.json",
+    JSON.stringify(
+      { env: { DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1" } },
+      null,
+      2,
+    ),
+    _(
+      "Optional. Merge these values into env on your computer to disable Claude Code metrics and error reporting. Keep your other settings.",
+    ),
+  );
+  addExample(
+    "codex",
+    "~/.codex/config.toml",
+    "[analytics]\nenabled = false",
+    _(
+      "Optional. Set this value once on your computer to disable built-in Codex analytics. Separately configured OpenTelemetry exporters stay active.",
+    ),
+  );
+}
+
 function createSectionContent(section) {
   let o;
 
@@ -8814,6 +8969,23 @@ function createSectionContent(section) {
       )
     ) {
       return settingsRuleUseRefusal(section_id) || true;
+    }
+    return true;
+  };
+
+  o.checkBeforeSave = function (section_id) {
+    // A hidden field is normally removed when switching actions. Require
+    // an explicit choice before removing a stored privacy profile.
+    const saved = uci.get(UCI_PACKAGE, section_id, "ai_privacy");
+    if (
+      saved &&
+      saved !== "off" &&
+      !CONNECTION_RULE_ACTIONS.includes(this.formvalue(section_id)) &&
+      this.section.formvalue(section_id, "ai_privacy")
+    ) {
+      return _(
+        "Turn off the privacy profile before changing the action of this rule.",
+      );
     }
     return true;
   };
@@ -9804,6 +9976,8 @@ function createSectionContent(section) {
   o.renderWidget = function (section_id) {
     return killswitch.createSectionStatus(section_id);
   };
+
+  addAiPrivacyOptions(section);
 
   o = section.taboption(
     "advanced",

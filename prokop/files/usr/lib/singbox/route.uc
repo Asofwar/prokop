@@ -42,7 +42,9 @@ function config(settings, runtime) {
             { action: "sniff", inbound: sniff_inbounds },
             { action: "hijack-dns", inbound: dns_inbounds },
             { action: "hijack-dns", port: 53 },
-            { action: "hijack-dns", protocol: "dns" }
+            { action: "hijack-dns", protocol: "dns" },
+            // Protected names precede protocol exceptions and user routes.
+            ...common.array_or_empty(runtime?.privacy?.route)
         ],
         rule_set: [],
         final: runtime_constants.DIRECT_OUTBOUND_TAG,

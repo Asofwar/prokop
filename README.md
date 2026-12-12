@@ -126,6 +126,7 @@ wget -qO- https://asofwar.github.io/prokop/install.sh | sh -s -- --mirror https:
 
 ### 🔒 Безопасность
 
+- [**Приватность Claude и Codex**](docs/ai-privacy.md). Выберите один или оба сервиса в правиле подключения. Для их основных доменов Prokop использует прокси, FakeIP и VPN kill-switch. В инструкции есть настройки телеметрии для обоих CLI и способы проверить маршрут.
 - **VPN kill-switch** для отдельной секции: если VPN, sing-box или сам Prokop не работают, трафик её клиентов блокируется, а не уходит напрямую. Политика переживает остановку Prokop, перезагрузку фаервола и роутера.
 - **Режим «только чтение»** для пользователей LuCI: просмотр состояния, диагностика и список снимков — без запуска команд с изменениями и без доступа к сырой конфигурации.
 - Пароли, ключи, UUID и адреса подписок с токенами маскируются в интерфейсе, диагностике и отчётах. Clash API всегда защищён секретом.
@@ -239,6 +240,7 @@ wget -qO- https://asofwar.github.io/prokop/install.sh | sh
 | [docs/releases](docs/releases) | заметки ко всем релизам: что изменилось и что проверено |
 | [docs/releases/VERSIONING.md](docs/releases/VERSIONING.md) | нумерация версий и порядок выпуска |
 | [docs/node-probe.md](docs/node-probe.md) | проверка узла правила без переключения пользовательского трафика |
+| [docs/ai-privacy.md](docs/ai-privacy.md) | профили Claude и Codex, защита DNS, настройки CLI и ограничения |
 | [docs/app-check.md](docs/app-check.md) | прикладные проверки узлов для Priority и защиты ручного выбора |
 | [docs/fork-distribution.md](docs/fork-distribution.md) | канал релизов, зеркала, переход с Forkop и пределы схемы |
 | [ops/hosting/README.md](ops/hosting/README.md) | как собирается канал на GitHub Pages |

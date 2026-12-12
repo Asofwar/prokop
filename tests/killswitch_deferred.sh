@@ -250,4 +250,44 @@ ucode -e 'let s = json(ARGV[0]); exit(length(s.unrouted) == 0 ? 0 : 1);' -- "$st
   fail "a routed section is not reported as unrouted: $status"
 printf 'ok - the protection is refreshed once the section is routed\n'
 
+# Privacy names are static. Even a first boot without a subscription or a
+# prior snapshot can block them in both the shared and standby resolvers.
+export KILLSWITCH_STATE_DIR="$WORK_DIR/cold"
+export KILLSWITCH_CACHE_DIR="$WORK_DIR/cold-cache"
+BLOCKED="$KILLSWITCH_STATE_DIR/dns-blocked.servers"
+STANDBY="$KILLSWITCH_CACHE_DIR/standby-blocked.servers"
+cat >"$PROKOP_UCI_STATE_FILE" <<EOF
+prokop.settings=settings
+prokop.settings.source_network_interfaces=br-lan
+prokop.settings.intercept_client_dns=auto
+prokop.settings.config_path=$WORK_DIR/sing-box.json
+prokop.vpn=section
+prokop.vpn.action=connection
+prokop.vpn.kill_switch=1
+prokop.vpn.ai_privacy=claude
+prokop.vpn.subscription_urls=https://sub.example/vpn
+dhcp.@dnsmasq[0]=dnsmasq
+dhcp.@dnsmasq[0].server=127.0.0.42
+EOF
+deferred_config
+ks sync start || fail "cold sync with a deferred privacy rule"
+for file in "$BLOCKED" "$STANDBY"; do
+  grep -Fxq 'server=/anthropic.com/' "$file" || fail "Claude missing from $file"
+  ! grep -Fq 'openai.com' "$file" || fail "unselected Codex in $file"
+  printf 'server=/other.example/\nserver=/auth.openai.com/#\nserver=/other.example/#\n' >>"$file"
+done
+
+printf 'prokop.vpn.ai_privacy=both\n' >>"$PROKOP_UCI_STATE_FILE"
+ks sync reload || fail "changing profile while a subscription is deferred"
+ks sync reload || fail "repeated sync"
+for file in "$BLOCKED" "$STANDBY"; do
+  [ "$(grep -Fxc 'server=/anthropic.com/' "$file")" = 1 ] || fail "existing name lost or duplicated in $file"
+  [ "$(grep -Fxc 'server=/openai.com/' "$file")" = 1 ] || fail "new name lost or duplicated in $file"
+  ! grep -Fq 'auth.openai.com/#' "$file" || fail "stale exception still active in $file"
+  grep -Fxq 'server=/other.example/' "$file" || fail "previous block lost in $file"
+  grep -Fxq 'server=/other.example/#' "$file" || fail "unrelated exception lost in $file"
+done
+grep -Fq 'privacy_dns_retained' "$KILLSWITCH_STATE_DIR/state.json" || fail "partial state is not reported"
+printf 'ok - both resolvers protect profile domains before the first successful subscription load\n'
+
 printf 'killswitch_deferred: PASS\n'

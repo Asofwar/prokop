@@ -6874,3 +6874,63 @@ msgstr "Неожиданный код HTTP"
 
 msgid "Unknown result"
 msgstr "Неизвестный результат"
+
+msgid "Another enabled rule already protects this service. Choose one rule per service."
+msgstr "Этот сервис уже защищён другим включённым правилом. Выберите одно правило для каждого сервиса."
+
+msgid "Choose a supported privacy profile or explicitly turn it off."
+msgstr "Выберите поддерживаемый профиль или отключите защиту для этого правила."
+
+msgid "Claude and Codex privacy"
+msgstr "Приватность Claude и Codex"
+
+msgid "Clear EDNS Client Subnet in DNS settings before enabling this profile."
+msgstr "Перед включением профиля очистите поле «EDNS Client Subnet» в настройках DNS."
+
+msgid "Could not save all privacy domains for offline DNS protection. {detail}"
+msgstr "Не удалось сохранить все домены профиля для блокировки DNS при остановке Prokop. {detail}"
+
+msgid "Disable resolve_real_ip_for_routing in this rule before enabling the profile."
+msgstr "Перед включением профиля отключите параметр resolve_real_ip_for_routing у этого правила."
+
+msgid "Enable the VPN kill-switch for this privacy profile."
+msgstr "Включите VPN kill-switch для этого профиля."
+
+msgid "Keep client DNS interception enabled while a Claude or Codex privacy profile is active."
+msgstr "Пока действует профиль Claude или Codex, оставьте перехват DNS клиентов включённым."
+
+msgid "Leave EDNS Client Subnet empty while a Claude or Codex privacy profile is enabled."
+msgstr "Пока действует профиль Claude или Codex, оставьте поле «EDNS Client Subnet» пустым."
+
+msgid "Let Prokop manage dnsmasq while a Claude or Codex privacy profile is enabled."
+msgstr "Пока действует профиль Claude или Codex, разрешите Prokop управлять dnsmasq."
+
+msgid "Let Prokop manage dnsmasq. In Settings → Network, set Intercept client DNS to When a rule has the kill-switch or Always."
+msgstr "Разрешите Prokop управлять dnsmasq. В разделе «Настройки → Сеть» для «Перехват DNS клиентов» выберите «Когда у правила включён kill-switch» или «Всегда»."
+
+msgid "Move this rule above ordinary rules before enabling the profile. Save a new rule with the profile off first."
+msgstr "Переместите это правило выше обычных правил. Новое правило сначала сохраните с отключённым профилем."
+
+msgid "Optional. Merge these values into env on your computer to disable Claude Code metrics and error reporting. Keep your other settings."
+msgstr "Чтобы отключить метрики и отчёты об ошибках Claude Code, добавьте эти значения в env на компьютере. Сохраните остальные настройки."
+
+msgid "Optional. Set this value once on your computer to disable built-in Codex analytics. Separately configured OpenTelemetry exporters stay active."
+msgstr "Чтобы отключить встроенную аналитику Codex, задайте этот параметр на компьютере один раз. Отдельно настроенные экспортёры OpenTelemetry продолжат работу."
+
+msgid "Route the selected services through this proxy for all devices. Put profile rules first. Requires the VPN kill-switch and client DNS interception. Uses FakeIP and blocks UDP for these domains, including the web apps. Private DNS, other services, account details and device location can still reveal your location."
+msgstr "Выбранные сервисы на всех устройствах пойдут через этот прокси. Поместите правила с профилями в начало списка. Включите VPN kill-switch и перехват DNS клиентов. Для доменов профиля, включая веб-версии, Prokop использует FakeIP и блокирует UDP. Сторонний DNS, другие сервисы, данные аккаунта и геолокация устройства могут выдать местоположение."
+
+msgid "The DNS list is incomplete. Previous blocks and privacy domains are retained. {detail}"
+msgstr "Список DNS неполный. Прежние блокировки и домены профиля сохранены. {detail}"
+
+msgid "The profile applies to every device and port. Remove the device and port filters or use another rule."
+msgstr "Профиль действует для всех устройств и портов. Уберите фильтры устройств и портов или используйте отдельное правило."
+
+msgid "Turn off the privacy profile before changing the action of this rule."
+msgstr "Отключите профиль приватности перед сменой действия правила."
+
+msgid "Unknown privacy profile"
+msgstr "Неизвестный профиль приватности"
+
+msgid "Use remote proxy servers only. Remove network interfaces from this rule."
+msgstr "Используйте только удалённые прокси. Уберите сетевые интерфейсы из этого правила."
