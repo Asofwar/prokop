@@ -2,6 +2,8 @@
 # Only called by native_dns.sh inside an isolated user + network namespace.
 set -euo pipefail
 [[ "$(readlink /proc/self/ns/net)" != "$(readlink /proc/1/ns/net)" ]] || exit 1
+# shellcheck source=tests/helpers/owned_processes.sh
+. "$(dirname "$0")/owned_processes.sh"
 batch=$1
 port=$2
 ip link set lo up
@@ -45,7 +47,7 @@ pid=$!
 cleanup() {
     for child in "$pid" "${sb:-}" "${client:-}"; do
         if [[ -n "$child" ]]; then
-            kill "$child" 2>/dev/null || true
+            owned_kill TERM "$child" 2>/dev/null || true
             wait "$child" || true
         fi
     done
@@ -86,7 +88,7 @@ nft list set inet ProkopTable "prokop_native_${port}_6" | grep -q '2001:db8::23'
 # Exercise IP inclusion, MAC inclusion and both exclusion variants.
 if [[ -n "${NATIVE_FORWARD_TEST:-}" ]]; then
     if [[ -n "${sb:-}" ]]; then
-        kill "$sb"
+        owned_kill TERM "$sb"
         wait "$sb" || true
         sb=
         ip addr del 192.168.1.2/32 dev lo

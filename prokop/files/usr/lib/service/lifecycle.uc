@@ -954,7 +954,7 @@ function nft_candidate_finish(commit, validated) {
         return !commit;
     if (commit) {
         let sections = uci_core.section_objects(CONFIG_NAME, "section");
-        if (fs.stat(RUNTIME_STATE_DIR + "/native-routes.json") || fs.stat(RUNTIME_STATE_DIR + "/native-dns.json") || length(require("config.native").signature(sections))) {
+        if (fs.stat(RUNTIME_STATE_DIR + "/native-routes.json") || fs.stat(RUNTIME_STATE_DIR + "/native-dns.json") || length(filter(sections, s => s.dns_mode == "native" && common.bool_option(s, "enabled", true)))) {
             native_routes = require("routing.native").prepare(sections);
             if (!native_routes) {
                 log_message("Could not prepare Native VPN routes. Check the tunnel and routing tables.", "fatal");

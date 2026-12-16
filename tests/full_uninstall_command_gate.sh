@@ -67,7 +67,7 @@ validate_nfqws2_strategy_json validate_byedpi_strategy_json notify_status
 # packages or runtime.
 REFUSED="
 profile_save profile_activate profile_remove smart_detect_run
-node_probe_check node_probe_lease node_probe_release
+route_probe scenario node_probe_multi node_probe_check node_probe_lease node_probe_release
 start main restart reload enable dns_failover_apply
 list_update list_update_if_due list_update_async subscription_update subscription_update_async subscription_update_if_due
 service_action_async latency_test_async ui_action_ack neutralize_zapret_defaults

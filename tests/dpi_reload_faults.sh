@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+ROOT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 LIFECYCLE="$ROOT_DIR/prokop/files/usr/lib/service/lifecycle.uc"
 STATE_DIR="$(mktemp -d)"
 trap 'rm -rf "$STATE_DIR"' EXIT HUP INT TERM
@@ -40,6 +40,7 @@ function system(command) { nft_restores++; return 0; }
 function log_message(message, level) {}
 function module_success(path, args) { return true; }
 function cleanup_failed_runtime() { cleaned++; }
+function finish_native_routes(success) { return true; }
 function restore_dnsmasq_reload_config() { return dns_restore_ok; }
 // No stop is requested while these rollbacks run
 // (tests/reload_overtaken_by_stop.sh covers the reload that gives way to one).

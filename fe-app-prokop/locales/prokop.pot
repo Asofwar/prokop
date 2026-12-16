@@ -9837,3 +9837,147 @@ msgstr ""
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:8708
 msgid "Use remote proxy servers only. Remove network interfaces from this rule."
 msgstr ""
+
+msgid "Domain address mode"
+msgstr ""
+
+msgid "Native (real IP addresses)"
+msgstr ""
+
+msgid "Native uses real IPs with router DNS. Lists, device filters and VPN kill-switch are supported. Shared IPs may affect other sites. Port filters and privacy profiles require FakeIP."
+msgstr ""
+
+msgid "Native requires router DNS and cannot be combined with a privacy profile."
+msgstr ""
+
+msgid "All targets must pass"
+msgstr ""
+
+msgid "Apply scenario"
+msgstr ""
+
+msgid "At least one target must pass"
+msgstr ""
+
+msgid "Automatic return"
+msgstr ""
+
+msgid "Check HTTPS and QUIC"
+msgstr ""
+
+msgid "Check targets"
+msgstr ""
+
+msgid "Client IP (calculation only)"
+msgstr ""
+
+msgid "Delete scenario"
+msgstr ""
+
+msgid "Enable node probe and set observation URLs in the rule. Priority and URLTest continue using their own checks."
+msgstr ""
+
+msgid "Keep group"
+msgstr ""
+
+msgid "Keep state"
+msgstr ""
+
+msgid "Load nodes"
+msgstr ""
+
+msgid "Manual return"
+msgstr ""
+
+msgid "New scenario"
+msgstr ""
+
+msgid "No probe nodes available"
+msgstr ""
+
+msgid "Observation URLs and HTTP codes"
+msgstr ""
+
+msgid "Observation policy"
+msgstr ""
+
+msgid "Outbound not confirmed"
+msgstr ""
+
+msgid "Preview changes"
+msgstr ""
+
+msgid "Restore changed options"
+msgstr ""
+
+msgid "Router probes and node checks"
+msgstr ""
+
+msgid "Rule scenarios"
+msgstr ""
+
+msgid "Save scenario"
+msgstr ""
+
+msgid "Scenario name"
+msgstr ""
+
+msgid "The client IP only affects the calculation. A missing connection does not prove direct access."
+msgstr ""
+
+msgid "Unavailable"
+msgstr ""
+
+msgid "Up to five targets, e.g. https://example.org/file 200,206. Run in Diagnostics. Priority and URLTest selection stays unchanged."
+msgstr ""
+
+msgid "Collect for 5 minutes"
+msgstr ""
+
+msgid "Device address"
+msgstr ""
+
+msgid "Flows"
+msgstr ""
+
+msgid "Last activity"
+msgstr ""
+
+msgid "Limit reached"
+msgstr ""
+
+msgid "Domain traffic · sampled sing-box connections only. Short flows may be missed. Keep this page open."
+msgstr ""
+
+msgid "A changed setting was edited again. Resolve the conflict before restoring."
+msgstr ""
+
+msgid "Configuration changed. Preview again."
+msgstr ""
+
+msgid "Apply pending changes or wait for tuning to finish."
+msgstr ""
+
+msgid "The selected group is missing or permits a direct fallback."
+msgstr ""
+
+msgid "This change conflicts with a kill-switch."
+msgstr ""
+
+msgid "The router management service is unavailable."
+msgstr ""
+
+msgid "No changes"
+msgstr ""
+
+msgid "Missing or duplicate rule"
+msgstr ""
+
+msgid "Name already used or scenario limit reached"
+msgstr ""
+
+msgid "Outbound"
+msgstr ""
+
+msgid "Default"
+msgstr ""

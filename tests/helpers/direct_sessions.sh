@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 [[ "$(readlink /proc/self/ns/net)" != "$(readlink /proc/1/ns/net)" ]]
+# shellcheck source=tests/helpers/owned_processes.sh
+. "$(dirname "$0")/owned_processes.sh"
 work=$(mktemp -d)
-trap 'jobs -p | xargs -r kill 2>/dev/null || true; rm -rf "$work"' EXIT
+cleanup() {
+    local pid
+    while read -r pid; do owned_kill TERM "$pid"; done < <(jobs -p)
+    rm -rf "$work"
+}
+trap cleanup EXIT
 echo 1 >/proc/sys/net/ipv4/ip_forward
 for n in 1 2; do
     unshare -n sleep 60 &

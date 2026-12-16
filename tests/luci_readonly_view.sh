@@ -60,6 +60,7 @@ function stubs(canReadUci, calls, { stale = false } = {}) {
   const shell = load('shell.js', { baseclass, uci, main });
   return {
     view: { extend: value => value }, baseclass, uci, main, shell,
+    fs: { exec() { assert.fail("No probe should run when rendering the page"); } },
     localDevices: { loadLocalDeviceChoices() {} },
     devicesView: { renderDevicesPanel() {} },
   };

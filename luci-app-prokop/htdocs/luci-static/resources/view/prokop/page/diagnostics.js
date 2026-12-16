@@ -142,7 +142,7 @@ const EntryPoint = {
       _("Diagnostics"),
       main.DiagnosticTab.render(),
     );
-    if (!readonly) page.insertBefore(probes(), page.lastChild);
+    if (readonly === false) page.insertBefore(probes(), page.lastChild);
     return page;
   },
 

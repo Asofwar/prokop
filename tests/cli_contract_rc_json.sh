@@ -57,6 +57,9 @@ CONTRACT="$(cat <<'TABLE'
 core_releases                  | json          | fork experiments; covered: fork_experiments
 device_policy_status           | json          | fork experiments; covered: fork_experiments
 priority_health                | json          | fork experiments; covered: fork_experiments
+node_probe_multi               | json-status:success | issue #23: rc 1 failed, rc 2 inconclusive; covered: node_probe
+route_probe                    | json-error    | issue #22; covered: prokop_observation
+scenario                       | json-success  | issue #26; covered: scenario_transaction
 node_probe_list                | json          | issue #8; covered: node_probe
 node_probe_check               | json-status:success | issue #8: rc 1 the node failed, rc 2 inconclusive; covered: node_probe
 node_probe_lease               | json-success  | issue #8; covered: node_probe
