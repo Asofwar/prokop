@@ -26,6 +26,23 @@ async function test(version) {
     modal.map.checkDepends();
   }
 
+  const protectedRule = setup({ domain: 'openclaw.ai' });
+  const locked = await protectedRule.openRule('ai');
+  select(locked, 'dns_mode', 'native');
+  await locked.save();
+  assert.equal(protectedRule.uci.data.ai.dns_mode, 'native');
+  assert.equal(protectedRule.uci.data.ai.kill_switch, 'yes');
+  const native = setup({ domain: 'openclaw.ai', kill_switch: '0' });
+  const editor = await native.openRule('ai');
+  assert.equal(editor.active('dns_mode'), true);
+  select(editor, 'dns_mode', 'native');
+  await editor.save();
+  assert.equal(native.uci.data.ai.dns_mode, 'native');
+  const reopen = await native.openRule('ai');
+  select(reopen, 'dns_mode', 'fakeip');
+  await reopen.save();
+  assert.equal(native.uci.data.ai.dns_mode || 'fakeip', 'fakeip');
+
   const saved = setup({ ai_privacy: 'claude' });
   const change = await saved.openRule('ai');
   select(change, 'action', 'bypass');

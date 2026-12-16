@@ -104,6 +104,10 @@ function watch() {
         }
         orphaned = 0;
 
+        // The deadline is part of the committed UCI transaction and survives reboot.
+        if (iteration % 15 == 0 && index(fs.readfile("/etc/config/prokop") || "", "scenario_active") >= 0)
+            run_quiet([ "ucode", "-L", LIB_DIR, LIB_DIR + "/config/scenarios.uc", "manage", "expire" ]);
+
         let current = fw4_stamp();
         let changed = current != stamp;
         stamp = current;

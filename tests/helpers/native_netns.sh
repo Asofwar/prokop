@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# Only called by native_dns.sh inside an isolated user + network namespace.
+set -euo pipefail
+[[ "$(readlink /proc/self/ns/net)" != "$(readlink /proc/1/ns/net)" ]] || exit 1
+batch=$1
+port=$2
+ip link set lo up
+ip link add wan type dummy
+ip link set wan up
+ip addr add 192.0.2.9/24 dev wan
+ip route add default dev wan
+ip link add wgtest type dummy
+ip link set wgtest up
+native() {
+    ucode -L "$PROKOP_LIB" -e 'let n=require("routing.native"); let plan=n.prepare([{".name":"ai", action:"connection",dns_mode:"native",interface:"wgtest"}]); if (!plan) exit(1); print(values(plan.wanted)[0].mark);'
+}
+mark=$(native)
+[[ "$(native)" == "$mark" ]]
+ip route get 203.0.113.23 mark "$mark" | grep -q 'dev wgtest'
+ip link del wgtest
+if ip route get 203.0.113.23 mark "$mark" 2>/dev/null; then exit 1; fi
+ucode -L "$PROKOP_LIB" -e 'if (!require("routing.native").rollback({})) exit(1);'
+if ip rule show | grep -q "$mark"; then exit 1; fi
+nft -f - <<EOF
+add table inet ProkopTable
+add set inet ProkopTable lan { type ifname; }
+add chain inet ProkopTable proxy { type filter hook prerouting priority -99; }
+add set inet ProkopTable local4 { type ipv4_addr; }
+add set inet ProkopTable local6 { type ipv6_addr; }
+add chain inet ProkopTable priority_output_rules
+add set inet ProkopTable prokop_dns_sources { type ipv4_addr; flags interval; }
+add set inet ProkopTable prokop_dns_sources6 { type ipv6_addr; flags interval; }
+add set inet ProkopTable prokop_dns_sources_mac { type ether_addr; }
+add chain inet ProkopTable priority_rules { type filter hook prerouting priority -149; }
+include "$(dirname "$batch")/protected"
+EOF
+work=$(dirname "$batch")
+ucode -L "$PROKOP_LIB" "$PROKOP_LIB/nft/apply.uc" killswitch-render-fixture \
+    "$work/protected.json" ProkopTable ProkopKillswitch "$work/guard.nft" 198.18.0.0/15 fc00::/18
+nft -f "$work/guard.nft"
+[[ -n "${NATIVE_DNSMASQ:-}" ]] || exit 0
+mapfile -t args <"$(dirname "$batch")/args"
+"$NATIVE_DNSMASQ" --no-daemon --user=root "${args[@]}" &
+pid=$!
+cleanup() {
+    for child in "$pid" "${sb:-}" "${client:-}"; do
+        if [[ -n "$child" ]]; then
+            kill "$child" 2>/dev/null || true
+            wait "$child" || true
+        fi
+    done
+}
+trap cleanup EXIT
+if [[ -n "${NATIVE_SING_BOX:-}" ]]; then
+    ip addr add 192.0.2.1/32 dev lo
+    ip addr add 192.168.1.2/32 dev lo
+    "$NATIVE_SING_BOX" run -c "$(dirname "$batch")/sing.json" &
+    sb=$!
+    sleep .3
+    kill -0 "$sb"
+fi
+python3 - "$port" <<'PY'
+import os,socket,struct,time,sys
+server = socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+full = bool(os.getenv("NATIVE_SING_BOX"))
+server.bind(('192.0.2.1',53) if full else ('127.0.0.43',1605))
+client = socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+server.settimeout(3)
+client.settimeout(3)
+if full:
+    client.bind(('192.168.1.2',0))
+time.sleep(.2)
+for qtype,addr in [(1,'203.0.113.23'), (28,'2001:db8::23')]:
+    q = b'\x07catalog\x08openclaw\x02ai\x00'+struct.pack('!HH',qtype,1)
+    if full:
+        q = b'\x06listed\x04test\0'+struct.pack('!HH',qtype,1)
+    client.sendto(struct.pack('!6H',123,256,1,0,0,0)+q,('127.0.0.1',1603) if full else ('127.0.0.44',int(sys.argv[1])))
+    msg,peer=server.recvfrom(4096)
+    ip=socket.inet_pton(socket.AF_INET if qtype==1 else socket.AF_INET6,addr)
+    server.sendto(msg[:2]+struct.pack('!5H',0x8180,1,1,0,0)+msg[12:12+len(q)]+b'\xc0\x0c'+struct.pack('!HHIH',qtype,1,60,len(ip))+ip,peer)
+    assert ip in client.recv(4096)
+PY
+nft list set inet ProkopTable "prokop_native_${port}_4" | grep -q '203.0.113.23'
+nft list set inet ProkopTable "prokop_native_${port}_6" | grep -q '2001:db8::23'
+# A client holding the previous DNS answer must not reach WAN after stop.
+# Exercise IP inclusion, MAC inclusion and both exclusion variants.
+if [[ -n "${NATIVE_FORWARD_TEST:-}" ]]; then
+    if [[ -n "${sb:-}" ]]; then
+        kill "$sb"
+        wait "$sb" || true
+        sb=
+        ip addr del 192.168.1.2/32 dev lo
+    fi
+    unshare -n sleep 40 &
+    client=$!
+    sleep .15
+    ip link add br-lan type veth peer name lan0
+    ip link set lan0 netns "$client"
+    ip addr add 192.168.1.1/24 dev br-lan
+    ip link set br-lan up
+    echo 1 >/proc/sys/net/ipv4/ip_forward
+    ns() { nsenter -t "$client" -n "$@"; }
+    ns ip link set lo up
+    ns ip link set lan0 up
+    for id in 2 3 4; do ns ip addr add "192.168.1.$id/24" dev lan0; done
+    ns ip route add default via 192.168.1.1
+    nft 'add chain inet ProkopNativeGuard check_wan { type filter hook forward priority 10; }'
+    nft 'add rule inet ProkopNativeGuard check_wan oifname "wan" ip daddr 203.0.113.23 counter'
+    probe() {
+        ns ip link set lan0 address "02:00:00:00:00:$2"
+        ns python3 -c 'import socket,sys
+s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+s.bind(("192.168.1."+sys.argv[1],0))
+s.sendto(b"probe",("203.0.113.23",443))' "$1"
+        sleep .1
+        nft list chain inet ProkopNativeGuard check_wan | grep -q "counter packets $3 "
+    }
+    nft 'add element inet ProkopTable lan { "br-lan" }'
+    probe 2 09 0
+    nft list chain inet ProkopTable priority_rules | grep -q 'counter packets 1 '
+    nft list chain inet ProkopTable native_proxy | grep -q 'counter packets 1 .* drop'
+fi
+nft delete table inet ProkopTable
+nft list set inet ProkopNativeGuard "prokop_native_${port}_4" | grep -q '203.0.113.23'
+nft list set inet ProkopNativeGuard "prokop_native_${port}_6" | grep -q '2001:db8::23'
+nft -f "$work/guard.nft"
+nft list set inet ProkopNativeGuard "prokop_native_${port}_4" | grep -q '203.0.113.23'
+
+if [[ -n "${NATIVE_FORWARD_TEST:-}" ]]; then
+    probe 2 09 0
+    probe 4 01 0
+    probe 3 01 1
+    probe 2 02 2
+    probe 4 09 3
+fi

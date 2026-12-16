@@ -933,16 +933,50 @@ function nft_candidate_validate() {
     ]);
 }
 
+let native_routes = null;
+
+function finish_native_routes(success) {
+    if (!native_routes)
+        return true;
+    let keep = success ? native_routes.wanted : native_routes.before;
+    let dns = native_routes.dns;
+    native_routes = null;
+    let ok = require("routing.native").rollback(keep);
+    if (!success && dns != null && !require("dns.native").apply(dns))
+        ok = false;
+    return ok;
+}
+
 function nft_candidate_finish(commit, validated) {
     let path = nft_candidate_batch_file;
     nft_candidate_batch_file = "";
     if (path == "")
         return !commit;
+    if (commit) {
+        let sections = uci_core.section_objects(CONFIG_NAME, "section");
+        if (fs.stat(RUNTIME_STATE_DIR + "/native-routes.json") || fs.stat(RUNTIME_STATE_DIR + "/native-dns.json") || length(require("config.native").signature(sections))) {
+            native_routes = require("routing.native").prepare(sections);
+            if (!native_routes) {
+                log_message("Could not prepare Native VPN routes. Check the tunnel and routing tables.", "fatal");
+                remove_file(path);
+                return false;
+            }
+            native_routes.dns = require("dns.native").prepare(sections);
+            if (native_routes.dns == null) {
+                log_message("Native DNS needs dnsmasq-full with nftset and procd.", "fatal");
+                finish_native_routes(false);
+                remove_file(path);
+                return false;
+            }
+        }
+    }
     let status = !commit || module_success(NFT_UC, [
         validated ? "nft-commit-candidate-batch" : "nft-apply-candidate-batch",
         path
     ]);
     remove_file(path);
+    if (!status)
+        finish_native_routes(false);
     return status;
 }
 
@@ -1342,6 +1376,7 @@ function start_main() {
         log_message("Candidate nftables policy could not be applied; the active policy was left unchanged", "fatal");
         return start_phase_failed("nft-candidate-apply", 1);
     }
+    finish_native_routes(true);
     if (start_lists_complete)
         remove_file(RUNTIME_LISTS_PENDING_FILE);
     else
@@ -1532,6 +1567,11 @@ function stop_main(explicit_stop) {
     if (command_success_from_args([ "nft", "list", "table", "inet", NFT_TABLE_NAME ]))
         command_success_from_args([ "nft", "delete", "table", "inet", NFT_TABLE_NAME ]);
 
+    if (fs.stat(RUNTIME_STATE_DIR + "/native-dns.json"))
+        require("dns.native").apply({});
+    if (fs.stat(RUNTIME_STATE_DIR + "/native-routes.json"))
+        require("routing.native").rollback({});
+    native_routes = null;
     module_success(NFT_UC, [ "remove-tproxy-route-rule", RT_TABLE_NAME, NFT_FAKEIP_MARK ]);
 
     let sing_box_status = module_status(STATE_UC, [
@@ -1746,6 +1786,7 @@ function abort_reload(status, runtime_changed) {
         dpi_guard_active = true;
     }
 
+    finish_native_routes(false);
     if (!restore_dnsmasq_reload_config()) {
         if (dpi_switch_started) {
             log_message("Could not restore the previous dnsmasq configuration; preserving the DPI guard and rollback snapshot " + dpi_snapshot_dir, "fatal");
@@ -2838,6 +2879,7 @@ function reload(reason) {
         remove_singbox_backup(dpi_singbox_backup);
     discard_dpi_snapshot();
     discard_dnsmasq_reload_config();
+    finish_native_routes(true);
     // A changed list source left the nft rebuild to the list worker's
     // list-content reload: until then the live table is the previous one
     // under the new rule order, and that reload refreshes the kill-switch

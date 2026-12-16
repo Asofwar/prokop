@@ -13,6 +13,19 @@ function text(value) {
 // The backend answers with reason codes; the page shows them in words.
 function reasonText(code) {
   const reasons = {
+    concurrent_change: _(
+      "A changed setting was edited again. Resolve the conflict before restoring.",
+    ),
+    preview_expired: _("Configuration changed. Preview again."),
+    pending_changes: _("Apply pending changes or wait for tuning to finish."),
+    group_unavailable: _(
+      "The selected group is missing or permits a direct fallback.",
+    ),
+    protected_rule: _("This change conflicts with a kill-switch."),
+    management_unavailable: _("The router management service is unavailable."),
+    no_change: _("No changes"),
+    missing_or_duplicate_rule: _("Missing or duplicate rule"),
+    name_or_limit: _("Name already used or scenario limit reached"),
     invalid_input: _("Invalid value"),
     probe_busy: _("A check is already running."),
     probe_ports_unavailable: _(
@@ -79,6 +92,7 @@ function button(label, status, action) {
     status.textContent = _("Working…");
     try {
       await action();
+      if (status.textContent === _("Working…")) status.textContent = "";
     } catch (error) {
       status.textContent = String(error.message || error);
     } finally {
@@ -408,6 +422,136 @@ const EntryPoint = view.extend({
         }),
         status,
       ]);
+    });
+    widget(section, "_scenarios", _("Rule scenarios"), () => {
+      const box = E("div"),
+        status = E("div", { role: "status" });
+      const call = (action, name = "", params = {}) =>
+        command(["scenario", action, name, JSON.stringify(params)]);
+      const option = (value, label) => E("option", { value }, [text(label)]);
+      const refresh = async () => {
+        const data = await call("list");
+        box.replaceChildren();
+        if (data.active) {
+          const a = data.active;
+          box.append(
+            E("strong", {}, [text(a.name)]),
+            text(
+              a.until ? " · " + new Date(a.until * 1000).toLocaleString() : "",
+            ),
+            button(_("Restore changed options"), status, async () => {
+              await call("return");
+              window.location.reload();
+            }),
+          );
+          return;
+        }
+        const name = E("input", {
+          maxlength: 64,
+          placeholder: _("Scenario name"),
+          "aria-label": _("Scenario name"),
+        });
+        const form = E("details", {}, [
+          E("summary", {}, [text(_("New scenario"))]),
+          name,
+        ]);
+        const entries = [];
+        for (const [id, r] of Object.entries(data.rules)) {
+          const enabled = E("select", { "aria-label": r.label }, [
+            option("", _("Keep state")),
+            option("1", _("Enable")),
+            option("0", _("Disable")),
+          ]);
+          enabled.disabled = r.protected || r.unsafe;
+          const group = E(
+            "select",
+            { "aria-label": r.label + " · " + _("Group") },
+            [option("", _("Keep group")), ...r.groups.map((g) => option(g, g))],
+          );
+          const row = E(
+            "div",
+            {
+              style:
+                "display:flex;gap:.5em;flex-wrap:wrap;margin:.5em 0;align-items:center",
+            },
+            [E("span", { style: "min-width:10em" }, [text(r.label)]), enabled],
+          );
+          if (r.groups.length) row.append(group);
+          form.append(row);
+          entries.push(() => ({
+            id,
+            action: r.action,
+            options: {
+              ...(enabled.value ? { enabled: enabled.value } : {}),
+              ...(group.value ? { scenario_group: group.value } : {}),
+            },
+          }));
+        }
+        form.append(
+          button(_("Save scenario"), status, async () => {
+            await call(
+              "save",
+              name.value.trim(),
+              entries
+                .map((f) => f())
+                .filter((e) => Object.keys(e.options).length),
+            );
+            await refresh();
+          }),
+        );
+        box.append(form);
+        if (!Object.keys(data.saved).length) return;
+        const pick = E(
+          "select",
+          { "aria-label": _("Scenario name") },
+          Object.keys(data.saved).map((n) => option(n, n)),
+        );
+        const duration = E("select", { "aria-label": _("Automatic return") }, [
+          option("300", "5 min"),
+          option("900", "15 min"),
+          option("3600", "60 min"),
+          option("0", _("Manual return")),
+        ]);
+        const preview = E("div");
+        pick.onchange = () => preview.replaceChildren();
+        box.append(
+          pick,
+          duration,
+          button(_("Preview changes"), status, async () => {
+            const selected = pick.value;
+            preview.replaceChildren();
+            const p = await call("preview", selected);
+            if (selected !== pick.value) return;
+            const lines = p.changes.flatMap((r) =>
+              Object.entries(r.after).map(([k, v]) =>
+                [r.id, k, r.before[k] ?? _("Default"), "→", v].join(" "),
+              ),
+            );
+            preview.append(
+              E("pre", { style: "white-space:pre-wrap" }, [
+                text(lines.join("\n")),
+              ]),
+              button(_("Apply scenario"), status, async () => {
+                await call("apply", selected, {
+                  hash: p.hash,
+                  changes: p.changes,
+                  seconds: Number(duration.value),
+                });
+                window.location.reload();
+              }),
+            );
+          }),
+          button(_("Delete scenario"), status, async () => {
+            await call("remove", pick.value);
+            await refresh();
+          }),
+          preview,
+        );
+      };
+      refresh().catch((e) => {
+        status.textContent = e.message;
+      });
+      return E("div", {}, [box, status]);
     });
     return map.render();
   },

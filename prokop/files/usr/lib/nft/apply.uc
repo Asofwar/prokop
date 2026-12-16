@@ -716,7 +716,7 @@ function section_priority_needs_udp_ip_port_rules(section) {
 
 function section_needs_priority_sets(section) {
     return section_priority_action(section) != "" &&
-        (section_has_fully_routed_ips(section) || section_has_nft_ip_matchers(section) || section_has_nft_port_only_matchers(section));
+        (section.dns_mode == "native" || section_has_fully_routed_ips(section) || section_has_nft_ip_matchers(section) || section_has_nft_port_only_matchers(section));
 }
 
 // Router-originated capture skips every marked packet, not only Prokop's
@@ -1011,18 +1011,6 @@ function nft_add_section_priority_rules(table, section, interface_set, localv4_s
             !add_output_pair(match_port4_udp, match_port6_udp)))
         return false;
 
-    return true;
-}
-
-function nft_add_section_priority_rules_from_sections(sections, table, interface_set, localv4_set, localv6_set, mark, fakeip_range, fakeip6_range) {
-    localv6_set = default_arg(localv6_set, "localv6");
-    for (let section in sections) {
-        section = object_or_empty(section);
-        if (!bool_option(section, "enabled", true))
-            continue;
-        if (!nft_add_section_priority_rules(table, section, interface_set, localv4_set, localv6_set, mark, fakeip_range, fakeip6_range))
-            return false;
-    }
     return true;
 }
 
@@ -2010,6 +1998,8 @@ function nft_rule_signature_body(body, section, first_packets) {
 
     let action = option(section, "action", "");
     body = signature_add_value(body, "rule." + section_name + ".action", action);
+    if (section.dns_mode == "native")
+        body = signature_add_value(body, "rule." + section_name + ".native", require("config.native").nft_signature(section));
     if (first_packets && queue_limit.kind_of(action) != null)
         body = signature_add_value(body, "rule." + section_name + ".queue_limits", queue_limit.describe(queue_limit.section_limits(action, section)));
     if (action == "dns") {
@@ -2307,6 +2297,152 @@ function nft_create_source_dns_mac_redirect(table, interface_set, sections) {
         nft_add_rule(table, "dns_redirect", [ "iifname", "@" + as_string(interface_set), "ether", "saddr", "@" + DNS_SOURCE_MAC_SET, "udp", "dport", "53", "counter", "redirect", "to", ":" + as_string(runtime_constants.SOURCE_DNS_INBOUND_PORT) ]);
 }
 
+// The source interfaces as elements of the kill-switch's interface set, or
+// null when one is not an interface name: the validator rejects it, and a
+// name left out would leave its clients unprotected (NET-14).
+function killswitch_interface_elements(settings) {
+    let result = [];
+    for (let name in whitespace_values(option(settings, "source_network_interfaces", "br-lan"))) {
+        if (!connections.valid_source_interface_name(name))
+            return null;
+        push(result, sprintf("%J", name));
+    }
+    return result;
+}
+
+function nft_add_section_source_matchers(section, table, chunk_size_text) {
+    let source_values = section_source_ip_values(section);
+    if (source_values == "")
+        return true;
+
+    let sets = section_priority_sets(section);
+    return nft_add_csv_chunks_to_family_sets(source_values, table, sets.sources, sets.sources6, "ips", "", chunk_size_text);
+}
+
+function nft_add_section_mac_sources(section, table) {
+    let sets = section_priority_sets(section);
+    for (let item in [ [ sets.sources_mac, "source_ip_cidr" ], [ sets.excluded_sources_mac, "excluded_source_ip_cidr" ] ])
+        if (item[0] != null && !nft_add_set_elements(table, item[0], join(", ", section_device_macs(section, item[1]))))
+            return false;
+    return true;
+}
+
+function nft_add_section_excluded_source_matchers(section, table, chunk_size_text) {
+    let source_values = section_excluded_source_ip_values(section);
+    if (source_values == "")
+        return true;
+
+    let sets = section_priority_sets(section);
+    return nft_add_csv_chunks_to_family_sets(source_values, table, sets.excluded_sources, sets.excluded_sources6, "ips", "", chunk_size_text);
+}
+
+// Protected real IPs also live in a separate table. Rebuilding the main
+// rules or the kill-switch does not flush addresses still cached by clients.
+function native_destination_set(table, section, family) {
+    return nft_create_set(table, require("config.native").set_name(section, family),
+        "{ type ipv" + family + "_addr; flags timeout; timeout 1h; size 65536; }");
+}
+
+function native_sources(section, family) {
+    let sets = section_priority_sets(section);
+    let variants = nft_source_variants(section, family, sets, true);
+    if (sets.excluded_sources_mac != null)
+        for (let args in variants)
+            push(args, "ether", "saddr", "!=", "@" + sets.excluded_sources_mac);
+    return variants;
+}
+
+function native_guard(sections, settings) {
+    let native = require("config.native");
+    let protected = filter(sections, native.protected_rule);
+    let t = native.GUARD;
+    if (!length(protected))
+        return true;
+    let interfaces = killswitch_interface_elements(settings);
+    if (!length(interfaces) || !nft_create_table(t) ||
+        !nft_create_chain(t, "guard", "{ type filter hook forward priority -6; policy accept; }") ||
+        !run_args([ "nft", "flush", "chain", "inet", t, "guard" ]) ||
+        !nft_add_rule(t, "guard", [ "ct", "direction", "reply", "return" ]) ||
+        !nft_add_rule(t, "guard", [ "ct", "status", "dnat", "return" ]) ||
+        !nft_add_rule(t, "guard", [ "iifname", "!=", "{", join(", ", interfaces), "}", "return" ]))
+        return false;
+    for (let section in protected) {
+        let sets = section_priority_sets(section);
+        for (let key in [ "sources", "sources6", "excluded_sources", "excluded_sources6", "sources_mac", "excluded_sources_mac" ]) {
+            let name = sets[key];
+            if (name == null)
+                continue;
+            let created = match(key, /_mac$/) ? nft_create_set(t, name, "{ type ether_addr; }") :
+                match(key, /6$/) ? nft_create_ipv6_set(t, name) : nft_create_ipv4_set(t, name);
+            if (!created || !run_args([ "nft", "flush", "set", "inet", t, name ]))
+                return false;
+        }
+        if (!nft_add_section_source_matchers(section, t, 5000) ||
+            !nft_add_section_excluded_source_matchers(section, t, 5000) ||
+            !nft_add_section_mac_sources(section, t))
+            return false;
+        for (let family in [ 4, 6 ]) {
+            if (!native_destination_set(t, section, family))
+                return false;
+            for (let source in native_sources(section, family))
+                if (!nft_add_rule(t, "guard", [ ...source, family == 4 ? "ip" : "ip6", "daddr",
+                    "@" + native.set_name(section, family), "meta", "l4proto", "{", "tcp,", "udp", "}", "counter", "reject" ]))
+                    return false;
+        }
+    }
+    return true;
+}
+
+// Select the listener in the priority chain, where device filters and
+// section order are known. Never reselect by destination alone after DNAT.
+function nft_native_rules(table, section, interface_set, mark, fakeip_range, fakeip6_range) {
+    let native = require("config.native");
+    let via = native.tunnel(section);
+    let selected = via ? via.mark : sprintf("0x%08x", provider_marks.parse_number(mark) | native.port(section));
+    for (let family in [ 4, 6 ]) {
+        let ip = family == 4 ? "ip" : "ip6";
+        let address = family == 4 ? "127.0.0.1" : "[::1]";
+        let range = family == 4 ? (fakeip_range || "198.18.0.0/15") : (fakeip6_range || "fc00::/18");
+        if (!native_destination_set(table, section, family))
+            return false;
+        for (let source in native_sources(section, family))
+            if (!nft_add_rule(table, "priority_rules", [ "iifname", "@" + interface_set, ...source,
+                ip, "daddr", "!=", range, ip, "daddr", "@" + native.set_name(section, family),
+                "meta", "l4proto", "{", "tcp,", "udp", "}", "meta", "mark", "set", selected, "counter", "accept" ]))
+                return false;
+        let match_args = [ "meta", "mark", selected, "meta", "nfproto", family == 4 ? "ipv4" : "ipv6",
+            "meta", "l4proto", "{", "tcp,", "udp", "}" ];
+        if (!via && (!nft_add_rule(table, "native_proxy", [ ...match_args, "tproxy", ip, "to", address + ":" + native.port(section), "counter", "accept" ]) ||
+            !nft_add_rule(table, "native_proxy", [ ...match_args, "counter", "drop" ])))
+            return false;
+    }
+    return true;
+}
+
+function nft_add_section_priority_rules_from_sections(sections, table, interface_set, localv4_set, localv6_set, mark, fakeip_range, fakeip6_range, settings) {
+    localv6_set = default_arg(localv6_set, "localv6");
+    if (!native_guard(sections, settings || {}))
+        return false;
+    let native_chain = false;
+    for (let section in sections) {
+        section = object_or_empty(section);
+        if (!bool_option(section, "enabled", true))
+            continue;
+        if (!nft_add_section_priority_rules(table, section, interface_set, localv4_set, localv6_set, mark, fakeip_range, fakeip6_range))
+            return false;
+        if (section.dns_mode == "native") {
+            if (!native_chain && (!nft_create_chain(table, "native_proxy", "{ }") ||
+                !nft_add_rule(table, "native_proxy", [ "ct", "status", "dnat", "return" ]) ||
+                !nft_insert_rule(table, "proxy", [ "meta", "mark", "&", mark, "==", mark, "jump", "native_proxy" ])))
+                return false;
+            native_chain = true;
+            if (!nft_native_rules(table, section, interface_set, mark, fakeip_range, fakeip6_range))
+                return false;
+        }
+    }
+    return true;
+}
+
 function nft_create_full_runtime_from_uci(rt_table, table, localv4_set, common_set, port_set, ip_port_set, interface_set, fakeip_mark, outbound_mark, fakeip_range, tproxy_port, zapret_bin, zapret_route_mark_base, zapret_queue_base, zapret_desync_mark, zapret_desync_mark_postnat, zapret2_bin, zapret2_route_mark_base, zapret2_queue_base, zapret2_desync_mark, zapret2_desync_mark_postnat, localv6_set, common6_set, ip_port6_set, fakeip6_range, tproxy6_address) {
     log_debug("Building nftables runtime model");
 
@@ -2314,7 +2450,7 @@ function nft_create_full_runtime_from_uci(rt_table, table, localv4_set, common_s
         nft_create_runtime_base_from_uci(table, localv4_set, common_set, port_set, ip_port_set, interface_set, fakeip_mark, outbound_mark, fakeip_range, tproxy_port, localv6_set, common6_set, ip_port6_set, fakeip6_range, tproxy6_address) &&
         nft_create_source_dns_mac_redirect(table, interface_set, uci_sections("section")) &&
         nft_add_client_dns_intercept_from_uci(table, interface_set, localv4_set, localv6_set) &&
-        nft_add_section_priority_rules_from_sections(uci_sections("section"), table, interface_set, localv4_set, localv6_set, fakeip_mark, fakeip_range, fakeip6_range) &&
+        nft_add_section_priority_rules_from_sections(uci_sections("section"), table, interface_set, localv4_set, localv6_set, fakeip_mark, fakeip_range, fakeip6_range, uci_settings()) &&
         nft_create_provider_output_rules_from_uci(table, "zapret", zapret_bin, zapret_route_mark_base, zapret_queue_base, zapret_desync_mark, zapret_desync_mark_postnat) &&
         nft_create_provider_output_rules_from_uci(table, "zapret2", zapret2_bin, zapret2_route_mark_base, zapret2_queue_base, zapret2_desync_mark, zapret2_desync_mark_postnat) &&
         nft_create_runtime_output_rules(table, localv4_set, common_set, port_set, ip_port_set, fakeip_mark, fakeip_range, localv6_set, common6_set, ip_port6_set, fakeip6_range);
@@ -2593,19 +2729,6 @@ function nft_set_elements_from_table(table, set_name) {
     return nft_set_elements_from_set(table, set_name);
 }
 
-// The source interfaces as elements of the kill-switch's interface set, or
-// null when one is not an interface name: the validator rejects it, and a
-// name left out would leave its clients unprotected (NET-14).
-function killswitch_interface_elements(settings) {
-    let result = [];
-    for (let name in whitespace_values(option(settings, "source_network_interfaces", "br-lan"))) {
-        if (!connections.valid_source_interface_name(name))
-            return null;
-        push(result, sprintf("%J", name));
-    }
-    return result;
-}
-
 // Renders the persistent kill-switch table. The policy mirrors Prokop's own
 // ordered priority chain, built by the same rule builders, on the forward
 // hook: a packet reaching forward to a protected destination was by
@@ -2701,6 +2824,15 @@ function nft_killswitch_render_sections(sections, settings, live_table, ks_table
             push(lines, "add rule " + t + " ks_dns_intercept " + join(" ", rule));
     }
 
+    nft_render_lines = [];
+    let guard_ok = native_guard(sections, settings);
+    for (let line in nft_render_lines)
+        push(lines, line);
+    nft_render_lines = null;
+    if (!guard_ok) {
+        result.error = "could not render Native kill-switch";
+        return result;
+    }
     let element_lines = [];
     let ok = true;
     for (let i = 0; i <= last_index && ok; i++) {
@@ -2796,32 +2928,6 @@ function nft_runtime_signature_from_fixture(path) {
     let data = object_or_empty(common_read_json_file(path));
     connections.set_item_sections_from_data(data);
     return print_nft_runtime_signature_from_settings_and_sections(fixture_settings(data), fixture_section_list(data, "section"));
-}
-
-function nft_add_section_source_matchers(section, table, chunk_size_text) {
-    let source_values = section_source_ip_values(section);
-    if (source_values == "")
-        return true;
-
-    let sets = section_priority_sets(section);
-    return nft_add_csv_chunks_to_family_sets(source_values, table, sets.sources, sets.sources6, "ips", "", chunk_size_text);
-}
-
-function nft_add_section_mac_sources(section, table) {
-    let sets = section_priority_sets(section);
-    for (let item in [ [ sets.sources_mac, "source_ip_cidr" ], [ sets.excluded_sources_mac, "excluded_source_ip_cidr" ] ])
-        if (item[0] != null && !nft_add_set_elements(table, item[0], join(", ", section_device_macs(section, item[1]))))
-            return false;
-    return true;
-}
-
-function nft_add_section_excluded_source_matchers(section, table, chunk_size_text) {
-    let source_values = section_excluded_source_ip_values(section);
-    if (source_values == "")
-        return true;
-
-    let sets = section_priority_sets(section);
-    return nft_add_csv_chunks_to_family_sets(source_values, table, sets.excluded_sources, sets.excluded_sources6, "ips", "", chunk_size_text);
 }
 
 function nft_add_section_fully_routed_sources(section, table, chunk_size_text) {
@@ -3219,8 +3325,11 @@ else if (mode == "nft-create-provider-output-rules-from-uci")
 else if (mode == "nft-create-provider-output-rules-fixture")
     exit(nft_create_provider_output_rules_from_sections(fixture_section_list(object_or_empty(common_read_json_file(ARGV[1])), "section"), ARGV[2], ARGV[3], ARGV[4], ARGV[5], ARGV[6], ARGV[7], ARGV[8],
         nft_first_packets_enabled(object_or_empty(object_or_empty(common_read_json_file(ARGV[1])).settings))) ? 0 : 1);
-else if (mode == "nft-add-section-priority-rules-fixture")
-    exit(nft_add_section_priority_rules_from_sections(fixture_section_list(object_or_empty(common_read_json_file(ARGV[1])), "section"), ARGV[2], ARGV[3], ARGV[4], ARGV[5], ARGV[6], ARGV[7], ARGV[8]) ? 0 : 1);
+else if (mode == "nft-add-section-priority-rules-fixture") {
+    let data = object_or_empty(common_read_json_file(ARGV[1]));
+    connections.set_item_sections_from_data(data);
+    exit(nft_add_section_priority_rules_from_sections(fixture_section_list(data, "section"), ARGV[2], ARGV[3], ARGV[4], ARGV[5], ARGV[6], ARGV[7], ARGV[8], fixture_settings(data)) ? 0 : 1);
+}
 else if (mode == "nft-create-full-runtime-from-uci")
     exit(nft_create_full_runtime_from_uci(ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5], ARGV[6], ARGV[7], ARGV[8], ARGV[9], ARGV[10], ARGV[11], ARGV[12], ARGV[13], ARGV[14], ARGV[15], ARGV[16], ARGV[17], ARGV[18], ARGV[19], ARGV[20], ARGV[21], ARGV[22], ARGV[23], ARGV[24], ARGV[25], ARGV[26]) ? 0 : 1);
 else if (mode == "nft-rebuild-runtime-from-uci")

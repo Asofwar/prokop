@@ -2060,10 +2060,18 @@ function add_proxy_selector(config, section, selector_tags, urltest_candidate_ta
     if (length(selector_outbounds) == 0)
         runtime_generate_unsupported("configured URLTest and Priority groups produced no usable outbounds");
 
+    let forced_group = option(section, "scenario_group", "");
+    if (forced_group != "") {
+        if (index(urltest_tags, forced_group) < 0 && index(priority_tags, forced_group) < 0)
+            runtime_generate_unsupported("Scenario group is unavailable in rule " + section_name);
+        selector_outbounds = [ forced_group ];
+        selector_default = forced_group;
+    }
+
     // R2 pin_guard (singbox/pin_guard.uc), opt-in per rule: a server chosen
     // by hand that stops answering gives way to the rule's first URLTest
     // group. Without a URLTest group there is nothing to fall back to.
-    if (bool_option(section, "pin_guard", false) && length(urltest_tags) > 0 && type(state) == "object")
+    if (forced_group == "" && bool_option(section, "pin_guard", false) && length(urltest_tags) > 0 && type(state) == "object")
         state.pinGuard = {
             section: section_name,
             selector: selector_tag,
@@ -2938,10 +2946,14 @@ function limit_fakeip_rule_to_addresses(rule) {
 }
 
 function push_dns_matcher_rule(config, rule) {
+    if (substr(as_string(rule.server), 0, 11) == "native-dns-")
+        rule.disable_cache = true;
     push(config.dns.rules, limit_fakeip_rule_to_addresses(rule));
 }
 
 function section_dns_server(section) {
+    if (section.dns_mode == "native")
+        return "native-dns-" + section[".name"];
     // Domain-only bypass still needs to enter sing-box so its direct route is
     // visible in the connection monitor. Source-aware bypass is handled by
     // add_source_aware_bypass_dns_rules() and fully-routed devices keep their
@@ -3518,6 +3530,24 @@ function add_combined_route_for_section(config, section) {
     if (target.unsupported)
         runtime_generate_unsupported(target.unsupported);
     let rewrite_ttl = int_option(runtime_settings(), "dns_rewrite_ttl", "60");
+    if (section.dns_mode == "native") {
+        let native = require("config.native");
+        push(config.dns.servers, { type: "udp", tag: section_dns_server(section),
+            server: native.DNS_LISTEN, server_port: native.port(section) });
+        rewrite_ttl = min(rewrite_ttl, 300);
+    }
+    if (section.dns_mode == "native" && !require("config.native").tunnel(section)) {
+        // No SNI is required: the nft destination set selected the inbound.
+        let port = require("config.native").port(section);
+        let tags = [];
+        for (let listen in (ipv6.available() ? [ "127.0.0.1", "::1" ] : [ "127.0.0.1" ])) {
+            let tag = "native-" + section_name + (listen == "::1" ? "-6" : "-4");
+            push(tags, tag);
+            push(config.inbounds, { type: "tproxy", tag, listen, listen_port: port, udp_fragment: true });
+        }
+        push(config.route.rules, { inbound: tags, action: target.action,
+            ...(target.outbound ? { outbound: target.outbound } : {}) });
+    }
     for_source_filter_variants(section, (source_filter) => {
         let route_rule = {
             action: target.action,
@@ -3746,6 +3776,9 @@ function enabled_sections(deferred_sections) {
             push(enabled, section);
     });
     // Validate before deferred subscriptions lose their original action.
+    let native_error = require("config.native").validation_error(runtime_settings(), enabled);
+    if (native_error != null)
+        runtime_generate_unsupported(native_error);
     let error = require("config.ai_privacy").validation_error(runtime_settings(), enabled, fixture_uci_data);
     if (error != null)
         runtime_generate_unsupported(error);
@@ -3871,6 +3904,14 @@ function generate_config(output_path, service_address, mwan3_active, supports_xh
         runtime_generate_unsupported(privacy_error);
     add_direct_proxy(config, settings, service_address);
     add_service_route_rules(config, sections);
+    if (length(require("config.native").signature(sections))) {
+        // Return from the per-rule dnsmasq to the configured resolver. This
+        // inbound must bypass all section DNS rules, including match-all lists.
+        let tag = "native-resolver";
+        push(config.inbounds, { type: "direct", tag, listen: require("config.native").DNS_UPSTREAM, listen_port: 1605 });
+        unshift(config.route.rules, { inbound: [ tag ], action: "hijack-dns" });
+        unshift(config.dns.rules, { inbound: [ tag ], action: "route", server: runtime_constants.DNS_SERVER_TAG });
+    }
     for (let section in sections)
         add_route_for_section(config, section);
     add_source_aware_dns_fallback(config, source_aware_dns);

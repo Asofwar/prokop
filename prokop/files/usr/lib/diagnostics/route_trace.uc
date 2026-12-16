@@ -121,6 +121,11 @@ let target = value(ARGV[1]);
 let source = value(ARGV[2]);
 let protocol = value(ARGV[3]);
 let port = value(ARGV[4]);
+if (mode == "probe") {
+    protocol = "TCP";
+    port = "443";
+    if (!valid_domain(target)) { print('{"error":"invalid_domain"}\n'); exit(1); }
+}
 let result = trace(target, source, protocol, port,
     function(host) {
         if (mode == "fixture") return value(ARGV[5]);
@@ -131,5 +136,15 @@ let result = trace(target, source, protocol, port,
         if (mode == "fixture") return route_interface(value(ARGV[6]));
         return route_interface(capture([ "ip", ip.valid_ipv6(address) ? "-6" : "-4", "route", "get", address ]));
     });
+if (mode == "probe" && !result.error) {
+    let address = result.dns.address;
+    if (!address) result.error = "dns_failed";
+    else {
+        let probe = require("diagnostics.observed_probe");
+        result.dns.kind = resolver.is_fakeip(address) ? "FakeIP" : "IP";
+        result.https = probe.request(target, address, false, capture);
+        result.quic = probe.request(target, address, true, capture);
+    }
+}
 print(sprintf("%J\n", result));
 exit(result.error != null ? 1 : 0);

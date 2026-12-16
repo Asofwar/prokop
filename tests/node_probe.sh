@@ -60,6 +60,13 @@ generate() { # name node_probe_proxy node_probe_other
     fail "generation failed: $(cat "$W/generate.log")"
 }
 
+fixture 1 0 | sed 's/"urltests":/"scenario_group":"proxy-urltest-ut_main-out","urltests":/' >"$W/group.json"
+mkdir -p "$W/group-config.json.section-cache"
+ucode -L "$LIB" "$GENERATOR_UC" generate-config-fixture "$W/group.json" "$W/group-config.json" "127.0.0.1"
+node -e 'const g=require(process.argv[1]).outbounds.find(o=>o.tag==="proxy-out"); if(g.outbounds.length!==1||g.default!=="proxy-urltest-ut_main-out")process.exit(1)' "$W/group-config.json"
+sed 's/proxy-urltest-ut_main-out/missing/' "$W/group.json" >"$W/missing.json"
+if ucode -L "$LIB" "$GENERATOR_UC" generate-config-fixture "$W/missing.json" "$W/group-config.json" "127.0.0.1" >/dev/null 2>&1; then fail "missing group allowed"; fi
+
 # 1. The probe path of a rule with node_probe.
 generate on 1 0
 generate off 0 0
@@ -207,6 +214,15 @@ user_selector_untouched() {
 out="$(probe list)"
 [ "$(printf '%s' "$out" | ucode -e 'let v = json(require("fs").readfile("/dev/stdin")); print(sprintf("%J", v.probes[0].nodes), " ", v.probes[0].proxy, "\n");')" = '[ "proxy-1-out", "proxy-2-out" ] http://127.0.0.1:4620' ] ||
   fail "list must name the running pool and the proxy: $out"
+
+# Multi-target observation uses the same reserved selector and one budget.
+reset_logs
+printf 'prokop.proxy=section\nprokop.proxy.probe_targets=https://a.example 200,206\nprokop.proxy.app_check_max_bytes=4096\n' >"$W/targets"
+out="$(PROKOP_UCI_STATE_FILE="$W/targets" FAKE_CURL_ANSWER='206 64 0.42' probe multi proxy proxy-2-out)"
+[ "$(printf '%s' "$out" | field status)" = success ] || fail "unexpected multi probe result: $out"
+grep -q -- '--max-filesize 4096' "$RUN/curl.log" || fail "missing budget"
+user_selector_untouched "multi"
+[ ! -e "$RUN/leases/proxy" ] || fail "multi left a lease"
 
 # check: success through the probe only.
 reset_logs

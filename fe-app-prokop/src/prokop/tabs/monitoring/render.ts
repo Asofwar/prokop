@@ -197,6 +197,14 @@ export function render() {
         [
           E(
             'div',
+            {
+              id: 'domain-summary',
+              style: 'overflow:auto;overflow-wrap:anywhere',
+            },
+            [],
+          ),
+          E(
+            'div',
             { id: 'monitoring-devices', class: 'fkp_monitoring-page__body' },
             [
               E(

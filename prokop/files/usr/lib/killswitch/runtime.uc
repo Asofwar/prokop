@@ -502,8 +502,19 @@ function remove_legacy_guard_table() {
         run_quiet([ "nft", "delete", "table", "inet", LEGACY_GUARD_TABLE ]);
 }
 
+function native_guard_present() {
+    let table = require("config.native").GUARD;
+    let listed = capture([ "nft", "list", "chain", "inet", table, "guard" ]);
+    return listed.status == 0 && index(listed.output, "chain guard {") >= 0;
+}
+
+function remove_native_guard() {
+    return !native_guard_present() ||
+        run_quiet([ "nft", "delete", "table", "inet", require("config.native").GUARD ]);
+}
+
 function remove_nft_policy() {
-    let ok = true;
+    let ok = remove_native_guard();
     if (fs.stat(NFT_POLICY) != null && !fs.unlink(NFT_POLICY))
         ok = false;
     if (!remove_legacy_include())
@@ -2041,7 +2052,7 @@ function runtime_behind_config(manual) {
 function protection_present() {
     return fs.stat(NFT_POLICY) != null || fs.stat(LEGACY_NFT_INCLUDE) != null ||
         fs.stat(DNS_BLOCKED_FILE) != null || fs.stat(STANDBY_BLOCKED_FILE) != null || fs.stat(EXEMPT_FILE) != null ||
-        read_state().active === true || ks_table_present() ||
+        read_state().active === true || ks_table_present() || native_guard_present() ||
         run_quiet([ "nft", "list", "table", "inet", LEGACY_GUARD_TABLE ]);
 }
 
@@ -2159,6 +2170,10 @@ function sync_locked(reason, manual) {
     let nft_result = apply_nft_policy(any_section_exempts_devices(sections));
     if (!nft_result.ok) {
         record_error(nft_result.error + "; keeping the previous protection", "nft_failed", { detail: as_string(nft_result.error) });
+        return 1;
+    }
+    if (!length(filter(sections, require("config.native").protected_rule)) && !remove_native_guard()) {
+        record_error("Could not retire Native guard", "nft_failed", {});
         return 1;
     }
     remove_legacy_guard_table();

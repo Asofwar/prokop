@@ -323,6 +323,29 @@ function check(section, node, url, expect, min_bytes, max_time) {
     return outcome_exit(verdict.status);
 }
 
+function multi(section, node) {
+    let target = resolve(section, node);
+    if (target.error) return inconclusive(target.error);
+    let config = require("core.uci").get_all(getenv("PROKOP_CONFIG_NAME") || "prokop", section) || {};
+    let checks = require("singbox.multi_probe");
+    let policy = config.probe_policy || "all";
+    let lines = config.probe_targets;
+    let targets = checks.parse(type(lines) == "string" ? split(lines, "\n") : lines, policy);
+    if (!targets) return inconclusive("invalid_targets");
+    let budget = bounded_int(config.app_check_max_bytes, 1048576, 1, 67108864);
+    if (budget == null || budget < length(targets)) return inconclusive("invalid_budget");
+    let probe = target.probe;
+    let acquired = acquire_lease(probe, node, 30);
+    if (acquired.error) return inconclusive(acquired.error);
+    let result = { status: "inconclusive", reason: "probe_not_switched" };
+    if (point_probe(probe, node))
+        result = checks.observe(targets, policy, budget, (url, code, limit) =>
+            verdicts.request(fs, proxy_address(probe), url, code, 0, 4, limit));
+    release_lease(probe, acquired.lease.id);
+    write_json(result);
+    return outcome_exit(result.status);
+}
+
 function lease(section, node, seconds) {
     seconds = bounded_int(seconds, DEFAULT_LEASE_SECONDS, 1, LEASE_SECONDS_LIMIT);
     if (seconds == null) {
@@ -423,6 +446,8 @@ let mode = ARGV[0] || "";
 
 if (mode == "list")
     exit(list(ARGV[1]));
+else if (mode == "multi")
+    exit(multi(ARGV[1], ARGV[2]));
 else if (mode == "check")
     exit(check(ARGV[1], ARGV[2], ARGV[3], ARGV[4], ARGV[5], ARGV[6]));
 else if (mode == "lease")

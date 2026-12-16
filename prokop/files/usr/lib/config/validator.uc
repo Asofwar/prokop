@@ -1728,6 +1728,8 @@ function validate_rule(section, sections, context) {
     if (!rule_action_supported(action))
         fail_validation("Enabled rule '" + name + "' uses unsupported action '" + action + "'. Aborted.");
     validate_unsupported_legacy_matchers(section);
+    if (option(section, "scenario_group", "") != "" && action != "connection")
+        fail_validation("Scenario group requires a connection rule: " + name);
     validate_kill_switch_dns_exempt(section);
     validate_device_values(section);
 
@@ -2188,6 +2190,9 @@ function validate_runtime_config(context) {
     validate_runtime_mark_ranges_context(context);
     validate_source_network_interfaces(settings);
     validate_client_dns_intercept_exclusions(settings);
+    let native_error = require("config.native").validation_error(settings, sections);
+    if (native_error != null)
+        fail_validation(native_error + " Aborted.");
     let privacy_error = require("config.ai_privacy").validation_error(settings, sections, fixture_uci_data);
     if (privacy_error != null)
         fail_validation(privacy_error + " Aborted.");

@@ -1,3 +1,4 @@
+import { DomainUsage } from './domainUsage';
 import { formatRouteReason } from './routeReason';
 import { asText } from '../../../helpers/asText';
 import { isPageHidden } from '../../../helpers/isPageHidden';
@@ -609,6 +610,7 @@ function applyConnectionsPayload(payload: ClashConnectionsPayload) {
     ? payload.connections
     : [];
 
+  summary.observe(rawConnections, now);
   rawConnections.forEach((rawConnection) => {
     const id = normalizeString(rawConnection.id);
     if (!id) {
@@ -2107,7 +2109,92 @@ function showDeviceConnections(address: string) {
   renderConnections({ force: true });
 }
 
+const summary = new DomainUsage();
+function renderSummary() {
+  const box = document.getElementById('domain-summary');
+  if (!box) return;
+  let picker = box.querySelector('select');
+  if (!picker) {
+    picker = document.createElement('select');
+    picker.setAttribute('aria-label', _('Device address'));
+    const start = document.createElement('button'),
+      clear = document.createElement('button');
+    start.type = clear.type = 'button';
+    start.className = clear.className = 'btn';
+    start.textContent = _('Collect for 5 minutes');
+    clear.textContent = _('Clear');
+    start.onclick = () => {
+      if (picker?.value) {
+        summary.start(
+          picker.value,
+          [...activeConnections.values()],
+          Date.now(),
+        );
+        renderSummary();
+      }
+    };
+    clear.onclick = () => {
+      summary.clear();
+      renderSummary();
+    };
+    const note = document.createElement('p');
+    note.textContent = _(
+      'Domain traffic · sampled sing-box connections only. Short flows may be missed. Keep this page open.',
+    );
+    box.append(note, picker, start, clear, document.createElement('div'));
+  }
+  const ips = new Set([
+    ...getKnownSourceIps(),
+    ...(deviceTraffic?.devices || []).map((d) => d.address),
+  ]);
+  if (document.activeElement !== picker) {
+    const selected = picker.value;
+    picker.replaceChildren(
+      ...[...ips]
+        .filter(Boolean)
+        .sort()
+        .map((ip) => new Option(ip, ip, false, ip === selected)),
+    );
+  }
+  const result = box.lastElementChild;
+  if (!result) return;
+  result.replaceChildren();
+  if (!summary.address) return;
+  result.textContent = [
+    summary.address,
+    Math.max(0, Math.ceil((summary.until - Date.now()) / 1000)) + ' s',
+    summary.full ? _('Limit reached') : '',
+  ].join(' ');
+  const table = document.createElement('table');
+  table.className = 'table';
+  for (const cells of [
+    [
+      _('Domain'),
+      _('Outbound'),
+      _('Received'),
+      _('Sent'),
+      _('Flows'),
+      _('Last activity'),
+    ],
+    ...[...summary.rows.values()]
+      .sort((a, b) => b.rx + b.tx - a.rx - a.tx)
+      .map((r) => [
+        r.host || _('Unknown'),
+        r.path || '—',
+        prettyBytes(r.rx),
+        prettyBytes(r.tx),
+        String(r.flows),
+        new Date(r.last).toLocaleTimeString(),
+      ]),
+  ]) {
+    const row = table.insertRow();
+    for (const label of cells) row.insertCell().textContent = label;
+  }
+  result.append(table);
+}
+
 function renderDevices() {
+  renderSummary();
   const container = document.getElementById('monitoring-devices');
   const renderPanel = dependencies.renderDevicesPanel;
   if (!container || !monitoringMounted || !renderPanel) return;
@@ -2445,6 +2532,7 @@ function resetMonitoringState() {
   activeConnections.clear();
   closedConnections.clear();
   closingConnectionIds.clear();
+  summary.clear();
   routeUsage.reset();
   connectionRoutes = new Map();
   deviceTraffic = null;

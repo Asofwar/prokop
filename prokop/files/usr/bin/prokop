@@ -104,6 +104,9 @@ function show_help() {
     print("    get_ui_capabilities     Get lightweight UI capabilities in JSON format\n");
     print("    get_ui_state            Get lightweight UI service/action state in JSON format\n");
     print("    get_health_status       Get sanitized service and recovery health in JSON format\n");
+    print("    route_probe <host> [source]   Observe HTTPS and QUIC from this router\n");
+    print("    node_probe_multi <rule> <node>   Check observation URLs\n");
+    print("    scenario <action> [name] [json]   Manage named rule scenarios\n");
     print("    route_trace             Trace safe observed router routing stages\n");
     print("    node_probe_list [rule]  List the rules with a node probe and the nodes of each\n");
     print("    node_probe_check <rule> <node> [url] [expect] [min_bytes] [max_time]\n");
@@ -219,6 +222,9 @@ function command_spec(command) {
         get_ui_state: [ "service/ui.uc", "get-ui-state", 0 ],
         get_health_status: [ "diagnostics/health.uc", "get", 0 ],
         get_history: [ "diagnostics/health.uc", "history", 0 ],
+        route_probe: [ "diagnostics/route_trace.uc", "probe", 2 ],
+        node_probe_multi: [ "singbox/node_probe.uc", "multi", 2 ],
+        scenario: [ "config/scenarios.uc", "manage", 3 ],
         route_trace: [ "diagnostics/route_trace.uc", "trace", 4 ],
         device_policy_status: [ "diagnostics/alice.uc", "get-alice-devices", 0 ],
         priority_health: [ "singbox/priority.uc", "health-status", 0 ],

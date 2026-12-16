@@ -6934,3 +6934,147 @@ msgstr "Неизвестный профиль приватности"
 
 msgid "Use remote proxy servers only. Remove network interfaces from this rule."
 msgstr "Используйте только удалённые прокси. Уберите сетевые интерфейсы из этого правила."
+
+msgid "Domain address mode"
+msgstr "Режим адресации доменов"
+
+msgid "Native (real IP addresses)"
+msgstr "Native (реальные IP-адреса)"
+
+msgid "Native uses real IPs with router DNS. Lists, device filters and VPN kill-switch are supported. Shared IPs may affect other sites. Port filters and privacy profiles require FakeIP."
+msgstr "Native возвращает реальные IP через DNS роутера. Поддерживаются списки, фильтры устройств и VPN kill-switch. Общие IP могут влиять на другие сайты. Для фильтров портов и профилей приватности нужен FakeIP."
+
+msgid "Native requires router DNS and cannot be combined with a privacy profile."
+msgstr "Для Native нужен DNS роутера. Режим несовместим с профилем приватности."
+
+msgid "All targets must pass"
+msgstr "Успешны все проверки"
+
+msgid "Apply scenario"
+msgstr "Применить сценарий"
+
+msgid "At least one target must pass"
+msgstr "Достаточно одной успешной проверки"
+
+msgid "Automatic return"
+msgstr "Автоматический возврат"
+
+msgid "Check HTTPS and QUIC"
+msgstr "Проверить HTTPS и QUIC"
+
+msgid "Check targets"
+msgstr "Проверить адреса"
+
+msgid "Client IP (calculation only)"
+msgstr "IP клиента (только для расчёта)"
+
+msgid "Delete scenario"
+msgstr "Удалить сценарий"
+
+msgid "Enable node probe and set observation URLs in the rule. Priority and URLTest continue using their own checks."
+msgstr "Включите проверку узла и укажите URL в правиле. Priority и URLTest продолжат использовать свои проверки."
+
+msgid "Keep group"
+msgstr "Сохранить группу"
+
+msgid "Keep state"
+msgstr "Сохранить состояние"
+
+msgid "Load nodes"
+msgstr "Загрузить узлы"
+
+msgid "Manual return"
+msgstr "Ручной возврат"
+
+msgid "New scenario"
+msgstr "Новый сценарий"
+
+msgid "No probe nodes available"
+msgstr "Нет доступных узлов для проверки"
+
+msgid "Observation URLs and HTTP codes"
+msgstr "URL для наблюдения и коды HTTP"
+
+msgid "Observation policy"
+msgstr "Условие успеха"
+
+msgid "Outbound not confirmed"
+msgstr "Выход не подтверждён"
+
+msgid "Preview changes"
+msgstr "Посмотреть изменения"
+
+msgid "Restore changed options"
+msgstr "Вернуть изменённые параметры"
+
+msgid "Router probes and node checks"
+msgstr "Проверка маршрута с роутера и проверка узлов"
+
+msgid "Rule scenarios"
+msgstr "Сценарии правил"
+
+msgid "Save scenario"
+msgstr "Сохранить сценарий"
+
+msgid "Scenario name"
+msgstr "Название сценария"
+
+msgid "The client IP only affects the calculation. A missing connection does not prove direct access."
+msgstr "IP клиента влияет только на расчёт. Отсутствие записи о соединении не подтверждает прямой выход."
+
+msgid "Unavailable"
+msgstr "Недоступно"
+
+msgid "Up to five targets, e.g. https://example.org/file 200,206. Run in Diagnostics. Priority and URLTest selection stays unchanged."
+msgstr "До пяти адресов, например https://example.org/file 200,206. Запуск в разделе «Диагностика». Проверка не меняет выбор Priority и URLTest."
+
+msgid "Collect for 5 minutes"
+msgstr "Собирать 5 минут"
+
+msgid "Device address"
+msgstr "Адрес устройства"
+
+msgid "Flows"
+msgstr "Потоки"
+
+msgid "Last activity"
+msgstr "Последняя активность"
+
+msgid "Limit reached"
+msgstr "Достигнут лимит"
+
+msgid "Domain traffic · sampled sing-box connections only. Short flows may be missed. Keep this page open."
+msgstr "Трафик доменов по выборке соединений sing-box. Короткие потоки могут не попасть в выборку. Оставьте страницу открытой."
+
+msgid "A changed setting was edited again. Resolve the conflict before restoring."
+msgstr "Параметр изменён после запуска сценария. Устраните конфликт перед возвратом."
+
+msgid "Configuration changed. Preview again."
+msgstr "Конфигурация изменилась. Проверьте изменения ещё раз."
+
+msgid "Apply pending changes or wait for tuning to finish."
+msgstr "Примените отложенные изменения или дождитесь завершения настройки."
+
+msgid "The selected group is missing or permits a direct fallback."
+msgstr "Выбранная группа удалена или допускает резервный прямой выход."
+
+msgid "This change conflicts with a kill-switch."
+msgstr "Изменение несовместимо с kill-switch."
+
+msgid "The router management service is unavailable."
+msgstr "Служба управления роутером недоступна."
+
+msgid "No changes"
+msgstr "Нет изменений"
+
+msgid "Missing or duplicate rule"
+msgstr "Правило отсутствует или указано дважды"
+
+msgid "Name already used or scenario limit reached"
+msgstr "Имя занято или достигнут лимит сценариев"
+
+msgid "Outbound"
+msgstr "Выход"
+
+msgid "Default"
+msgstr "По умолчанию"

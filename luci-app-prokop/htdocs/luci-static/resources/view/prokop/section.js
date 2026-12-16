@@ -9618,6 +9618,32 @@ function createSectionContent(section) {
   o.modalonly = true;
   o.depends("action", "connection");
 
+  o = section.taboption(
+    "target",
+    form.DynamicList,
+    "probe_targets",
+    _("Observation URLs and HTTP codes"),
+    _(
+      "Up to five targets, e.g. https://example.org/file 200,206. Run in Diagnostics. Priority and URLTest selection stays unchanged.",
+    ),
+  );
+  o.modalonly = true;
+  o.depends({ action: "connection", node_probe: "1" });
+  o.validate = (_id, v) =>
+    !v ||
+    /^https?:\/\/\S+\s+[1-5]\d{2}(,[1-5]\d{2})*$/.test(v) ||
+    _("Invalid value");
+  o = section.taboption(
+    "target",
+    form.ListValue,
+    "probe_policy",
+    _("Observation policy"),
+  );
+  o.value("all", _("All targets must pass"));
+  o.value("any", _("At least one target must pass"));
+  o.modalonly = true;
+  o.depends({ action: "connection", node_probe: "1" });
+
   // Issue #10: an application check of the nodes for Priority groups and
   // the pin guard (singbox/probe_verdict.uc); off by default.
   o = section.taboption(
@@ -9977,6 +10003,42 @@ function createSectionContent(section) {
     return killswitch.createSectionStatus(section_id);
   };
 
+  const dnsMode = section.taboption(
+    "advanced",
+    form.ListValue,
+    "dns_mode",
+    _("Domain address mode"),
+    _(
+      "Native uses real IPs with router DNS. Lists, device filters and VPN kill-switch are supported. Shared IPs may affect other sites. Port filters and privacy profiles require FakeIP.",
+    ),
+  );
+  dnsMode.value("fakeip", "FakeIP");
+  dnsMode.value("native", _("Native (real IP addresses)"));
+  dnsMode.default = "fakeip";
+  dnsMode.modalonly = true;
+  dnsMode.write = function (section_id, value) {
+    if (value === "fakeip") uci.unset(UCI_PACKAGE, section_id, this.option);
+    else uci.set(UCI_PACKAGE, section_id, this.option, value);
+  };
+  dnsMode.checkBeforeSave = function (section_id) {
+    if (
+      this.formvalue(section_id) !== "native" ||
+      !modalRuleEnabled(this, section_id)
+    )
+      return true;
+    const privacy = this.section.formvalue(section_id, "ai_privacy");
+    if (
+      (privacy && privacy !== "off") ||
+      backendFlag("settings", "dont_touch_dhcp")
+    )
+      return _(
+        "Native requires router DNS and cannot be combined with a privacy profile.",
+      );
+    return true;
+  };
+  killswitch.KILL_SWITCH_ACTIONS.forEach((action) =>
+    dnsMode.depends("action", action),
+  );
   addAiPrivacyOptions(section);
 
   o = section.taboption(

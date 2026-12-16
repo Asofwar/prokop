@@ -1611,8 +1611,8 @@ function normalize_detect_server_country_method(value) {
     return "flag_emoji";
 }
 
-function dnsmasq_signature_body(settings, dnsmasq, legacy_dnsmasq_present) {
-    let body = "";
+function dnsmasq_signature_body(settings, dnsmasq, legacy_dnsmasq_present, sections) {
+    let body = require("config.native").signature(sections);
 
     body = signature_add_value(body, "settings.dont_touch_dhcp", dont_touch_dhcp_value(settings));
     body = signature_add_value(body, "dhcp.@dnsmasq[0].server", option(dnsmasq, "server", ""));
@@ -1710,6 +1710,8 @@ function nft_runtime_signature_body(settings, sections) {
 
         let action = option(section, "action", "");
         body = signature_add_value(body, "rule." + name + ".action", action);
+        if (section.dns_mode == "native")
+            body = signature_add_value(body, "rule." + name + ".native", require("config.native").nft_signature(section));
         if (first_packets && queue_limit.kind_of(action) != null)
             body = signature_add_value(body, "rule." + name + ".queue_limits", queue_limit.describe(queue_limit.section_limits(action, section)));
         if (action == "dns") {
@@ -2072,11 +2074,15 @@ function append_sing_box_rule_signature_body(body, section, sections) {
             body = signature_add_value(body, prefix + ".pin_guard", "1");
         // Include the domain set so a package update that changes it also
         // refreshes sing-box and the saved kill-switch DNS protection.
+        if (section.dns_mode == "native")
+            body = signature_add_value(body, prefix + ".dns_mode", require("config.native").nft_signature(section));
         let privacy_domains = section.ai_privacy ? require("config.ai_privacy").domains(section) : [];
         if (length(privacy_domains))
             body = signature_add_value(body, prefix + ".ai_privacy", join(",", privacy_domains));
         // Issue #8: the node probe adds a selector and an inbound; only when
         // on, so other rules keep their signature.
+        if (option(section, "scenario_group", "") != "")
+            body = signature_add_value(body, prefix + ".scenario_group", option(section, "scenario_group", ""));
         if (bool_option_value(section, "node_probe", false) == "1")
             body = signature_add_value(body, prefix + ".node_probe", "1");
         // Issue #10: the application check of the rule, read by the Priority
@@ -2353,7 +2359,7 @@ function reload_state_values_from_sources(format, settings, sections, dnsmasq, l
     return {
         format: as_string(format),
         service_trigger_signature: signature_hash(service_trigger_signature_body(settings)),
-        dnsmasq_signature: signature_hash(dnsmasq_signature_body(settings, dnsmasq, legacy_dnsmasq_present)),
+        dnsmasq_signature: signature_hash(dnsmasq_signature_body(settings, dnsmasq, legacy_dnsmasq_present, sections)),
         sing_box_signature: signature_hash(sing_box_signature_body(settings, sections, mwan3_active_value)),
         nft_signature: signature_hash(nft_runtime_signature_body(settings, sections)),
         zapret_queue_signature: signature_hash(action_queue_signature_body(sections, "zapret", "zapret_queue.section")),
@@ -2728,10 +2734,10 @@ else if (mode == "service-trigger-signature-fixture") {
     exit(print_signature_hash(service_trigger_signature_body(fixture_settings(data))) ? 0 : 1);
 }
 else if (mode == "dnsmasq-signature")
-    exit(print_signature_hash(dnsmasq_signature_body(uci_settings(), uci_dnsmasq(), uci_exists("dhcp.prokop"))) ? 0 : 1);
+    exit(print_signature_hash(dnsmasq_signature_body(uci_settings(), uci_dnsmasq(), uci_exists("dhcp.prokop"), uci_sections("section"))) ? 0 : 1);
 else if (mode == "dnsmasq-signature-fixture") {
     let data = fixture_data(ARGV[1]);
-    exit(print_signature_hash(dnsmasq_signature_body(fixture_settings(data), fixture_dnsmasq(data), fixture_legacy_dnsmasq_present(data))) ? 0 : 1);
+    exit(print_signature_hash(dnsmasq_signature_body(fixture_settings(data), fixture_dnsmasq(data), fixture_legacy_dnsmasq_present(data), fixture_section_list(data))) ? 0 : 1);
 }
 else if (mode == "sing-box-signature")
     exit(print_signature_hash(sing_box_signature_body(uci_settings(), uci_sections("section"), mwan3_active())) ? 0 : 1);

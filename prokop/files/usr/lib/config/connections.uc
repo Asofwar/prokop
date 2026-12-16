@@ -495,6 +495,8 @@ function rule_condition_csv(section, key, kind) {
 }
 
 function has_dns_matchers(section) {
+    if (section.dns_mode == "native" && option(section, "remote_domain_lists", "") != "")
+        return true;
     return rule_condition_csv(section, "domain", "domains") != "" ||
         rule_condition_csv(section, "domain_suffix", "domains") != "" ||
         rule_condition_csv(section, "domain_keyword", "generic") != "" ||
