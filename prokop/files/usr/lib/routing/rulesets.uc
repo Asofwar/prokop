@@ -159,15 +159,49 @@ function write_optional_lines(path, lines) {
         exit(1);
 }
 
-function import_plain_list(plain_path, ruleset_path, key, kind, chunk_size_text, invalid_path, counts_path) {
-    let data = fs.readfile(plain_path);
-    if (data == null)
-        exit(1);
+// Optional 3.x worker. It only reads plain_path, never the live rule set.
+// Keep reports and non-standard rule keys on the original code path.
+function rust_plain_values(path, key, kind, size) {
+    let worker = getenv("PROKOP_RUST_CORE") || "/usr/libexec/prokop-core";
+    if (substr(worker, 0, 1) != "/" || !fs.access(worker, "x") ||
+        !((kind == "domains" && key == "domain_suffix") || (kind == "subnets" && key == "ip_cidr")) ||
+        fs.stat(path)?.type != "file")
+        return null;
 
+    let args = [ worker, "plain-v1", kind, "" + size, path ];
+    let pipe = fs.popen(require("core.common").shell_command(args), "r");
+    if (!pipe)
+        return null;
+    let raw = pipe.read("all");
+    if (pipe.close() != 0 || !raw)
+        return null;
+    let result = json_decode_text(raw);
+    if (type(result) != "object" || result.version !== 1 || result.kind !== kind ||
+        type(result.values) != "array" || result.count !== length(result.values))
+        return null;
+    for (let item in result.values)
+        if (type(item) != "string" || item == "")
+            return null;
+    return result.values;
+}
+
+function import_plain_list(plain_path, ruleset_path, key, kind, chunk_size_text, invalid_path, counts_path) {
     let chunk_size = int(chunk_size_text || 5000);
     if (chunk_size < 1)
         chunk_size = 5000;
 
+    if (!invalid_path && !counts_path) {
+        let values = rust_plain_values(plain_path, key, kind, chunk_size);
+        if (values != null) {
+            if (length(values))
+                patch_source_values(ruleset_path, key, values);
+            return;
+        }
+    }
+
+    let data = fs.readfile(plain_path);
+    if (data == null)
+        exit(1);
     let chunk = [];
     let invalid = [];
     let counts = [];

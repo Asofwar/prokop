@@ -19,3 +19,5 @@ ops/deployed-nginx/
 
 # Hardware validation evidence stays outside tracked source
 hardware-validation-*/
+
+/rust/target/

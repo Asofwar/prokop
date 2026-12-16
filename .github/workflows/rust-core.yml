@@ -1,0 +1,59 @@
+name: Rust core
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [prokop-3.0-rust]
+  pull_request:
+    paths:
+      - 'rust/**'
+      - 'prokop/files/usr/lib/routing/rulesets.uc'
+      - '.github/workflows/rust-core.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-core-${{ github.workflow }}-${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch' && github.ref != 'refs/heads/main')) && (github.event.pull_request.number || github.ref) || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  # The main branch and pull requests already get the regular backend checks.
+  compatibility:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/backend-ci.yml
+
+  worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5.0.0
+      - uses: ./.github/actions/setup-ucode
+      - name: Check the dependency-free worker
+        working-directory: rust
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          shellcheck tests/*.sh
+      - name: Build static Linux workers
+        working-directory: rust
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+        run: |
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+          cargo build --release --locked --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
+      - name: Compare imports and exercise the sing-box generator
+        run: |
+          export PROKOP_RUST_CORE="$PWD/rust/target/x86_64-unknown-linux-musl/release/prokop-core"
+          bash rust/tests/parity.sh "$PROKOP_RUST_CORE"
+          bash tests/domain_ip_lists_rebuild.sh
+          bash tests/list_transaction_failures.sh
+          bash tests/native_dns.sh
+      - uses: actions/upload-artifact@v4.6.2
+        with:
+          name: prokop-core-linux-musl
+          path: rust/target/*-unknown-linux-musl/release/prokop-core
+          if-no-files-found: error
+          retention-days: 5

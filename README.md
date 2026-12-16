@@ -249,6 +249,8 @@ wget -qO- https://asofwar.github.io/prokop/install.sh | sh
 
 ## Для разработчиков
 
+В ветке 3.0 [ядро на Rust](rust/README.md) ускоряет импорт текстовых списков. LuCI, UCI и отдельный процесс sing-box сохраняются. Без установленного обработчика работает прежний импорт на ucode.
+
 <details>
 <summary>Структура репозитория, тесты и выпуск релизов</summary>
 
