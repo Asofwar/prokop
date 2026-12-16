@@ -110,7 +110,9 @@ function host(value) {
     if (colon < 0)
         return value_authority;
 
-    return rindex(value_authority, ":") == colon ? substr(value_authority, 0, colon) : value_authority;
+    // On some ucode versions rindex(":8443", ":") misses index 0.
+    // Only a second colon makes this an unbracketed IPv6 address.
+    return index(substr(value_authority, colon + 1), ":") < 0 ? substr(value_authority, 0, colon) : value_authority;
 }
 
 function port(value) {

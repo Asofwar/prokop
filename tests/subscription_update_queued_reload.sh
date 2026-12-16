@@ -111,6 +111,14 @@ if (mode == "configure-service" || mode == "prepare-config-stage" ||
 exit(64);
 '
 
+# Exercise a normal restart with hot updates disabled explicitly. A missing
+# provider module also returns failure but would hide a broken test setup.
+write_stub "$FAKE_LIB/singbox/providers.uc" "$stub_header"'
+let mode = as_string(ARGV[0]);
+record("singbox/providers:" + mode);
+exit(mode == "requested" ? 1 : 64);
+'
+
 for module in priority dns_failover; do
   write_stub "$FAKE_LIB/singbox/$module.uc" "$stub_header"'
 let mode = as_string(ARGV[0]);
@@ -150,7 +158,10 @@ run_update() {
     ucode -L "$REAL_LIB" "$UPDATES_UC" subscription-update-if-due
 }
 
-applied() { grep -qx 'service/state:start-managed-sing-box-runtime' "$WORK_DIR/calls.log"; }
+applied() {
+  grep -qx 'singbox/providers:requested' "$WORK_DIR/calls.log" &&
+    grep -qx 'service/state:start-managed-sing-box-runtime' "$WORK_DIR/calls.log"
+}
 recorded() { [ "$(cat "$RELOAD_STATE" 2>/dev/null)" = current ]; }
 drained() { grep -qx 'service/state:run-pending-reload-if-requested' "$WORK_DIR/calls.log"; }
 

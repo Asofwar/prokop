@@ -249,7 +249,7 @@ wget -qO- https://asofwar.github.io/prokop/install.sh | sh
 
 ## Для разработчиков
 
-В ветке 3.0 [ядро на Rust](rust/README.md) ускоряет импорт текстовых списков. LuCI, UCI и отдельный процесс sing-box сохраняются. Без установленного обработчика работает прежний импорт на ucode.
+В ветке 3.0 [ядро на Rust](rust/README.md) обрабатывает списки и подписки, готовит данные для nftables и сравнивает обновления с рабочим кэшем. LuCI, UCI и отдельный процесс sing-box сохраняются. Без дополнительного пакета `prokop-core` эти операции выполняет ucode.
 
 <details>
 <summary>Структура репозитория, тесты и выпуск релизов</summary>
@@ -257,6 +257,7 @@ wget -qO- https://asofwar.github.io/prokop/install.sh | sh
 | Каталог | Что внутри |
 |---|---|
 | `prokop/` | пакет `prokop`: бэкенд на ucode и shell, init-скрипт, правила nftables |
+| `rust/` | ядро `prokop-core`, тесты совместимости и сборка тестовых пакетов OpenWrt |
 | `luci-app-prokop/` | LuCI-приложение, права rpcd, русский перевод |
 | `fe-app-prokop/` | TypeScript-часть интерфейса (сборка в `main.js`) |
 | `install.sh`, `build.sh` | установщик и сборка пакетов `ipk`/`apk` |

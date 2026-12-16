@@ -62,12 +62,24 @@ function inherit_names(previous, next) {
     return next;
 }
 
-function preserve_file(previous_path, next_path) {
+function write_feed(path, feed) {
+    return common.write_private_json_file(path, feed) > 0;
+}
+
+function preserve_file(previous_path, next_path, legacy_only) {
+    let paths = [ next_path ];
+    if (fs.stat(previous_path))
+        push(paths, previous_path);
+    let result = legacy_only ? null : common.rust_result("aliases-v1", [], paths);
+    if (result?.kind === "aliases" && type(result.feed?.outbounds) == "array" &&
+        result.count === length(result.feed.outbounds) && result.count > 0)
+        return write_feed(next_path, result.feed);
+
     let next = common.read_json_file(next_path);
     if (type(next) != "object")
         return false;
     next = inherit_names(common.read_json_file(previous_path), next);
-    return fs.writefile(next_path, sprintf("%J", next) + "\n") != null;
+    return write_feed(next_path, next);
 }
 
 return { connection_key, names, inherit_names, preserve_file };

@@ -1,21 +1,27 @@
-//! Read-only worker. The ucode caller owns the rule set and all writes.
+//! Read-only helper. The ucode caller owns all writes and service changes.
 #![forbid(unsafe_code)]
 
-use std::env;
-use std::fs::File;
-use std::io::{self, BufRead, BufReader, BufWriter, Write};
-use std::net::{Ipv4Addr, Ipv6Addr};
-use std::process::ExitCode;
+mod domain;
+mod files;
+mod ip;
+mod links;
+mod plain;
+mod ports;
+mod ruleset;
+mod subscription;
 
-#[derive(Clone, Copy)]
-enum Kind {
-    Domains,
-    Subnets,
-}
+use serde_json::Value;
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::process::ExitCode;
 
 #[derive(Debug)]
 enum Error {
+    Usage,
     Unsupported,
+    TooLarge,
+    InvalidGzip,
     Io,
 }
 
@@ -25,178 +31,268 @@ impl From<io::Error> for Error {
     }
 }
 
-fn domain(s: &str) -> Result<bool, Error> {
-    let name = s.strip_prefix('.').unwrap_or(s);
-    if name.len() > 253 {
-        return Ok(false);
-    }
-    for label in name.split('.') {
-        // The legacy encoder retries a leading hyphen through punycode.
-        if label.starts_with('-') {
-            return Err(Error::Unsupported);
+// json-c on the router has a lower depth limit and truncates keys at NUL.
+fn compatible_json(value: &Value, depth: u8) -> bool {
+    depth < 32
+        && match value {
+            Value::Object(obj) => obj
+                .iter()
+                .all(|(key, v)| !key.contains('\0') && compatible_json(v, depth + 1)),
+            Value::Array(arr) => arr.iter().all(|v| compatible_json(v, depth + 1)),
+            _ => true,
         }
-        if label.is_empty()
-            || label.len() > 63
-            || label.ends_with('-')
-            || !label
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || c == b'-')
-        {
-            return Ok(false);
-        }
-    }
-    Ok(true)
 }
 
-fn subnet(s: &str) -> Result<bool, Error> {
-    let (addr, prefix) = match s.split_once('/') {
-        Some((a, p)) => (a, Some(p)),
-        None => (s, None),
-    };
-    let v6 = addr.contains(':');
-    if v6 && addr.contains('.') {
-        // Embedded IPv4 has different legacy decimal and placement rules.
+fn read_json(path: &OsString) -> Result<Value, Error> {
+    let file = File::open(path)?;
+    let value = serde_json::from_reader(BufReader::new(file)).map_err(|_| Error::Unsupported)?;
+    if !compatible_json(&value, 0) {
         return Err(Error::Unsupported);
     }
-    if let Some(p) = prefix {
-        if p.len() > 1 && p.starts_with('0') {
-            return if v6 {
-                Err(Error::Unsupported)
-            } else {
-                Ok(false)
-            };
-        }
-        if !p.bytes().all(|b| b.is_ascii_digit())
-            || !matches!(p.parse::<u8>(), Ok(n) if n <= if v6 {128} else {32})
-        {
-            return Ok(false);
-        }
-    }
-    if v6 {
-        return Ok(addr.parse::<Ipv6Addr>().is_ok());
-    }
-    let addr = if prefix.is_none() {
-        addr.strip_suffix('.').unwrap_or(addr)
-    } else {
-        addr
-    };
-    Ok(addr.parse::<Ipv4Addr>().is_ok())
+    Ok(value)
 }
 
-fn normalize(mut input: impl BufRead, kind: Kind, chunk: usize) -> Result<Vec<String>, Error> {
-    let mut values = Vec::new();
-    let mut line = String::new();
-    loop {
-        line.clear();
-        if input.read_line(&mut line)? == 0 {
-            break;
-        }
-        if !line.is_ascii() || line.contains(['\0', '\x0b', '\x0c']) {
-            return Err(Error::Unsupported);
-        }
-        let s = line.trim_matches([' ', '\t', '\n', '\r']);
-        match kind {
-            Kind::Domains if domain(s)? => values.push(s.to_ascii_lowercase()),
-            Kind::Subnets if subnet(s)? => values.push(s.to_owned()),
-            _ => {}
-        }
-    }
-    // The first insertion preserves input order. Any subsequent insertion
-    // in 2.x sorts and deduplicates the union of all chunks.
-    if values.len() > chunk {
-        values.sort_unstable();
-        values.dedup();
-    }
-    Ok(values)
-}
-
-fn run(kind: Kind, chunk: usize, file: &std::ffi::OsStr) -> Result<(), Error> {
-    let values = normalize(BufReader::new(File::open(file)?), kind, chunk)?;
+fn reply(value: &Value) -> Result<(), Error> {
     let mut out = BufWriter::new(io::stdout().lock());
-    let key = match kind {
-        Kind::Domains => "domains",
-        Kind::Subnets => "subnets",
-    };
-    write!(
-        out,
-        "{{\"version\":1,\"kind\":\"{key}\",\"count\":{},\"values\":[",
-        values.len()
-    )?;
-    // Only validated ASCII labels and IP literals reach this writer.
-    for (i, value) in values.iter().enumerate() {
-        if i != 0 {
-            out.write_all(b",")?;
-        }
-        write!(out, "\"{value}\"")?;
-    }
-    writeln!(out, "]}}")?;
+    serde_json::to_writer(&mut out, value).map_err(|_| Error::Io)?;
+    writeln!(out)?;
     out.flush()?;
     Ok(())
 }
 
-fn main() -> ExitCode {
-    let args: Vec<_> = env::args_os().collect();
-    if args.len() != 5 || args[1] != "plain-v1" {
-        eprintln!("usage: prokop-core plain-v1 <domains|subnets> <chunk-size> <file>");
-        return ExitCode::from(2);
-    }
-    let kind = match args[2].to_str() {
-        Some("domains") => Kind::Domains,
-        Some("subnets") => Kind::Subnets,
-        _ => return ExitCode::from(2),
-    };
-    let Some(chunk) = args[3]
-        .to_str()
+fn chunk_size(size: &OsString) -> Result<usize, Error> {
+    size.to_str()
         .and_then(|s| s.parse::<usize>().ok())
         .filter(|n| *n > 0)
-    else {
-        return ExitCode::from(2);
-    };
-    match run(kind, chunk, &args[4]) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(Error::Unsupported) => ExitCode::from(3),
-        Err(Error::Io) => ExitCode::FAILURE,
+        .ok_or(Error::Usage)
+}
+
+// ucode writes exactly this many bytes through an anonymous pipe. Read
+// before writing any result, even if the input exceeds the pipe capacity.
+fn private_input(size: &OsString) -> Result<String, Error> {
+    let size = size
+        .to_str()
+        .and_then(|s| s.parse::<u64>().ok())
+        .ok_or(Error::Usage)?;
+    let mut input = String::new();
+    let mut out = io::stdout().lock();
+    writeln!(out, "ready")?;
+    out.flush()?;
+    if io::stdin().lock().take(size).read_to_string(&mut input)? as u64 != size {
+        return Err(Error::Io);
+    }
+    Ok(input)
+}
+
+// ucode prints doubles with 14 significant digits. Integer-valued
+// doubles keep ".0" so 1 and 1.0 remain distinct in a runtime signature.
+fn double_text(value: f64) -> String {
+    let scientific = format!("{value:.13e}");
+    let (digits, power) = scientific.split_once('e').unwrap();
+    let power = power.parse::<i32>().unwrap();
+    if !(-4..14).contains(&power) {
+        let digits = digits.trim_end_matches('0').trim_end_matches('.');
+        return format!("{digits}e{power:+03}");
+    }
+    let decimals = (13 - power) as usize;
+    let mut result = format!("{value:.decimals$}");
+    if decimals == 0 {
+        result.push_str(".0");
+    } else {
+        result.truncate(result.trim_end_matches('0').len());
+        if result.ends_with('.') {
+            result.push('0');
+        }
+    }
+    result
+}
+
+// The ucode formatter puts spaces inside arrays and objects. Their exact
+// spelling matters for generic patch-source sorting and diagnostic lines.
+fn json_text(v: &Value) -> String {
+    match v {
+        Value::Number(n) if n.is_f64() => double_text(n.as_f64().unwrap()),
+        Value::Array(a) if a.is_empty() => "[ ]".into(),
+        Value::Object(o) if o.is_empty() => "{ }".into(),
+        Value::Array(a) => format!(
+            "[ {} ]",
+            a.iter().map(json_text).collect::<Vec<_>>().join(", ")
+        ),
+        Value::Object(o) => format!(
+            "{{ {} }}",
+            o.iter()
+                .map(|(k, v)| format!("{}: {}", Value::String(k.clone()), json_text(v)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        _ => v.to_string(),
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn boundary_counts_valid_entries_before_deduplication() {
-        let input = b".Z.test\r\n*.bad\nz.test\n.Z.TEST\n";
-        assert_eq!(
-            normalize(&input[..], Kind::Domains, 3).unwrap(),
-            [".z.test", "z.test", ".z.test"]
-        );
-        assert_eq!(
-            normalize(&input[..], Kind::Domains, 2).unwrap(),
-            [".z.test", "z.test"]
-        );
+fn as_string(v: &Value) -> std::borrow::Cow<'_, str> {
+    match v {
+        Value::String(s) => s.as_str().into(),
+        Value::Null => "".into(),
+        _ => json_text(v).into(),
     }
+}
 
-    #[test]
-    fn ascii_labels() {
-        assert!(domain(&"a".repeat(63)).unwrap());
-        assert!(!domain(&"a".repeat(64)).unwrap());
-        for s in [".", "a..b", "ab-", "a.test.", "a\"b", "x\\y"] {
-            assert!(!domain(s).unwrap());
+fn source(paths: &[OsString]) -> Result<Value, Error> {
+    match paths {
+        [] => Ok(Value::Null),
+        [file] => read_json(file),
+        _ => Err(Error::Usage),
+    }
+}
+
+fn private_json(size: &OsString) -> Result<Value, Error> {
+    let v = serde_json::from_str(&private_input(size)?).map_err(|_| Error::Unsupported)?;
+    if !compatible_json(&v, 0) {
+        return Err(Error::Unsupported);
+    }
+    Ok(v)
+}
+
+fn run(args: &[OsString]) -> Result<(), Error> {
+    match args {
+        [cmd, size] if cmd == "serialize-v1" => {
+            reply(&serde_json::json!({"version":1,"kind":"serialize",
+            "link":links::share::serialize(&private_json(size)?).unwrap_or_default()}))
         }
-        assert!(matches!(domain("-test"), Err(Error::Unsupported)));
-        assert!(matches!(
-            normalize("example.org\nпример.рф".as_bytes(), Kind::Domains, 1),
-            Err(Error::Unsupported)
-        ));
+        [cmd, mode, path] if cmd == "share-v1" => match mode.to_str() {
+            Some("file") => reply(&links::share::populate(read_json(path)?)?),
+            Some("data") => reply(&links::share::links(&private_json(path)?)?),
+            _ => Err(Error::Usage),
+        },
+        [cmd, mode, files @ ..] if cmd == "metadata-v1" => reply(&subscription::metadata::read(
+            mode.to_str().ok_or(Error::Usage)?,
+            files,
+        )?),
+        [cmd, file] if cmd == "warning-v1" => {
+            reply(&subscription::metadata::warning(&read_json(file)?)?)
+        }
+        [cmd, size] if cmd == "source-v1" => {
+            reply(&subscription::metadata::source(&private_input(size)?))
+        }
+        [cmd, size] if cmd == "fragment-v1" => {
+            reply(&subscription::metadata::fragment(&private_input(size)?))
+        }
+        [cmd, next, previous @ ..] if cmd == "aliases-v1" => {
+            reply(&subscription::aliases(source(previous)?, read_json(next)?)?)
+        }
+        [cmd, size] if cmd == "link-v1" => reply(&links::single(&private_input(size)?)),
+        [cmd, mode, limit, kind, file, rest @ ..] if cmd == "prepare-v1" => {
+            let scheduled = match mode.to_str() {
+                Some("named") => false,
+                Some("without-names") => true,
+                _ => return Err(Error::Usage),
+            };
+            let (headers, previous) = match (kind.to_str(), rest) {
+                (Some("headers"), [header, previous @ ..]) => (Some(header.as_os_str()), previous),
+                (Some("no-headers"), previous) => (None, previous),
+                _ => return Err(Error::Usage),
+            };
+            subscription::content::prepare(
+                file,
+                headers,
+                source(previous)?,
+                scheduled,
+                chunk_size(limit)? as u64,
+            )
+        }
+        [cmd, mode, limit, file] if cmd == "normalize-v1" => subscription::content::normalize(
+            mode.to_str().ok_or(Error::Usage)?,
+            file,
+            chunk_size(limit)? as u64,
+        ),
+        [cmd, limit, file] if cmd == "gunzip-v1" => {
+            subscription::content::gunzip(file, chunk_size(limit)? as u64)
+        }
+        [cmd, kind, size, file] if cmd == "plain-v1" => reply(&plain::values(
+            plain::Kind::parse(kind)?,
+            chunk_size(size)?,
+            file,
+        )?),
+        [cmd, kind, key, size, mode, file, existing @ ..] if cmd == "import-v1" => {
+            let report = match mode.to_str() {
+                Some("report") => true,
+                Some("quiet") => false,
+                _ => return Err(Error::Usage),
+            };
+            reply(&plain::import(
+                plain::Kind::parse(kind)?,
+                key.to_str().ok_or(Error::Usage)?,
+                chunk_size(size)?,
+                report,
+                file,
+                source(existing)?,
+            )?)
+        }
+        [cmd, key, existing @ .., size] if cmd == "patch-v1" => {
+            let values =
+                serde_json::from_str(&private_input(size)?).map_err(|_| Error::Unsupported)?;
+            let key = key.to_str().ok_or(Error::Usage)?;
+            let mut out = serde_json::json!({"version":1,"kind":"patch","key":key});
+            out["source"] = plain::patch(source(existing)?, key, values, usize::MAX);
+            reply(&out)
+        }
+        [cmd, file] if cmd == "extract-v1" => reply(&ruleset::extract(&read_json(file)?)),
+        [cmd, file] if cmd == "split-v1" => reply(&files::split(file)?),
+        [cmd, format, size, file] if cmd == "chunks-v1" => reply(&files::chunks(
+            file,
+            format.to_str().ok_or(Error::Usage)?,
+            chunk_size(size)?,
+            None,
+        )?),
+        [cmd, format, ports, size, file] if cmd == "batch-v1" => reply(&files::chunks(
+            file,
+            format.to_str().ok_or(Error::Usage)?,
+            chunk_size(size)?,
+            Some(ports.to_str().ok_or(Error::Usage)?),
+        )?),
+        [cmd, file] if cmd == "info-v1" => reply(&ruleset::info(&read_json(file)?)),
+        [cmd, mode, ports, ranges, file] if cmd == "nft-v1" => {
+            let mode = mode.to_str().ok_or(Error::Usage)?;
+            if !matches!(mode, "capture" | "bypass") {
+                return Err(Error::Usage);
+            }
+            let parse = |arg: &OsString| {
+                serde_json::from_str(arg.to_str().ok_or(Error::Usage)?)
+                    .map_err(|_| Error::Unsupported)
+            };
+            reply(&ruleset::nft(
+                &read_json(file)?,
+                mode,
+                &parse(ports)?,
+                &parse(ranges)?,
+            )?)
+        }
+        [cmd, mode, left, right] if cmd == "compare-v1" => {
+            let ignore_names = match mode.to_str() {
+                Some("named") => false,
+                Some("without-names") => true,
+                _ => return Err(Error::Usage),
+            };
+            let equal = subscription::signature(read_json(left)?, ignore_names)?
+                == subscription::signature(read_json(right)?, ignore_names)?;
+            reply(&serde_json::json!({"version":1, "kind":"compare", "equal":equal}))
+        }
+        [cmd, file] if cmd == "validate-v1" => {
+            let valid = subscription::valid(&read_json(file)?);
+            reply(&serde_json::json!({"version":1, "kind":"validate", "valid":valid}))
+        }
+        _ => Err(Error::Usage),
     }
+}
 
-    #[test]
-    fn preserve_address_spelling() {
-        let input =
-            b"10.0.0.1.\n10.0.0.1/32\n10.0.0.1/33\n001.0.0.1\n2001:DB8::F/128\n::/129\n::/0\n";
-        assert_eq!(
-            normalize(&input[..], Kind::Subnets, 5).unwrap(),
-            ["10.0.0.1.", "10.0.0.1/32", "2001:DB8::F/128", "::/0"]
-        );
+fn main() -> ExitCode {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    match run(&args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(Error::Usage) => ExitCode::from(2),
+        Err(Error::Unsupported) => ExitCode::from(3),
+        Err(Error::TooLarge) => ExitCode::from(4),
+        Err(Error::InvalidGzip) => ExitCode::from(5),
+        Err(Error::Io) => ExitCode::FAILURE,
     }
 }

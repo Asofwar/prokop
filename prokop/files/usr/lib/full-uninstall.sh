@@ -19,7 +19,7 @@ UNINSTALL_LIB="$ROOT/usr/lib/prokop"
 # pid file names runs (/usr/bin/prokop full_uninstall_running, CFG-3).
 LOCK="$ROOT/var/run/prokop/full-uninstall.lock"
 COMPONENT_LOCK="$ROOT/var/run/prokop/component-action.lock"
-PACKAGES="luci-i18n-prokop-ru luci-app-prokop prokop sing-box sing-box-tiny sing-box-extended"
+PACKAGES="luci-i18n-prokop-ru luci-app-prokop prokop-core prokop sing-box sing-box-tiny sing-box-extended"
 PHASE=preflight
 # Live router state (nft, UCI, procd, cron) is changed only on the router
 # itself; the isolated regression tests opt in with stubbed commands.
@@ -501,7 +501,7 @@ run() {
         /etc/config/prokop.opkg-dist /etc/config/sing-box /etc/config/sing-box.apk-new \
         /etc/config/sing-box.apk-old /etc/config/sing-box-opkg /etc/config/sing-box.opkg-new \
         /etc/config/sing-box.opkg-old /etc/config/sing-box.opkg-dist \
-        /usr/bin/prokop /usr/libexec/prokop-ro /usr/bin/sing-box /usr/lib/libcronet.so \
+        /usr/bin/prokop /usr/libexec/prokop-ro /usr/libexec/prokop-core /usr/bin/sing-box /usr/lib/libcronet.so \
         /etc/init.d/prokop /etc/init.d/prokop-killswitch /etc/init.d/prokop-torrserver-direct \
         /etc/init.d/prokop-torrserver /etc/init.d/prokop-dns-failsafe /etc/init.d/prokop-fw-watch \
         /etc/init.d/sing-box /etc/uci-defaults/50_luci-prokop /etc/hotplug.d/ntp/60-prokop-time \

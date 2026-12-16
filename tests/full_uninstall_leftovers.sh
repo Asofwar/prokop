@@ -22,7 +22,9 @@ printf '%s\n' "$commands" | grep -qx /usr/libexec/prokop-ro || fail "package doe
 mkdir -p "$ROOT/etc/opkg" "$ROOT/bin" "$ROOT/packages"
 printf 'original vendor repositories\n' > "$ROOT/etc/opkg/distfeeds.conf.pre-forkop-mirror"
 printf 'https://mirror.51343.ru/openwrt/releases/test\n' > "$ROOT/etc/opkg/distfeeds.conf"
-touch "$ROOT/packages/prokop"
+# The architecture-specific companion may have been installed separately.
+commands="$commands /usr/libexec/prokop-core"
+touch "$ROOT/packages/prokop" "$ROOT/packages/prokop-core"
 for command in $commands; do
     mkdir -p "$ROOT$(dirname "$command")"
     printf '#!/bin/sh\nexit 0\n' > "$ROOT$command"
@@ -51,6 +53,7 @@ while :; do
     sleep 1
 done
 printf '%s\n' "$status" | grep -q '"state":"complete"' || fail "uninstall failed: $status"
+[ ! -e "$ROOT/packages/prokop-core" ] || fail "companion package still installed"
 for command in $commands; do
     [ ! -e "$ROOT$command" ] || fail "full uninstall left $command behind"
 done

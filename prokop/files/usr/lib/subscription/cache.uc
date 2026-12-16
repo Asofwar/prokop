@@ -6,7 +6,6 @@ let durable = require("core.durable");
 let uci_core = require("core.uci");
 let connections = require("config.connections");
 let subscription_share_link = require("subscription.share_link");
-let filter_identity = require("subscription.filter_identity");
 let core_ip = require("core.ip");
 let core_url = require("core.url");
 let process_identity = require("core.process_identity");
@@ -1995,16 +1994,16 @@ function download_subscription_into_cache(section_name_value, subscription_url, 
             continue;
         }
 
-        if (parser.try_decode_gzip_content_file(raw_tmpfile))
+        let prepared = parser.prepare_download(raw_tmpfile, headers_tmpfile, subscription_json_path,
+            normalized_tmpfile, metadata_tmpfile, scheduled_update);
+        if (prepared.decoded)
             log_message("Decoded gzip-compressed subscription body for rule '" + section_name_value + "'", "info");
-
-        parser.extract_ui_metadata_file(headers_tmpfile, raw_tmpfile, metadata_tmpfile) || unlink_path(metadata_tmpfile);
         copy_valid_metadata_output(metadata_tmpfile, metadata_output_path);
 
-        if (!parser.normalize_content_validated(raw_tmpfile, normalized_tmpfile)) {
+        if (!prepared.valid) {
             if (metadata_output_path != "")
                 unlink_path(metadata_output_path);
-            let placeholders = parser.normalized_placeholders_only();
+            let placeholders = prepared.placeholders;
             if (placeholders > 0)
                 log_message("Subscription for rule '" + section_name_value + "' returned only " +
                     count_label(placeholders, "placeholder entry", "placeholder entries") +
@@ -2016,7 +2015,7 @@ function download_subscription_into_cache(section_name_value, subscription_url, 
             continue;
         }
 
-        if (!subscription_share_link.populate_subscription_file(normalized_tmpfile))
+        if (!prepared.links)
             log_message("Failed to cache direct proxy links for subscription rule '" + section_name_value + "'", "warn");
 
         if (!subscription_config_is_current(section_name_value, subscription_url, subscription_user_agent, subscription_hwid, sections) ||
@@ -2031,9 +2030,8 @@ function download_subscription_into_cache(section_name_value, subscription_url, 
             return 4;
         }
 
-        // Keep legacy name selections attached to the same connection across
-        // renames. This metadata is persisted together with the working feed.
-        if (!filter_identity.preserve_file(subscription_json_path, normalized_tmpfile)) {
+        // Aliases and generated links belong to the same staged feed.
+        if (!prepared.stored) {
             unlink_path(raw_tmpfile);
             unlink_path(headers_tmpfile);
             unlink_path(normalized_tmpfile);
@@ -2062,10 +2060,7 @@ function download_subscription_into_cache(section_name_value, subscription_url, 
         // changed: panels write traffic or days left into every name, and a
         // reload for that drops every proxied connection. A manual update or
         // the next real change applies the names.
-        let runtime_unchanged = file_nonempty(subscription_json_path) &&
-            (parser.runtime_outbounds_equal(normalized_tmpfile, subscription_json_path) ||
-                (scheduled_update && parser.runtime_outbounds_equal(normalized_tmpfile, subscription_json_path, true)));
-        if (runtime_unchanged) {
+        if (prepared.unchanged) {
             // Keep the already applied representation and outbound order. The
             // refreshed file differs only in metadata ignored by the runtime
             // comparison or in provider ordering, neither of which should

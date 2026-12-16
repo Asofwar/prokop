@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Development builds only. Keep the architecture-independent 2.x recipe intact.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export LC_ALL=C
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' rust/Cargo.toml)
+[[ $version =~ ^([0-9]+\.[0-9]+\.[0-9]+)-dev\.([0-9]+)$ ]]
+base=${BASH_REMATCH[1]}
+dev=${BASH_REMATCH[2]}
+ipk_version="$base~dev$dev-1"
+apk_version="${base}_pre$dev-r1"
+maintainer='Asofwar <7397608+Asofwar@users.noreply.github.com>'
+description='Prokop Rust core for list, ruleset and subscription processing'
+dest="$PWD/rust/target/openwrt"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+out="$tmp/packages"
+export SDK_CACHE_DIR="${SDK_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME}/prokop/openwrt-sdk}"
+export SDK_DIR="${SDK_DIR:-$SDK_CACHE_DIR/extracted}"
+ipkg_build="$SDK_DIR/ipk/scripts/ipkg-build"
+apk="$SDK_DIR/apk/staging_dir/host/bin/apk"
+binary=usr/libexec/prokop-core
+
+check_worker() {
+    local worker=$1 machine=$2
+    [[ -x $worker ]] || { echo "Missing static build: $worker" >&2; exit 1; }
+    readelf -h -l "$worker" >"$tmp/elf"
+    grep -Eq "Machine: +$machine$" "$tmp/elf"
+    if grep -q INTERP "$tmp/elf"; then echo "Dynamic worker: $worker" >&2; exit 1; fi
+}
+
+make_companion() {
+    local worker=$1 arch=$2
+    local root="$tmp/$arch" ipk="$out/prokop-core_${ipk_version}_$arch.ipk" package="$out/prokop-core_${apk_version}_$arch.apk"
+    install -Dm755 "$worker" "$root/$binary"
+    mkdir -p "$root/CONTROL"
+    cat >"$root/CONTROL/control" <<EOF
+Package: prokop-core
+Version: $ipk_version
+Architecture: $arch
+Maintainer: $maintainer
+Section: net
+License: GPL-2.0-or-later
+Installed-Size: $(stat -c %s "$worker")
+Description: $description
+EOF
+    # shellcheck disable=SC2016 # Positional parameters belong to the child shell.
+    local as_root='chown -R 0:0 "$1" && shift && exec "$@"'
+    fakeroot sh -c "$as_root" sh "$root" "$ipkg_build" "$root" "$out"
+    mv "$root/CONTROL" "$tmp/control-$arch"
+    mkdir -p "$root/lib/apk/packages"
+    echo "/$binary" >"$root/lib/apk/packages/prokop-core.list"
+    unshare -r sh -c "$as_root" sh "$root" \
+        "$apk" mkpkg --files "$root" --output "$package" \
+        -I "name:prokop-core" -I "version:$apk_version" -I "arch:$arch" \
+        -I "description:$description" -I "license:GPL-2.0-or-later" \
+        -I "maintainer:$maintainer" -I "origin:prokop" -I "url:https://github.com/Asofwar/prokop"
+
+    mkdir -p "$tmp/ipk-$arch" "$tmp/apk-$arch"
+    tar -xOzf "$ipk" ./control.tar.gz | tar -xOzf - ./control >"$tmp/control"
+    grep -Fxq "Architecture: $arch" "$tmp/control"
+    grep -Fxq "Version: $ipk_version" "$tmp/control"
+    grep -Fxq "Package: prokop-core" "$tmp/control"
+    tar -xOzf "$ipk" ./data.tar.gz | tar -xzf - -C "$tmp/ipk-$arch"
+    "$apk" adbdump "$package" >"$tmp/metadata"
+    grep -Fxq "  name: prokop-core" "$tmp/metadata"
+    grep -Fxq "  version: $apk_version" "$tmp/metadata"
+    grep -Fxq "  arch: $arch" "$tmp/metadata"
+    "$apk" extract --allow-untrusted --no-chown --destination "$tmp/apk-$arch" "$package"
+    grep -Fxq "/$binary" "$tmp/apk-$arch/lib/apk/packages/prokop-core.list"
+    for type in ipk apk; do
+        test -x "$tmp/$type-$arch/$binary"
+        cmp "$worker" "$tmp/$type-$arch/$binary"
+    done
+}
+
+x64="$PWD/rust/target/x86_64-unknown-linux-musl/release/prokop-core"
+arm="$PWD/rust/target/aarch64-unknown-linux-musl/release/prokop-core"
+check_worker "$x64" 'Advanced Micro Devices X86-64'
+check_worker "$arm" AArch64
+BUILD_DIR="$tmp/build" bash build.sh "$base" "$out"
+make_companion "$x64" x86_64
+make_companion "$arm" aarch64_cortex-a53
+
+# Exercise both extracted backends, without running install hooks or touching /usr.
+echo 'socks5://127.0.0.1:1080#Example' >"$tmp/body"
+mkdir "$tmp/ipk" "$tmp/apk"
+tar -xOzf "$out/prokop_$base.ipk" ./data.tar.gz | tar -xzf - -C "$tmp/ipk"
+"$apk" extract --allow-untrusted --no-chown --destination "$tmp/apk" "$out/prokop_$base.apk"
+for type in ipk apk; do
+    lib="$tmp/$type/usr/lib/prokop"
+    export PROKOP_RUST_CORE="$tmp/$type/$binary"
+    test ! -e "$PROKOP_RUST_CORE"
+    install -Dm755 "$tmp/$type-x86_64/$binary" "$PROKOP_RUST_CORE"
+    ucode -L "$lib" -e 'if (require("core.common").rust_result("link-v1", [], [], "socks5://127.0.0.1:1080")?.outbound?.type != "socks") exit(1);'
+    ucode -L "$lib" "$lib/subscription/parser.uc" normalize-content-validated "$tmp/body" "$tmp/active"
+    rm "$PROKOP_RUST_CORE"
+    ucode -L "$lib" "$lib/subscription/parser.uc" normalize-content-validated "$tmp/body" "$tmp/removed"
+    cmp "$tmp/active" "$tmp/removed"
+done
+
+(cd "$out" && sha256sum ./*.ipk ./*.apk >SHA256SUMS)
+mkdir -p "$dest"
+cp "$out"/* "$dest/"
+(cd "$dest" && sha256sum -c SHA256SUMS)
+echo "Verified development packages in $dest"

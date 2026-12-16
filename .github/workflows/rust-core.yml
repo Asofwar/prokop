@@ -7,7 +7,8 @@ on:
   pull_request:
     paths:
       - 'rust/**'
-      - 'prokop/files/usr/lib/routing/rulesets.uc'
+      - 'prokop/files/usr/lib/**'
+      - '.github/workflows/backend-ci.yml'
       - '.github/workflows/rust-core.yml'
 
 permissions:
@@ -18,10 +19,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The main branch and pull requests already get the regular backend checks.
+  # Reuse the regular sharding and coverage check for both execution paths.
   compatibility:
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request'
+    needs: worker
     uses: ./.github/workflows/backend-ci.yml
+    with:
+      check_rust: true
 
   worker:
     runs-on: ubuntu-24.04
@@ -29,13 +33,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5.0.0
       - uses: ./.github/actions/setup-ucode
-      - name: Check the dependency-free worker
+      - uses: actions/setup-node@v5.0.0
+        with:
+          node-version: '22'
+      - name: Check the Rust worker
         working-directory: rust
         run: |
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
-          shellcheck tests/*.sh
+          shellcheck package.sh tests/*.sh
       - name: Build static Linux workers
         working-directory: rust
         env:
@@ -44,10 +51,12 @@ jobs:
         run: |
           rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
           cargo build --release --locked --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
-      - name: Compare imports and exercise the sing-box generator
+      - name: Compare complete operations and exercise failure paths
         run: |
           export PROKOP_RUST_CORE="$PWD/rust/target/x86_64-unknown-linux-musl/release/prokop-core"
-          bash rust/tests/parity.sh "$PROKOP_RUST_CORE"
+          for file in rust/tests/*.sh; do
+            [[ "$file" == */benchmark.sh ]] || bash "$file" "$PROKOP_RUST_CORE"
+          done
           bash tests/domain_ip_lists_rebuild.sh
           bash tests/list_transaction_failures.sh
           bash tests/native_dns.sh

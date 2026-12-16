@@ -72,8 +72,10 @@ function write_private_json_file(path, value) {
         fh.close();
         return null;
     }
-    let written = fh.write(sprintf("%J\n", value));
-    fh.close();
+    let data = sprintf("%J\n", value);
+    let written = fh.write(data);
+    if (!fh.close() || written !== length(data) || fs.stat(path)?.size !== written)
+        return null;
     return written;
 }
 
@@ -249,7 +251,78 @@ function shell_command(args) {
     return join(" ", map(args, shell_quote));
 }
 
+// A failed operation always leaves the caller its original input. Paths are
+// regular files only. In-memory input never goes into argv, env or a file.
+function rust_pipe(command, options, paths, data) {
+    let worker = getenv("PROKOP_RUST_CORE") || "/usr/libexec/prokop-core";
+    if (substr(worker, 0, 1) != "/" || !fs.access(worker, "x"))
+        return null;
+    for (let path in paths)
+        if (fs.stat(path)?.type != "file")
+            return null;
+
+    let args = [ worker, command, ...options, ...paths ];
+    if (data == null)
+        return fs.popen(shell_command(args) + " 2>/dev/null", "r");
+
+    // Pass the read end to the child. It consumes exactly the announced
+    // length before replying, including when data exceeds the pipe buffer.
+    if (!fs.pipe)
+        return null;
+    // Avoid serializing large node or rule arrays when using ucode only.
+    if (type(data) == "function")
+        data = data();
+    let pair = fs.pipe();
+    if (!pair)
+        return null;
+    push(args, "" + length(data));
+    let pipe = fs.popen("exec " + shell_command(args) + " 2>/dev/null </proc/self/fd/" + pair[0].fileno(), "r");
+    pair[0].close();
+    if (!pipe || pipe.read("line") !== "ready\n") {
+        pair[1].close();
+        if (pipe)
+            pipe.close();
+        return null;
+    }
+    let previous = signal("PIPE");
+    signal("PIPE", "ignore");
+    let written = pair[1].write(data);
+    let closed = pair[1].close();
+    signal("PIPE", previous);
+    if (written !== length(data) || !closed) {
+        pipe.close();
+        return null;
+    }
+    return pipe;
+}
+
+function rust_result(command, options, paths, data) {
+    let pipe = rust_pipe(command, options, paths, data);
+    if (!pipe)
+        return null;
+    let raw = pipe.read("all");
+    if (pipe.close() != 0 || !raw)
+        return null;
+    try {
+        let result = json(raw);
+        if (type(result) == "object" && result.version === 1)
+            return result;
+    }
+    catch (e) {
+        return null;
+    }
+    return null;
+}
+
+function complete_lines(text, bytes) {
+    return type(text) == "string" && length(text) === bytes &&
+        (bytes == 0 || substr(text, bytes - 1, 1) == "\n");
+}
+
 return {
+    complete_lines,
+    rust_pipe,
+    rust_result,
     as_string,
     read_json_file,
     read_stdin,

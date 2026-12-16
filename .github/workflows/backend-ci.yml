@@ -2,6 +2,11 @@ name: Backend CI
 
 on:
   workflow_call:
+    inputs:
+      check_rust:
+        description: Repeat the backend tests with the worker built by Rust core
+        type: boolean
+        default: false
   workflow_dispatch:
   pull_request:
     paths:
@@ -90,13 +95,33 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Download the test worker
+        if: inputs.check_rust
+        uses: actions/download-artifact@v8.0.1
+        with:
+          name: prokop-core-linux-musl
+          path: ${{ runner.temp }}/prokop-core
+
       - name: Run backend tests
         shell: bash
         env:
           SHARD_INDEX: ${{ strategy.job-index }}
           SHARD_TOTAL: ${{ strategy.job-total }}
+          CHECK_RUST: ${{ inputs.check_rust }}
         run: |
           node --version
+          if [[ "$CHECK_RUST" == true ]]; then
+            worker="$RUNNER_TEMP/prokop-core/x86_64-unknown-linux-musl/release/prokop-core"
+            chmod +x "$worker"
+            "$worker" plain-v1 domains 1 /dev/null
+          fi
+          run_case() {
+            bash "$1" || return 1
+            if [[ "$CHECK_RUST" == true ]]; then
+              echo "Repeating $1 with prokop-core"
+              PROKOP_RUST_CORE="$worker" bash "$1"
+            fi
+          }
           mapfile -t tests < <(python3 .github/scripts/backend_test_shards.py plan \
             --total "$SHARD_TOTAL" --index "$SHARD_INDEX")
           (( ${#tests[@]} > 0 )) || { echo "::error::Shard $SHARD_INDEX has no tests"; exit 1; }
@@ -107,7 +132,7 @@ jobs:
           failed=0
           for test_file in "${tests[@]}"; do
             started="$EPOCHREALTIME"
-            if output="$(bash "$test_file" 2>&1)"; then
+            if output="$(run_case "$test_file" 2>&1)"; then
               status=pass
             else
               status=fail

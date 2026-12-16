@@ -356,6 +356,14 @@ function domain_subnet_file_csv(path, kind) {
 }
 
 function split_domain_subnet_file(path, domains_path, subnets_path) {
+    let result = common.rust_result("split-v1", [], [ path ]);
+    if (result?.kind === "split" && common.complete_lines(result.domains, result.domains_bytes) &&
+        common.complete_lines(result.subnets, result.subnets_bytes)) {
+        if (!write_text_file(domains_path, result.domains) || !write_text_file(subnets_path, result.subnets))
+            exit(1);
+        return;
+    }
+
     let data = fs.readfile(path);
     if (data == null)
         exit(1);
@@ -1243,7 +1251,27 @@ function nft_build_chunks_from_values(values, kind, ports_csv, chunk_size_text, 
     };
 }
 
+function rust_chunks_valid(batch, size) {
+    if (type(batch) != "object" || type(batch.chunks) != "array" || type(batch.invalid) != "array")
+        return false;
+    for (let item in batch.invalid)
+        if (type(item) != "string" || index(item, "\t") < 0)
+            return false;
+    for (let chunk in batch.chunks) {
+        if (type(chunk) != "string" || match(chunk, /^[1-9][0-9]*\t[0-9a-fA-F:.\/, -]+$/) == null)
+            return false;
+        let n = int(substr(chunk, 0, index(chunk, "\t")));
+        if (n > size || n != length(split(chunk, ",")))
+            return false;
+    }
+    return true;
+}
+
 function nft_build_chunks(path, kind, ports_csv, chunk_size_text) {
+    let size = nft_chunk_size(chunk_size_text);
+    let result = common.rust_result("batch-v1", [ kind, ports_csv || "", "" + size ], [ path ]);
+    if (result?.kind === "batch" && result.format === kind && rust_chunks_valid(result.batch, size))
+        return result.batch;
     return nft_build_chunks_from_values(nft_trimmed_lines(path), kind, ports_csv, chunk_size_text, 0);
 }
 
@@ -1306,7 +1334,9 @@ function nft_add_chunks_to_set(table, set_name, chunks, invalid) {
 }
 
 function nft_add_file_chunks_to_set(path, table, set_name, kind, ports_csv, chunk_size_text, family_filter) {
-    let prepared = nft_build_chunks_from_values(nft_trimmed_lines(path), kind, ports_csv, chunk_size_text, family_filter);
+    let prepared = family_filter
+        ? nft_build_chunks_from_values(nft_trimmed_lines(path), kind, ports_csv, chunk_size_text, family_filter)
+        : nft_build_chunks(path, kind, ports_csv, chunk_size_text);
     return nft_add_chunks_to_set(table, set_name, prepared.chunks, prepared.invalid);
 }
 
@@ -1361,8 +1391,13 @@ function nft_add_values_to_family_sets_once(values, table, ipv4_set, ipv6_set, k
     return nft_apply_family_chunks(table, ipv4_set, ipv6_set, nft_prepare_family_chunks(values, kind, ports_csv, chunk_size_text));
 }
 
-function nft_add_file_chunks_to_family_sets(path, table, ipv4_set, ipv6_set, kind, ports_csv, chunk_size_text) {
-    return nft_add_values_to_family_sets_once(nft_trimmed_lines(path), table, ipv4_set, ipv6_set, kind, ports_csv, chunk_size_text);
+function nft_prepare_file_chunks(path, kind, chunk_size_text) {
+    let size = nft_chunk_size(chunk_size_text);
+    let result = common.rust_result("chunks-v1", [ kind, "" + size ], [ path ]);
+    if (result?.kind === "chunks" && result.format === kind &&
+        rust_chunks_valid(result.v4, size) && rust_chunks_valid(result.v6, size))
+        return { v4: result.v4, v6: result.v6 };
+    return nft_prepare_family_chunks(nft_trimmed_lines(path), kind, "", chunk_size_text);
 }
 
 function nft_add_csv_chunks_to_family_sets(csv, table, ipv4_set, ipv6_set, kind, ports_csv, chunk_size_text) {
@@ -3013,10 +3048,10 @@ function nft_add_subnet_file_for_section(section, filepath, table, common_set, i
     if (!section_needs_priority_sets(section))
         return true;
 
+    let prepared = nft_prepare_file_chunks(filepath, "ips", chunk_size_text);
     if (ports != "")
-        return nft_add_values_to_port_subnets(nft_trimmed_lines(filepath), table, sets.port_subnets, sets.port_subnets6, chunk_size_text);
-
-    return nft_add_file_chunks_to_family_sets(filepath, table, sets.subnets, sets.subnets6, "ips", "", chunk_size_text);
+        return nft_apply_family_chunks(table, sets.port_subnets, sets.port_subnets6, prepared);
+    return nft_apply_family_chunks(table, sets.subnets, sets.subnets6, prepared);
 }
 
 function file_nonempty(path) {
@@ -3146,8 +3181,8 @@ function nft_add_json_ruleset_subnets_for_section(section, json_path, label, tab
             return false;
         }
         prepared = {
-            unscoped: file_nonempty(unscoped_path) ? nft_prepare_family_chunks(nft_trimmed_lines(unscoped_path), "ips", "", chunk_size_text) : null,
-            scoped: file_nonempty(scoped_path) ? nft_prepare_family_chunks(nft_trimmed_lines(scoped_path), "ip-ports", "", chunk_size_text) : null
+            unscoped: file_nonempty(unscoped_path) ? nft_prepare_file_chunks(unscoped_path, "ips", chunk_size_text) : null,
+            scoped: file_nonempty(scoped_path) ? nft_prepare_file_chunks(scoped_path, "ip-ports", chunk_size_text) : null
         };
         if (key != null)
             nft_subnet_cache_write(key, prepared);

@@ -1314,7 +1314,7 @@ function add_subscription_source_with_state(config, section, source_index, sourc
     outbounds = limited.outbounds;
     let prepared = [];
     let display_names = [];
-    let source_links = [];
+    let source_links = subscription_share_link.source_links(outbounds);
     let group_flags = [];
     let hidden_flags = [];
     let outbound_descriptions = [];
@@ -1341,10 +1341,6 @@ function add_subscription_source_with_state(config, section, source_index, sourc
         push(prepared, apply_certificate_pin(copy_subscription_outbound(outbound, new_tag),
             as_string(outbound.remark || outbound.tag || new_tag)));
         push(display_names, display_name);
-        let source_link = as_string(outbound.share_link || "");
-        if (!subscription_share_link.is_copyable_link(source_link))
-            source_link = subscription_share_link.serialize_outbound_link(outbound);
-        push(source_links, source_link);
         push(group_flags, subscription_group_outbound(outbound));
         push(hidden_flags, subscription_hidden_outbound(outbound, visibility_refs, hide_urltest_group_outbounds, hide_detour_outbounds));
         push(outbound_descriptions, as_string(outbound.__prokop_description || ""));
@@ -2822,7 +2818,8 @@ function add_domain_ip_list_ruleset(config, section_name, rule_set_tags, dns_que
     rebuild_local_domain_ip_list_ruleset(section_name, references, domains_only);
 
     let ruleset_path = domain_ip_list_ruleset_path(section_name);
-    if (!source_rulesets.has_rules(ruleset_path))
+    let info = source_rulesets.ruleset_info(ruleset_path);
+    if (!info.rules)
         return;
 
     let tag_name = domain_ip_list_ruleset_tag(section_name);
@@ -2837,8 +2834,8 @@ function add_domain_ip_list_ruleset(config, section_name, rule_set_tags, dns_que
 
     if (!domains_only)
         push(rule_set_tags, tag_name);
-    let has_domains = source_rulesets.has_domain_matchers(ruleset_path);
-    let has_addresses = source_rulesets.has_ip_matchers(ruleset_path);
+    let has_domains = info.domains;
+    let has_addresses = info.addresses;
     if (runtime_supports_dns_response_matching && has_addresses)
         push(dns_response_tags, tag_name);
     else if (has_domains)

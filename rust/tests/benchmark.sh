@@ -32,3 +32,57 @@ for kind in domains subnets; do
         fi
     done
 done
+
+# Pre-generate the inputs. The benchmark never makes a network request.
+awk 'BEGIN { for (i=1;i<=20000;i++) {
+    print "Node" i ".EXAMPLE.org # comment"
+    printf "10.%d.%d.0/24\n",int(i/256),i%256
+}}' >"$tmp/mixed"
+awk 'BEGIN {
+    print "{\"version\":3,\"rules\":[{\"ip_cidr\":["
+    for (i=40000;i>0;i--)
+        printf "\"10.%d.%d.0/24\"%s",int(i/256),i%256,(i>1?",":"")
+    print "],\"port\":[80,443]}]}"
+}' >"$tmp/rules"
+for order in 0 1; do
+    awk -v reverse="$order" 'BEGIN {
+        print "{\"outbounds\":["
+        for (i=1;i<=5000;i++) {
+            n=reverse ? 5001-i : i
+            printf "{\"type\":\"trojan\",\"tag\":\"tag-%d-%d\",\"server\":\"node%d.test\",\"server_port\":443,\"tls\":{\"enabled\":true,\"alpn\":[\"h2\",\"http/1.1\"]}}%s",n,reverse,n,(i<5000?",":"")
+        }
+        print "]}"
+    }' >"$tmp/nodes$order"
+done
+awk 'BEGIN {
+    for (i=1;i<=5000;i++)
+        printf "vless://id%d@node%d.test:443?security=tls&type=ws&path=%%2Fstream&alpn=h2#Node%%20%d\n",i,i,i
+}' >"$tmp/uris"
+# Compare a real refresh against a previous cache, including preserving
+# aliases and the decision to leave the applied server order in place.
+echo 'profile-title: Example' >"$tmp/headers"
+PROKOP_RUST_CORE=off ucode -L "$lib" "$lib/subscription/parser.uc" normalize-content "$tmp/uris" "$tmp/previous"
+cat >"$tmp/prepare.uc" <<'UC'
+let p = require("subscription.parser");
+let dir = ARGV[0], name = dir + "/" + ARGV[1];
+let result = p.prepare_download(dir + "/uris", dir + "/headers", dir + "/previous",
+    name + ".prepared", name + ".meta", true);
+if (!result.valid || !result.unchanged || !result.stored)
+    die("refresh changed the applied proxies\n");
+UC
+for variant in off core; do
+    export PROKOP_RUST_CORE=off
+    if [[ $variant == core ]]; then export PROKOP_RUST_CORE="$tmp/core"; fi
+    /usr/bin/time -f "mixed $variant %e s %M KiB" ucode -L "$lib" "$lib/nft/apply.uc" \
+        split-domain-subnet-file "$tmp/mixed" "$tmp/$variant.domains" "$tmp/$variant.subnets"
+    /usr/bin/time -f "nft $variant %e s %M KiB" ucode -L "$lib" "$mod" \
+        extract-ip-cidr-nft "$tmp/rules" "$tmp/$variant.u" "$tmp/$variant.s" '[]' '[]' capture
+    /usr/bin/time -f "normalize $variant %e s %M KiB" ucode -L "$lib" "$lib/subscription/parser.uc" \
+        normalize-content-validated "$tmp/uris" "$tmp/$variant.uris"
+    /usr/bin/time -f "prepare $variant %e s %M KiB" ucode -L "$lib" "$tmp/prepare.uc" "$tmp" "$variant"
+    /usr/bin/time -f "subscription $variant %e s %M KiB" ucode -L "$lib" "$lib/subscription/parser.uc" \
+        runtime-outbounds-equal "$tmp/nodes0" "$tmp/nodes1" without-names
+done
+for suffix in domains subnets u s uris prepared meta; do cmp "$tmp/off.$suffix" "$tmp/core.$suffix"; done
+[[ $(wc -l <"$tmp/core.s") == 80000 ]]
+echo 'Benchmark output checks: PASS'

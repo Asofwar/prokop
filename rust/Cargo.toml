@@ -1,8 +1,13 @@
 [package]
 name = "prokop-core"
-version = "3.0.0-dev.1"
+version = "3.0.0-dev.2"
 edition = "2021"
 publish = false
+
+[dependencies]
+base64 = "0.22"
+flate2 = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 
 [profile.release]
 opt-level = "s"

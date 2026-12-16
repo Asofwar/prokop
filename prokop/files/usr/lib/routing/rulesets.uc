@@ -1,6 +1,8 @@
 #!/usr/bin/env ucode
 
 let fs = require("fs");
+let common = require("core.common");
+let rust_result = common.rust_result;
 let ip = require("core.ip");
 let domain_config = require("config.domain");
 
@@ -107,7 +109,7 @@ function ruleset_tag(section, name, kind) {
         : as_string(section) + "-" + as_string(name) + "-" + kind + "-ruleset";
 }
 
-function patch_source_values(path, key, values) {
+function legacy_patch_source_values(path, key, values) {
     let ruleset = object_or_empty(read_json_file(path));
     values = array_or_empty(values);
 
@@ -138,6 +140,26 @@ function patch_source_values(path, key, values) {
         exit(1);
 }
 
+function valid_patch(result, key) {
+    if (result?.key !== key || type(result.source) != "object" || type(result.source.rules) != "array")
+        return false;
+    for (let rule in result.source.rules)
+        if (type(rule) == "object" && type(rule[key]) == "array")
+            return true;
+    return false;
+}
+
+function patch_source_values(path, key, values) {
+    let result = rust_result("patch-v1", [ key ], fs.stat(path) ? [ path ] : [],
+        () => sprintf("%J", array_or_empty(values)));
+    if (result?.kind === "patch" && valid_patch(result, key)) {
+        if (!write_json_file(path, result.source))
+            exit(1);
+        return;
+    }
+    legacy_patch_source_values(path, key, values);
+}
+
 function patch_source(path, key, value_text) {
     patch_source_values(path, key, json_decode_text(value_text));
 }
@@ -159,30 +181,27 @@ function write_optional_lines(path, lines) {
         exit(1);
 }
 
-// Optional 3.x worker. It only reads plain_path, never the live rule set.
-// Keep reports and non-standard rule keys on the original code path.
-function rust_plain_values(path, key, kind, size) {
-    let worker = getenv("PROKOP_RUST_CORE") || "/usr/libexec/prokop-core";
-    if (substr(worker, 0, 1) != "/" || !fs.access(worker, "x") ||
-        !((kind == "domains" && key == "domain_suffix") || (kind == "subnets" && key == "ip_cidr")) ||
-        fs.stat(path)?.type != "file")
+// Rust computes the entire import, including the merge and both reports.
+// No output file is opened before the complete reply has been checked.
+function rust_import(plain_path, ruleset_path, key, kind, size, report) {
+    let paths = [ plain_path ];
+    if (fs.stat(ruleset_path))
+        push(paths, ruleset_path);
+    let result = rust_result("import-v1", [ kind, key, "" + size, report ? "report" : "quiet" ], paths);
+    if (result?.kind !== "import" || result.key !== key || type(result.accepted) != "int" ||
+        result.accepted < 0 || type(result.counts) != "array" || type(result.invalid) != "array" ||
+        (result.accepted > 0 ? !valid_patch(result, key) : result.source != null))
         return null;
-
-    let args = [ worker, "plain-v1", kind, "" + size, path ];
-    let pipe = fs.popen(require("core.common").shell_command(args), "r");
-    if (!pipe)
-        return null;
-    let raw = pipe.read("all");
-    if (pipe.close() != 0 || !raw)
-        return null;
-    let result = json_decode_text(raw);
-    if (type(result) != "object" || result.version !== 1 || result.kind !== kind ||
-        type(result.values) != "array" || result.count !== length(result.values))
-        return null;
-    for (let item in result.values)
-        if (type(item) != "string" || item == "")
+    let pending = report ? result.accepted : 0;
+    for (let count in result.counts) {
+        if (count !== min(pending, size) || count <= 0)
             return null;
-    return result.values;
+        pending -= count;
+    }
+    for (let invalid in result.invalid)
+        if (type(invalid) != "string" || invalid == "")
+            return null;
+    return pending == 0 ? result : null;
 }
 
 function import_plain_list(plain_path, ruleset_path, key, kind, chunk_size_text, invalid_path, counts_path) {
@@ -190,13 +209,13 @@ function import_plain_list(plain_path, ruleset_path, key, kind, chunk_size_text,
     if (chunk_size < 1)
         chunk_size = 5000;
 
-    if (!invalid_path && !counts_path) {
-        let values = rust_plain_values(plain_path, key, kind, chunk_size);
-        if (values != null) {
-            if (length(values))
-                patch_source_values(ruleset_path, key, values);
-            return;
-        }
+    let result = rust_import(plain_path, ruleset_path, key, kind, chunk_size, invalid_path || counts_path);
+    if (result != null) {
+        if (result.accepted > 0 && !write_json_file(ruleset_path, result.source))
+            exit(1);
+        write_optional_lines(invalid_path, result.invalid);
+        write_optional_lines(counts_path, result.counts);
+        return;
     }
 
     let data = fs.readfile(plain_path);
@@ -222,14 +241,14 @@ function import_plain_list(plain_path, ruleset_path, key, kind, chunk_size_text,
 
         if (length(chunk) == chunk_size) {
             push(counts, "" + length(chunk));
-            patch_source_values(ruleset_path, key, chunk);
+            legacy_patch_source_values(ruleset_path, key, chunk);
             chunk = [];
         }
     }
 
     if (length(chunk) > 0) {
         push(counts, "" + length(chunk));
-        patch_source_values(ruleset_path, key, chunk);
+        legacy_patch_source_values(ruleset_path, key, chunk);
     }
 
     write_optional_lines(invalid_path, invalid);
@@ -237,6 +256,12 @@ function import_plain_list(plain_path, ruleset_path, key, kind, chunk_size_text,
 }
 
 function extract_ip_cidr(json_path, output_path) {
+    let result = rust_result("extract-v1", [], [ json_path ]);
+    if (result?.kind === "extract" && common.complete_lines(result.lines, result.bytes)) {
+        if (!write_text_file(output_path, result.lines))
+            exit(1);
+        return;
+    }
     let ruleset = object_or_empty(read_json_file(json_path));
     let lines = [];
 
@@ -581,6 +606,12 @@ function write_lines(path, lines_object) {
 // nft may decide without sing-box; any other section captures every address
 // the rule-set may route (UC-101).
 function extract_ip_cidr_nft_elements(json_path, unscoped_output_path, scoped_output_path, ports_text, port_ranges_text, bypass) {
+    let mode = bypass ? "bypass" : "capture";
+    let result = rust_result("nft-v1", [ mode, ports_text || "[]", port_ranges_text || "[]" ], [ json_path ]);
+    if (result?.kind === "nft" && result.mode === mode &&
+        common.complete_lines(result.unscoped, result.unscoped_bytes) && common.complete_lines(result.scoped, result.scoped_bytes))
+        return write_text_file(unscoped_output_path, result.unscoped) && write_text_file(scoped_output_path, result.scoped);
+
     let ruleset = object_or_empty(read_json_file(json_path));
     let unscoped_lines = {};
     let scoped_lines = {};
@@ -623,10 +654,6 @@ function value_has_domain_matchers(value) {
     return false;
 }
 
-function has_domain_matchers(path) {
-    return value_has_domain_matchers(read_json_file(path));
-}
-
 function value_has_ip_matchers(value) {
     if (type(value) == "array") {
         for (let item in value)
@@ -651,13 +678,37 @@ function value_has_ip_matchers(value) {
     return false;
 }
 
+function rust_ruleset_info(path) {
+    let result = rust_result("info-v1", [], [ path ]);
+    if (result?.kind === "info" && type(result.rules) == "bool" &&
+        type(result.domains) == "bool" && type(result.addresses) == "bool")
+        return { rules: result.rules, domains: result.domains, addresses: result.addresses };
+    return null;
+}
+
+function ruleset_info(path) {
+    let info = rust_ruleset_info(path);
+    if (info)
+        return info;
+    let data = read_json_file(path);
+    return {
+        rules: length(array_or_empty(object_or_empty(data).rules)) > 0,
+        domains: value_has_domain_matchers(data),
+        addresses: value_has_ip_matchers(data)
+    };
+}
+
+function has_domain_matchers(path) {
+    return ruleset_info(path).domains;
+}
+
 function has_ip_matchers(path) {
-    return value_has_ip_matchers(read_json_file(path));
+    return ruleset_info(path).addresses;
 }
 
 function has_rules(path) {
-    let ruleset = object_or_empty(read_json_file(path));
-    return length(array_or_empty(ruleset.rules)) > 0;
+    let info = rust_ruleset_info(path);
+    return info ? info.rules : length(array_or_empty(object_or_empty(read_json_file(path)).rules)) > 0;
 }
 
 function module_exports() {
@@ -668,6 +719,7 @@ function module_exports() {
         import_plain_list,
         extract_ip_cidr,
         extract_ip_cidr_nft_elements,
+        ruleset_info,
         has_domain_matchers,
         has_ip_matchers,
         has_rules,

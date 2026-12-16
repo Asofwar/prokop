@@ -46,10 +46,18 @@ compare subnets 2 0
 reset
 printf '\n# ignored\n*.example\nbad_label\ntest.\n' >"$input"
 compare domains 5000 0
-printf 'пример.рф\nExample.ORG\n' >"$input"
+printf 'пример.рф\n.ПРИМЕР.РФ\nExample.ORG\nİ.ß\nאב.é\nх\u200bост\n😀\n-abc\n' >"$input"
+compare domains 5000 0
+reset
+# Every code point in Prokop's pinned Unicode case mapping reference.
+node -e 'for (const cp of Object.keys(require("./tests/fixtures/uts46_case_mappings.json").mappings))
+    console.log("a" + String.fromCodePoint(parseInt(cp, 16)) + "z.Пример");' >"$input"
+compare domains 5000 0
+reset
+printf 'first.example\0truncated\n' >"$input"
 compare domains 5000 3
 printf '::ffff:192.0.2.1\n::1/0128\n' >"$input"
-compare subnets 5000 3
+compare subnets 5000 0
 reset
 awk 'BEGIN {for(i=12000;i>0;i--)print "node" i%7000 ".EXAMPLE"}' >"$input"
 compare domains 5000 0
@@ -60,7 +68,22 @@ reset
 printf 'first.example\ninvalid..test\n' >"$input"
 compare domains 1 0
 printf 'first.example\n-last.example\n' >"$input"
-compare domains 1 3
+compare domains 1 0
+
+# Existing nonempty source, arbitrary matcher key, block and error reports.
+printf 'x.test\n*.bad\nx.test\ny.test\n' >"$input"
+for variant in ref new; do
+    printf '%s\n' '{"version":3,"rules":[{"domain":["prior.test"],"port":443},{"ip_cidr":["::1","::1"]}]}' >"$tmp/$variant"
+    export PROKOP_RUST_CORE=off
+    if [[ $variant == new ]]; then export PROKOP_RUST_CORE="$tmp/worker"; fi
+    : >"$TRACE"
+    rules import-plain-list "$input" "$tmp/$variant" domain domains 2 "$tmp/$variant.i" "$tmp/$variant.c"
+    rules patch-source "$tmp/$variant" domain '["other.test","x.test","new.test"]'
+    rules extract-ip-cidr "$tmp/$variant" "$tmp/$variant.ips"
+done
+for suffix in '' .i .c .ips; do cmp "$tmp/ref$suffix" "$tmp/new$suffix"; done
+[[ $(cat "$TRACE") == $'0\n0\n0' ]]
+unset PROKOP_RUST_CORE
 
 # A helper with a broken protocol or non-zero exit must not partially merge.
 printf 'x.test\n*.bad\nx.test\ny.test\n' >"$input"
@@ -71,13 +94,13 @@ echo "$REPLY_JSON"
 exit "$REPLY_STATUS"
 SH
 reset
-export REPLY_STATUS=0 REPLY_JSON='{"version":1,"kind":"domains","count":2,"values":["wrong"]}'
+export REPLY_STATUS=0 REPLY_JSON='{"version":1,"kind":"import","key":"domain_suffix","accepted":2,"source":{},"counts":[],"invalid":[]}'
 compare domains 2 called
-export REPLY_STATUS=1 REPLY_JSON='{"version":1,"kind":"domains","count":1,"values":["wrong"]}'
+export REPLY_STATUS=1 REPLY_JSON='{"version":1,"kind":"import","key":"domain_suffix","accepted":1,"source":{"rules":[{"domain_suffix":["wrong"]}]},"counts":[],"invalid":[]}'
 compare domains 2 called
 : >"$TRACE"
 PROKOP_RUST_CORE="$tmp/worker" rules import-plain-list "$input" "$tmp/new" domain_suffix domains 2 "$tmp/invalid" "$tmp/counts"
-test ! -s "$TRACE"
+test "$(cat "$TRACE")" = called
 cmp "$tmp/invalid" <(printf '*.bad\n')
 cmp "$tmp/counts" <(printf '2\n1\n')
 echo 'Rust/ucode parity: PASS'
