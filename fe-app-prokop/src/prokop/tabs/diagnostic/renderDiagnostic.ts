@@ -1,5 +1,6 @@
 import { asText } from '../../../helpers/asText';
 import { isReadonlyMode } from '../../services/accessMode.service';
+import { SERVICE_PROFILES } from './serviceCheck';
 
 function card(id: string, title: string, hint: string, body: Node[]) {
   return E('section', { class: 'fkp-diag-card', id }, [
@@ -100,6 +101,40 @@ function renderSiteCheck() {
   );
 }
 
+function renderServiceCheck() {
+  return card(
+    'service-check',
+    _('Check a service'),
+    _(
+      'The router asks several addresses of the service, each on its own path, and checks the HTTP code against the codes that confirm the service. No key or cookie is sent and the node of a rule is not switched.',
+    ),
+    [
+      E('div', { class: 'fkp-route__form' }, [
+        E('label', { class: 'fkp-diag-field' }, [
+          E('span', {}, _('Service')),
+          E(
+            'select',
+            { id: 'service-check-profile', class: 'cbi-input-select' },
+            SERVICE_PROFILES.map((profile) =>
+              E('option', { value: profile.id }, asText(profile.label)),
+            ),
+          ),
+        ]),
+        E(
+          'button',
+          {
+            id: 'service-check-run',
+            class: 'btn cbi-button cbi-button-apply',
+            type: 'button',
+          },
+          _('Check'),
+        ),
+      ]),
+      E('div', { id: 'service-check-result', role: 'status' }),
+    ],
+  );
+}
+
 export function render() {
   return E('div', { id: 'diagnostic-status', class: 'fkp-diag' }, [
     E('div', { class: 'fkp-diag-help' }, [
@@ -132,6 +167,7 @@ export function render() {
       }),
     ]),
     renderSiteCheck(),
+    renderServiceCheck(),
     E(
       'details',
       { class: 'fkp-diag-card fkp-diag-details', id: 'connectivity-matrix' },

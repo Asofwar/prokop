@@ -130,6 +130,8 @@ config_snapshot_clear          | json-status:cleared | run; covered: history_ret
 history_clear                  | json-status:cleared | run; covered: history_retention
 history_retention_set          | json-status:saved | run; covered: history_retention
 connectivity_test              | json-error    | run: {error: invalid_input} rc 1
+service_probe                  | json-error    | run: {error: unknown_profile} rc 1; covered: service_probe (issue #27)
+service_probe_list             | json          | run
 get_readonly_config_sections   | json          | run
 get_dashboard_runtime_metadata | json          | run
 service_action_async           | job-start     | run
@@ -485,6 +487,8 @@ expect validate_nfqws2_strategy_json 0 "" -- ""
 expect validate_byedpi_strategy_json 0 "" -- ""
 expect route_trace 1 invalid_input -- "bad host!" "" "" ""
 expect connectivity_test 1 invalid_input -- "bad host!" tcp 443
+expect service_probe 1 unknown_profile -- "../x"
+expect service_probe_list 0 "" --
 expect autotune_status 0 "" --
 expect autotune_target 1 invalid_target -- "../x"
 PROKOP_UCI_STATE_FILE="${WORK:?}/missing-state" expect show_sing_box_config 1 "" -- masked

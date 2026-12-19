@@ -542,6 +542,14 @@ export const ProkopShellMethods = {
       '/usr/bin/prokop',
       { allowNonZeroWithStdout: true },
     ),
+  // Up to two requests per target, five seconds each at most (#27).
+  serviceProbe: async (profile: string) =>
+    callBaseMethod<Prokop.ServiceProbeResult>(
+      Prokop.AvailableMethods.SERVICE_PROBE,
+      [profile],
+      '/usr/bin/prokop',
+      { allowNonZeroWithStdout: true, timeout: 60000 },
+    ),
   connectivityTest: async (host: string, type: string, port: string) =>
     callBaseMethod<Prokop.ConnectivityResult>(
       Prokop.AvailableMethods.CONNECTIVITY_TEST,

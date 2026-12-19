@@ -125,6 +125,8 @@ function show_help() {
     print("    history_clear          Clear the history journal\n");
     print("    history_retention_set  Set how many history records and snapshots are kept\n");
     print("    connectivity_test      Run a router-originated DNS/TCP probe\n");
+    print("    service_probe <profile> Check the ready targets of a service from this router\n");
+    print("    service_probe_list     List the service check profiles\n");
     print("    autotune_status         Get autotune policy, targets and cached results\n");
     print("    autotune_target         Get the last full autotune result of a target\n");
     print("    autotune_groups         Classify autotune targets into DPI groups\n");
@@ -249,6 +251,8 @@ function command_spec(command) {
         history_clear: [ "diagnostics/health.uc", "clear", 0 ],
         history_retention_set: [ "config/snapshots.uc", "retention", 2 ],
         connectivity_test: [ "diagnostics/connectivity.uc", "test", 3 ],
+        service_probe: [ "diagnostics/service_probe.uc", "run", 1 ],
+        service_probe_list: [ "diagnostics/service_probe.uc", "list", 0 ],
         get_readonly_config_sections: [ "diagnostics/runtime.uc", "get-readonly-config-sections", 0 ],
         get_dashboard_runtime_metadata: [ "diagnostics/runtime.uc", "get-dashboard-runtime-metadata", 0 ],
         service_action_async: [ "service/ui.uc", "service-action-async", 1 ],
@@ -347,7 +351,7 @@ const ALLOWED_DURING_FULL_UNINSTALL = [
     "check_dns_available", "check_environment", "get_status", "get_outbound_metadata", "get_subscription_metadata",
     "get_sing_box_status", "get_zapret_status", "get_zapret2_status", "get_byedpi_status", "get_system_info",
     "get_ui_capabilities", "get_ui_state", "get_health_status", "get_history", "get_readonly_config_sections",
-    "get_dashboard_runtime_metadata", "route_trace", "device_traffic", "connectivity_test", "global_check", "support_report",
+    "get_dashboard_runtime_metadata", "route_trace", "device_traffic", "connectivity_test", "service_probe", "service_probe_list", "global_check", "support_report",
     "config_snapshot_list", "config_snapshot_diff", "service_action_status", "latency_test_status",
     "component_action_status", "subscription_update_status", "get_list_update_status", "component_update_check_cache",
     "core_releases", "device_policy_status", "priority_health", "node_probe_list", "profiles_list", "profile_diff", "smart_detect_status",
