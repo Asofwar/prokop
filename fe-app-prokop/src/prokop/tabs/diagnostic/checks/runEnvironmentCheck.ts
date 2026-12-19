@@ -139,6 +139,74 @@ export function singBoxFilesItem(
   return { state: 'success', key, value: withProvenance(usage, row) };
 }
 
+// Which `ip` sets Prokop's routing rules (#28): iproute2 from PATH, ip-full
+// at its own path in place of a BusyBox applet, or none (a start is refused).
+export function ipCommandItem(
+  row: Prokop.EnvironmentCheckResult['ip_command'],
+): IDiagnosticsChecksItem {
+  const key = _('ip command');
+  if (!row || (row.state !== 'ok' && row.state !== 'warning'))
+    return neutral(key, row);
+  const pathIp = row.path_ip || 'ip';
+  if (!row.path) {
+    return {
+      state: 'warning',
+      key,
+      value: withProvenance(
+        row.reason === 'path_ip_missing'
+          ? _(
+              'No ip command is found and ip-full is not installed: Prokop cannot set its routing rules and does not start. Install package ip-full.',
+            )
+          : _(
+              '%s is BusyBox and ip-full is not installed: Prokop cannot set its routing rules and does not start. Install package ip-full.',
+            ).replace('%s', pathIp),
+        row,
+      ),
+    };
+  }
+  if (row.source === 'ip_full') {
+    return {
+      state: 'warning',
+      key,
+      value: withProvenance(
+        (row.reason === 'path_ip_missing'
+          ? _(
+              'No ip command is found in PATH; Prokop uses %s. Reinstall package ip-full to restore the link.',
+            )
+          : _(
+              '%s is BusyBox; Prokop uses %s. Reinstall package ip-full to restore the link.',
+            ).replace('%s', pathIp)
+        ).replace('%s', row.path),
+        row,
+      ),
+    };
+  }
+  if (row.kind !== 'iproute2') {
+    return {
+      state: 'warning',
+      key,
+      value: withProvenance(
+        _(
+          '%s is not recognized as iproute2; Prokop uses it as before. If routing rules fail to apply, reinstall package ip-full.',
+        ).replace('%s', row.path),
+        row,
+      ),
+    };
+  }
+  return {
+    state: 'success',
+    key,
+    value: withProvenance(
+      row.version
+        ? _('iproute2 %s, %s')
+            .replace('%s', row.version)
+            .replace('%s', row.path)
+        : _('iproute2, %s').replace('%s', row.path),
+      row,
+    ),
+  };
+}
+
 export function environmentCheckState(items: IDiagnosticsChecksItem[]) {
   if (items.some((item) => item.state === 'warning'))
     return { state: 'warning' as const, description: _('Issues detected') };
@@ -186,6 +254,7 @@ export async function runEnvironmentCheck() {
     ipv6Item(data.ipv6),
     clockItem(data.clock),
     singBoxFilesItem(data.sing_box_files),
+    ipCommandItem(data.ip_command),
   ];
   const { state, description } = environmentCheckState(items);
   updateCheckStore({ order, code, title, description, state, items });

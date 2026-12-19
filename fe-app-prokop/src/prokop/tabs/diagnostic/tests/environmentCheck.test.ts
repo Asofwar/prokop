@@ -52,6 +52,15 @@ describe('Environment check', () => {
           soft_limit: 1000000,
           hard_limit: 1000000,
         },
+        ip_command: {
+          state: 'ok',
+          provenance: 'observed',
+          path: '/sbin/ip',
+          source: 'path',
+          kind: 'iproute2',
+          version: '6.11.0',
+          path_ip: '/sbin/ip',
+        },
       },
     });
     await runEnvironmentCheck();
@@ -62,7 +71,12 @@ describe('Environment check', () => {
       'success',
       'success',
       'success',
+      'success',
     ]);
+    expect(check.items[4]).toMatchObject({
+      key: 'ip command',
+      value: 'iproute2 6.11.0, /sbin/ip (Observed)',
+    });
     expect(check.items[3].value).toBe('120 of 1000000 (Observed)');
     expect(check.items[0].value).toBe('Off (From configuration)');
     expect(check.items[1].value).toBe(
@@ -164,5 +178,55 @@ describe('Environment check', () => {
       state: 'neutral',
       value: 'Not checked',
     });
+  });
+
+  it('warns when ip is BusyBox and Prokop falls back to ip-full', async () => {
+    checkEnvironment.mockResolvedValue({
+      success: true,
+      data: {
+        ip_command: {
+          state: 'warning',
+          provenance: 'observed',
+          path: '/usr/libexec/ip-full',
+          source: 'ip_full',
+          kind: 'iproute2',
+          version: '6.11.0',
+          path_ip: '/sbin/ip',
+          reason: 'path_ip_busybox',
+        },
+      },
+    });
+    await runEnvironmentCheck();
+    const check = lastCheck();
+    expect(check.state).toBe('warning');
+    expect(check.items[4]).toMatchObject({
+      state: 'warning',
+      value:
+        '/sbin/ip is BusyBox; Prokop uses /usr/libexec/ip-full. Reinstall package ip-full to restore the link. (Observed)',
+    });
+  });
+
+  it('warns that Prokop does not start without a usable ip', async () => {
+    checkEnvironment.mockResolvedValue({
+      success: true,
+      data: {
+        ip_command: {
+          state: 'warning',
+          provenance: 'observed',
+          path: null,
+          source: null,
+          kind: 'busybox',
+          path_ip: '/sbin/ip',
+          reason: 'path_ip_busybox',
+        },
+      },
+    });
+    await runEnvironmentCheck();
+    const item = lastCheck().items[4];
+    expect(item.state).toBe('warning');
+    expect(item.value).toMatch(
+      /^\/sbin\/ip is BusyBox and ip-full is not installed/,
+    );
+    expect(JSON.stringify(lastCheck())).not.toContain('path_ip_busybox');
   });
 });
