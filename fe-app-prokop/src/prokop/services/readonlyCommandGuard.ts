@@ -31,6 +31,8 @@ export const READONLY_EXEC_PATTERNS = [
   '/usr/libexec/prokop-ro config_snapshot_list',
   '/usr/libexec/prokop-ro config_snapshot_diff *',
   '/usr/libexec/prokop-ro connectivity_test *',
+  '/usr/libexec/prokop-ro service_probe *',
+  '/usr/libexec/prokop-ro service_probe_list',
   '/usr/libexec/prokop-ro get_readonly_config_sections',
   '/usr/libexec/prokop-ro get_dashboard_runtime_metadata',
   '/usr/libexec/prokop-ro show_version',
