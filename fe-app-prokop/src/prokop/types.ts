@@ -1155,6 +1155,13 @@ export namespace Prokop {
       soft_limit?: number;
       hard_limit?: number;
     };
+    ip_command?: EnvironmentRow & {
+      path?: string | null;
+      source?: 'path' | 'ip_full' | null;
+      kind?: 'iproute2' | 'busybox' | 'unknown' | null;
+      version?: string | null;
+      path_ip?: string | null;
+    };
   }
 
   export interface SingBoxCheckResult {

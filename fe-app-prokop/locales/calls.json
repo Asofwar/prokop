@@ -318,6 +318,20 @@
     ]
   },
   {
+    "call": "%s is BusyBox and ip-full is not installed: Prokop cannot set its routing rules and does not start. Install package ip-full.",
+    "key": "%s is BusyBox and ip-full is not installed: Prokop cannot set its routing rules and does not start. Install package ip-full.",
+    "places": [
+      "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:160"
+    ]
+  },
+  {
+    "call": "%s is BusyBox; Prokop uses %s. Reinstall package ip-full to restore the link.",
+    "key": "%s is BusyBox; Prokop uses %s. Reinstall package ip-full to restore the link.",
+    "places": [
+      "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:176"
+    ]
+  },
+  {
     "call": "%s is not applied again before %t",
     "key": "%s is not applied again before %t",
     "places": [
@@ -343,6 +357,13 @@
     "key": "%s is not installed. Install it in Components or choose another action.",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:4578"
+    ]
+  },
+  {
+    "call": "%s is not recognized as iproute2; Prokop uses it as before. If routing rules fail to apply, reinstall package ip-full.",
+    "key": "%s is not recognized as iproute2; Prokop uses it as before. If routing rules fail to apply, reinstall package ip-full.",
+    "places": [
+      "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:189"
     ]
   },
   {
@@ -2821,7 +2842,7 @@
       "src/prokop/tabs/diagnostic/initController.ts:871",
       "src/prokop/tabs/diagnostic/checks/runByedpiCheck.ts:14",
       "src/prokop/tabs/diagnostic/checks/runDnsCheck.ts:15",
-      "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:160",
+      "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:228",
       "src/prokop/tabs/diagnostic/checks/runFakeIPCheck.ts:15",
       "src/prokop/tabs/diagnostic/checks/runNftCheck.ts:13",
       "src/prokop/tabs/diagnostic/checks/runSectionsCheck.ts:35",
@@ -2865,7 +2886,7 @@
     "key": "Checks passed",
     "places": [
       "src/prokop/tabs/diagnostic/checks/getCheckItemsMeta.ts:23",
-      "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:150",
+      "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:218",
       "src/prokop/tabs/diagnostic/checks/runFakeIPCheck.ts:49",
       "src/prokop/tabs/diagnostic/helpers/getMeta.ts:13"
     ]
@@ -3616,13 +3637,13 @@
     "call": "Could not load data",
     "key": "Could not load data",
     "places": [
+      "src/prokop/tabs/history/initController.ts:334",
       "src/prokop/tabs/diagnostic/initController.ts:593",
       "src/prokop/tabs/diagnostic/initController.ts:597",
       "src/prokop/tabs/diagnostic/initController.ts:633",
       "src/prokop/tabs/diagnostic/initController.ts:637",
       "src/prokop/tabs/diagnostic/initController.ts:673",
-      "src/prokop/tabs/diagnostic/initController.ts:677",
-      "src/prokop/tabs/history/initController.ts:334"
+      "src/prokop/tabs/diagnostic/initController.ts:677"
     ]
   },
   {
@@ -7306,6 +7327,27 @@
     ]
   },
   {
+    "call": "ip command",
+    "key": "ip command",
+    "places": [
+      "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:147"
+    ]
+  },
+  {
+    "call": "iproute2 %s, %s",
+    "key": "iproute2 %s, %s",
+    "places": [
+      "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:201"
+    ]
+  },
+  {
+    "call": "iproute2, %s",
+    "key": "iproute2, %s",
+    "places": [
+      "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:204"
+    ]
+  },
+  {
     "call": "IPs",
     "key": "IPs",
     "places": [
@@ -7359,7 +7401,7 @@
     "key": "Issues detected",
     "places": [
       "src/prokop/tabs/diagnostic/checks/getCheckItemsMeta.ts:17",
-      "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:144",
+      "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:212",
       "src/prokop/tabs/diagnostic/helpers/getMeta.ts:20"
     ]
   },
@@ -7974,11 +8016,11 @@
       "src/prokop/tabs/autotune/render.ts:34",
       "src/prokop/tabs/dashboard/overview.ts:515",
       "src/prokop/tabs/dashboard/render.ts:16",
-      "src/prokop/tabs/diagnostic/initController.ts:743",
       "src/prokop/tabs/history/render.ts:14",
       "src/prokop/tabs/history/render.ts:20",
       "src/prokop/tabs/history/render.ts:34",
-      "src/prokop/tabs/history/render.ts:39"
+      "src/prokop/tabs/history/render.ts:39",
+      "src/prokop/tabs/diagnostic/initController.ts:743"
     ]
   },
   {
@@ -8383,9 +8425,9 @@
     "places": [
       "src/prokop/ui/status.ts:34",
       "src/prokop/ui/status.ts:113",
-      "src/prokop/tabs/diagnostic/statusLabels.ts:24",
       "src/prokop/tabs/history/model.ts:79",
-      "src/prokop/tabs/history/model.ts:82"
+      "src/prokop/tabs/history/model.ts:82",
+      "src/prokop/tabs/diagnostic/statusLabels.ts:24"
     ]
   },
   {
@@ -8723,6 +8765,20 @@
     ]
   },
   {
+    "call": "No ip command is found and ip-full is not installed: Prokop cannot set its routing rules and does not start. Install package ip-full.",
+    "key": "No ip command is found and ip-full is not installed: Prokop cannot set its routing rules and does not start. Install package ip-full.",
+    "places": [
+      "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:157"
+    ]
+  },
+  {
+    "call": "No ip command is found in PATH; Prokop uses %s. Reinstall package ip-full to restore the link.",
+    "key": "No ip command is found in PATH; Prokop uses %s. Reinstall package ip-full to restore the link.",
+    "places": [
+      "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:173"
+    ]
+  },
+  {
     "call": "no longer supported: the configuration cannot be applied while the rule is enabled",
     "key": "no longer supported: the configuration cannot be applied while the rule is enabled",
     "places": [
@@ -8980,8 +9036,8 @@
       "src/prokop/tabs/diagnostic/serviceCheck.ts:184",
       "src/prokop/tabs/diagnostic/statusLabels.ts:30",
       "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:24",
-      "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:148",
-      "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:176"
+      "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:216",
+      "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:244"
     ]
   },
   {
@@ -12419,8 +12475,8 @@
     "call": "Service",
     "key": "Service",
     "places": [
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:114",
-      "src/prokop/tabs/history/model.ts:191"
+      "src/prokop/tabs/history/model.ts:191",
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:114"
     ]
   },
   {

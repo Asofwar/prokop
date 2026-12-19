@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROKOP\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-19 14:07+0000\n"
-"PO-Revision-Date: 2026-12-19 14:07+0000\n"
+"POT-Creation-Date: 2026-12-19 17:32+0000\n"
+"PO-Revision-Date: 2026-12-19 17:32+0000\n"
 "Last-Translator: Claude <noreply@anthropic.com>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "Language: \n"
@@ -205,6 +205,14 @@ msgstr ""
 msgid "%s is “%s”: sing-box and the firewall read it differently"
 msgstr ""
 
+#: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:160
+msgid "%s is BusyBox and ip-full is not installed: Prokop cannot set its routing rules and does not start. Install package ip-full."
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:176
+msgid "%s is BusyBox; Prokop uses %s. Reinstall package ip-full to restore the link."
+msgstr ""
+
 #: src/prokop/tabs/autotune/initController.ts:1250
 msgid "%s is not applied again before %t"
 msgstr ""
@@ -219,6 +227,10 @@ msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:4578
 msgid "%s is not installed. Install it in Components or choose another action."
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:189
+msgid "%s is not recognized as iproute2; Prokop uses it as before. If routing rules fail to apply, reinstall package ip-full."
 msgstr ""
 
 #: src/prokop/tabs/updates/componentProgress.ts:141
@@ -1667,7 +1679,7 @@ msgstr ""
 #: src/prokop/tabs/diagnostic/initController.ts:871
 #: src/prokop/tabs/diagnostic/checks/runByedpiCheck.ts:14
 #: src/prokop/tabs/diagnostic/checks/runDnsCheck.ts:15
-#: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:160
+#: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:228
 #: src/prokop/tabs/diagnostic/checks/runFakeIPCheck.ts:15
 #: src/prokop/tabs/diagnostic/checks/runNftCheck.ts:13
 #: src/prokop/tabs/diagnostic/checks/runSectionsCheck.ts:35
@@ -1699,7 +1711,7 @@ msgid "Checks failed"
 msgstr ""
 
 #: src/prokop/tabs/diagnostic/checks/getCheckItemsMeta.ts:23
-#: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:150
+#: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:218
 #: src/prokop/tabs/diagnostic/checks/runFakeIPCheck.ts:49
 #: src/prokop/tabs/diagnostic/helpers/getMeta.ts:13
 msgid "Checks passed"
@@ -2141,13 +2153,13 @@ msgstr ""
 msgid "Could not load configuration snapshots"
 msgstr ""
 
+#: src/prokop/tabs/history/initController.ts:334
 #: src/prokop/tabs/diagnostic/initController.ts:593
 #: src/prokop/tabs/diagnostic/initController.ts:597
 #: src/prokop/tabs/diagnostic/initController.ts:633
 #: src/prokop/tabs/diagnostic/initController.ts:637
 #: src/prokop/tabs/diagnostic/initController.ts:673
 #: src/prokop/tabs/diagnostic/initController.ts:677
-#: src/prokop/tabs/history/initController.ts:334
 msgid "Could not load data"
 msgstr ""
 
@@ -4313,6 +4325,18 @@ msgstr ""
 msgid "IP addresses and subnets"
 msgstr ""
 
+#: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:147
+msgid "ip command"
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:201
+msgid "iproute2 %s, %s"
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:204
+msgid "iproute2, %s"
+msgstr ""
+
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10342
 msgid "IPs"
 msgstr ""
@@ -4342,7 +4366,7 @@ msgid "IPv6 routing rule at priority 105"
 msgstr ""
 
 #: src/prokop/tabs/diagnostic/checks/getCheckItemsMeta.ts:17
-#: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:144
+#: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:212
 #: src/prokop/tabs/diagnostic/helpers/getMeta.ts:20
 msgid "Issues detected"
 msgstr ""
@@ -4708,11 +4732,11 @@ msgstr ""
 #: src/prokop/tabs/autotune/render.ts:34
 #: src/prokop/tabs/dashboard/overview.ts:515
 #: src/prokop/tabs/dashboard/render.ts:16
-#: src/prokop/tabs/diagnostic/initController.ts:743
 #: src/prokop/tabs/history/render.ts:14
 #: src/prokop/tabs/history/render.ts:20
 #: src/prokop/tabs/history/render.ts:34
 #: src/prokop/tabs/history/render.ts:39
+#: src/prokop/tabs/diagnostic/initController.ts:743
 msgid "Loading…"
 msgstr ""
 
@@ -4946,9 +4970,9 @@ msgstr ""
 
 #: src/prokop/ui/status.ts:34
 #: src/prokop/ui/status.ts:113
-#: src/prokop/tabs/diagnostic/statusLabels.ts:24
 #: src/prokop/tabs/history/model.ts:79
 #: src/prokop/tabs/history/model.ts:82
+#: src/prokop/tabs/diagnostic/statusLabels.ts:24
 msgid "Needs attention"
 msgstr ""
 
@@ -5148,6 +5172,14 @@ msgstr ""
 msgid "No global IPv6 address"
 msgstr ""
 
+#: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:157
+msgid "No ip command is found and ip-full is not installed: Prokop cannot set its routing rules and does not start. Install package ip-full."
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:173
+msgid "No ip command is found in PATH; Prokop uses %s. Reinstall package ip-full to restore the link."
+msgstr ""
+
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:5219
 msgid "no longer supported: the configuration cannot be applied while the rule is enabled"
 msgstr ""
@@ -5300,8 +5332,8 @@ msgstr ""
 #: src/prokop/tabs/diagnostic/serviceCheck.ts:184
 #: src/prokop/tabs/diagnostic/statusLabels.ts:30
 #: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:24
-#: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:148
-#: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:176
+#: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:216
+#: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:244
 msgid "Not available for checking"
 msgstr ""
 
@@ -7323,8 +7355,8 @@ msgstr ""
 msgid "server_port must be a number from 1 to 65535"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:114
 #: src/prokop/tabs/history/model.ts:191
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:114
 msgid "Service"
 msgstr ""
 

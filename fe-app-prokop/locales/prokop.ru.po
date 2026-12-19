@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROKOP\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-19 14:07+0000\n"
-"PO-Revision-Date: 2026-12-19 14:07+0000\n"
+"POT-Creation-Date: 2026-12-19 17:32+0000\n"
+"PO-Revision-Date: 2026-12-19 17:32+0000\n"
 "Last-Translator: Asofwar\n"
 "Language-Team: none\n"
 "Language: ru\n"
@@ -146,6 +146,12 @@ msgstr "%s вместо %s"
 msgid "%s is “%s”: sing-box and the firewall read it differently"
 msgstr "%s = «%s»: sing-box и файрвол читают это значение по-разному"
 
+msgid "%s is BusyBox and ip-full is not installed: Prokop cannot set its routing rules and does not start. Install package ip-full."
+msgstr "%s — это BusyBox, а ip-full не установлен: Prokop не может задать свои правила маршрутизации и не запускается. Установите пакет ip-full."
+
+msgid "%s is BusyBox; Prokop uses %s. Reinstall package ip-full to restore the link."
+msgstr "%s — это BusyBox; Prokop использует %s. Переустановите пакет ip-full, чтобы восстановить ссылку."
+
 msgid "%s is not applied again before %t"
 msgstr "%s не применяется повторно до %t"
 
@@ -157,6 +163,9 @@ msgstr "%s не установлен"
 
 msgid "%s is not installed. Install it in Components or choose another action."
 msgstr "%s не установлен. Установите его в разделе «Компоненты» или выберите другое действие."
+
+msgid "%s is not recognized as iproute2; Prokop uses it as before. If routing rules fail to apply, reinstall package ip-full."
+msgstr "%s не распознан как iproute2; Prokop использует его как раньше. Если правила маршрутизации не применяются, переустановите пакет ip-full."
 
 msgid "%s KB"
 msgstr "%s КБ"
@@ -3026,6 +3035,15 @@ msgstr "IP-адрес DNS-сервера для разрешения вышес�
 msgid "IP addresses and subnets"
 msgstr "IP-адреса и подсети"
 
+msgid "ip command"
+msgstr "Команда ip"
+
+msgid "iproute2 %s, %s"
+msgstr "iproute2 %s, %s"
+
+msgid "iproute2, %s"
+msgstr "iproute2, %s"
+
 msgid "IPs"
 msgstr "IP-адреса"
 
@@ -3607,6 +3625,12 @@ msgstr "Событий пока нет"
 
 msgid "No global IPv6 address"
 msgstr "Глобального IPv6-адреса нет"
+
+msgid "No ip command is found and ip-full is not installed: Prokop cannot set its routing rules and does not start. Install package ip-full."
+msgstr "Команда ip не найдена, а ip-full не установлен: Prokop не может задать свои правила маршрутизации и не запускается. Установите пакет ip-full."
+
+msgid "No ip command is found in PATH; Prokop uses %s. Reinstall package ip-full to restore the link."
+msgstr "Команда ip не найдена в PATH; Prokop использует %s. Переустановите пакет ip-full, чтобы восстановить ссылку."
 
 msgid "no longer supported: the configuration cannot be applied while the rule is enabled"
 msgstr "больше не поддерживается: пока правило включено, конфигурацию применить не удастся"

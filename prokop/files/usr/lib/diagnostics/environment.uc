@@ -20,12 +20,17 @@
 //    limit fails every new connection. The package variants run with the
 //    limit of their package init script, which sets none (often 4096);
 //    Prokop's own script raises it.
+//  * ip_command: which `ip` program sets Prokop's routing rules
+//    (core/ip_command.uc, #28): ok when `ip` is iproute2; a warning when
+//    it is BusyBox and Prokop falls back to ip-full at its own path, or
+//    when no program can set the rules (a start is refused). "observed".
 //
 // Row states: ok, warning, not_checked, unavailable.
 
 let fs = require("fs");
 let common = require("core.common");
 let uci_core = require("core.uci");
+let ip_command = require("core.ip_command");
 
 let as_string = common.as_string;
 let object_or_empty = common.object_or_empty;
@@ -170,10 +175,19 @@ function sing_box_files_row() {
         soft_limit: limits.soft, hard_limit: limits.hard };
 }
 
+function ip_command_row() {
+    let ip = ip_command.resolve();
+    let row = { state: ip.source == "path" && ip.kind == "iproute2" ? "ok" : "warning", provenance: "observed",
+        path: ip.path, source: ip.source, kind: ip.kind, version: ip.version || null, path_ip: ip.path_ip || null };
+    if (ip.reason != null)
+        row.reason = ip.reason;
+    return row;
+}
+
 function check() {
     let rows = {};
     for (let item in [ [ "flow_offloading", flow_offloading_row ], [ "ipv6", ipv6_row ], [ "clock", clock_row ],
-        [ "sing_box_files", sing_box_files_row ] ]) {
+        [ "sing_box_files", sing_box_files_row ], [ "ip_command", ip_command_row ] ]) {
         try {
             rows[item[0]] = item[1]();
         }
