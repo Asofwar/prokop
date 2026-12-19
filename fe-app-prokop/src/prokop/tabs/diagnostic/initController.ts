@@ -44,6 +44,7 @@ import { isReadonlyMode } from '../../services/accessMode.service';
 import { runSectionsCheck } from './checks/runSectionsCheck';
 import { Prokop } from '../../types';
 import { initSiteCheck } from './siteCheck';
+import { initServiceCheck } from './serviceCheck';
 import { renderStartServiceAction } from '../shared/startService';
 import { initConnectivityMatrix } from './connectivityMatrix';
 import { initDpiPlayground } from './dpiPlayground';
@@ -1141,6 +1142,7 @@ export async function initController(
 
   onMount('diagnostic-status').then(() => {
     initSiteCheck(dependencies.loadLocalDeviceChoices);
+    initServiceCheck();
     initConnectivityMatrix();
     initDpiPlayground();
     logger.debug('[DIAGNOSTIC]', 'initController', 'onMount');

@@ -304,6 +304,13 @@
     ]
   },
   {
+    "call": "%s instead of %s",
+    "key": "%s instead of %s",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:59"
+    ]
+  },
+  {
     "call": "%s is “%s”: sing-box and the firewall read it differently",
     "key": "%s is “%s”: sing-box and the firewall read it differently",
     "places": [
@@ -413,6 +420,13 @@
     "key": "%s was installed, but Prokop did not start cleanly",
     "places": [
       "src/prokop/tabs/updates/componentActionToast.ts:340"
+    ]
+  },
+  {
+    "call": "%s, as expected",
+    "key": "%s, as expected",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:55"
     ]
   },
   {
@@ -989,7 +1003,7 @@
     "call": "Add address",
     "key": "Add address",
     "places": [
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:152"
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:188"
     ]
   },
   {
@@ -1113,7 +1127,7 @@
     "call": "Address set for checking",
     "key": "Address set for checking",
     "places": [
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:139"
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:175"
     ]
   },
   {
@@ -1438,10 +1452,17 @@
     ]
   },
   {
+    "call": "Answers as expected",
+    "key": "Answers as expected",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:166"
+    ]
+  },
+  {
     "call": "Any device",
     "key": "Any device",
     "places": [
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:85"
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:86"
     ]
   },
   {
@@ -1999,7 +2020,7 @@
     "call": "Available to administrators only.",
     "key": "Available to administrators only.",
     "places": [
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:26"
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:27"
     ]
   },
   {
@@ -2549,8 +2570,9 @@
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/notifications.js:400",
       "src/prokop/tabs/diagnostic/connectivityMatrix.ts:301",
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:55",
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:95"
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:56",
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:96",
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:130"
     ]
   },
   {
@@ -2561,10 +2583,17 @@
     ]
   },
   {
+    "call": "Check a service",
+    "key": "Check a service",
+    "places": [
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:107"
+    ]
+  },
+  {
     "call": "Check a site or app",
     "key": "Check a site or app",
     "places": [
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:67"
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:68"
     ]
   },
   {
@@ -2578,7 +2607,7 @@
     "call": "Check all",
     "key": "Check all",
     "places": [
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:161"
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:197"
     ]
   },
   {
@@ -2810,7 +2839,7 @@
     "call": "Checking, please wait",
     "key": "Checking, please wait",
     "places": [
-      "src/prokop/tabs/diagnostic/initController.ts:870",
+      "src/prokop/tabs/diagnostic/initController.ts:871",
       "src/prokop/tabs/diagnostic/checks/runByedpiCheck.ts:14",
       "src/prokop/tabs/diagnostic/checks/runDnsCheck.ts:15",
       "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:228",
@@ -2832,6 +2861,7 @@
       "src/prokop/tabs/dashboard/overview.ts:268",
       "src/prokop/tabs/diagnostic/connectivityMatrix.ts:115",
       "src/prokop/tabs/diagnostic/dpiPlayground.ts:48",
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:242",
       "src/prokop/tabs/diagnostic/siteCheck.ts:278",
       "src/prokop/tabs/diagnostic/statusLabels.ts:28"
     ]
@@ -2879,14 +2909,14 @@
     "call": "Checks run on the router and do not prove the path of a LAN client.",
     "key": "Checks run on the router and do not prove the path of a LAN client.",
     "places": [
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:143"
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:179"
     ]
   },
   {
     "call": "Checks that the parameters are valid. It does not test site reachability or bypass effectiveness.",
     "key": "Checks that the parameters are valid. It does not test site reachability or bypass effectiveness.",
     "places": [
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:16"
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:17"
     ]
   },
   {
@@ -3391,6 +3421,7 @@
     "key": "Connection",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:4448",
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:122",
       "src/prokop/tabs/monitoring/connectionView.ts:116"
     ]
   },
@@ -3606,13 +3637,13 @@
     "call": "Could not load data",
     "key": "Could not load data",
     "places": [
-      "src/prokop/tabs/diagnostic/initController.ts:592",
-      "src/prokop/tabs/diagnostic/initController.ts:596",
-      "src/prokop/tabs/diagnostic/initController.ts:632",
-      "src/prokop/tabs/diagnostic/initController.ts:636",
-      "src/prokop/tabs/diagnostic/initController.ts:672",
-      "src/prokop/tabs/diagnostic/initController.ts:676",
-      "src/prokop/tabs/history/initController.ts:334"
+      "src/prokop/tabs/history/initController.ts:334",
+      "src/prokop/tabs/diagnostic/initController.ts:593",
+      "src/prokop/tabs/diagnostic/initController.ts:597",
+      "src/prokop/tabs/diagnostic/initController.ts:633",
+      "src/prokop/tabs/diagnostic/initController.ts:637",
+      "src/prokop/tabs/diagnostic/initController.ts:673",
+      "src/prokop/tabs/diagnostic/initController.ts:677"
     ]
   },
   {
@@ -4036,8 +4067,8 @@
     "key": "Device",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/devices.js:152",
-      "src/prokop/tabs/diagnostic/initController.ts:798",
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:83",
+      "src/prokop/tabs/diagnostic/initController.ts:799",
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:84",
       "src/prokop/tabs/monitoring/devicesView.ts:141",
       "src/prokop/tabs/monitoring/devicesView.ts:298",
       "src/prokop/tabs/monitoring/initController.ts:1107",
@@ -4294,6 +4325,8 @@
     "key": "DNS",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/settings.js:35",
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:92",
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:102",
       "src/prokop/tabs/diagnostic/siteCheck.ts:140",
       "src/prokop/tabs/diagnostic/siteCheck.ts:147"
     ]
@@ -4562,6 +4595,13 @@
     ]
   },
   {
+    "call": "Does not work",
+    "key": "Does not work",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:84"
+    ]
+  },
+  {
     "call": "Does not work without bypass; a stable strategy was found.",
     "key": "Does not work without bypass; a stable strategy was found.",
     "places": [
@@ -4639,7 +4679,7 @@
     "call": "Domain or IP address",
     "key": "Domain or IP address",
     "places": [
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:74"
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:75"
     ]
   },
   {
@@ -4919,7 +4959,7 @@
     "call": "DPI strategy syntax check",
     "key": "DPI strategy syntax check",
     "places": [
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:176"
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:212"
     ]
   },
   {
@@ -5457,6 +5497,21 @@
     ]
   },
   {
+    "call": "Exit chain",
+    "key": "Exit chain",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:142",
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:149"
+    ]
+  },
+  {
+    "call": "Expected HTTP codes: %s",
+    "key": "Expected HTTP codes: %s",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:116"
+    ]
+  },
+  {
     "call": "Expected HTTP status",
     "key": "Expected HTTP status",
     "places": [
@@ -5570,7 +5625,7 @@
     "call": "Failed to create support report",
     "key": "Failed to create support report",
     "places": [
-      "src/prokop/tabs/diagnostic/initController.ts:188"
+      "src/prokop/tabs/diagnostic/initController.ts:189"
     ]
   },
   {
@@ -5729,6 +5784,13 @@
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:203",
       "src/prokop/tabs/autotune/model.ts:1035"
+    ]
+  },
+  {
+    "call": "FakeIP %s",
+    "key": "FakeIP %s",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:95"
     ]
   },
   {
@@ -5970,7 +6032,7 @@
     "call": "Global check",
     "key": "Global check",
     "places": [
-      "src/prokop/tabs/diagnostic/initController.ts:583"
+      "src/prokop/tabs/diagnostic/initController.ts:584"
     ]
   },
   {
@@ -6039,7 +6101,7 @@
     "call": "Help",
     "key": "Help",
     "places": [
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:109"
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:144"
     ]
   },
   {
@@ -6199,6 +6261,13 @@
     "key": "How the site drops the forged ClientHello",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9326"
+    ]
+  },
+  {
+    "call": "HTTP answer",
+    "key": "HTTP answer",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:129"
     ]
   },
   {
@@ -7692,8 +7761,8 @@
     "call": "Latency test failed",
     "key": "Latency test failed",
     "places": [
-      "src/prokop/methods/shell/index.ts:700",
-      "src/prokop/methods/shell/index.ts:721",
+      "src/prokop/methods/shell/index.ts:708",
+      "src/prokop/methods/shell/index.ts:729",
       "src/prokop/tabs/dashboard/initController.ts:1061",
       "src/prokop/tabs/dashboard/latencyJob.ts:9"
     ]
@@ -7947,11 +8016,11 @@
       "src/prokop/tabs/autotune/render.ts:34",
       "src/prokop/tabs/dashboard/overview.ts:515",
       "src/prokop/tabs/dashboard/render.ts:16",
-      "src/prokop/tabs/diagnostic/initController.ts:742",
       "src/prokop/tabs/history/render.ts:14",
       "src/prokop/tabs/history/render.ts:20",
       "src/prokop/tabs/history/render.ts:34",
-      "src/prokop/tabs/history/render.ts:39"
+      "src/prokop/tabs/history/render.ts:39",
+      "src/prokop/tabs/diagnostic/initController.ts:743"
     ]
   },
   {
@@ -8000,7 +8069,7 @@
     "call": "LuCI app",
     "key": "LuCI app",
     "places": [
-      "src/prokop/tabs/diagnostic/initController.ts:762"
+      "src/prokop/tabs/diagnostic/initController.ts:763"
     ]
   },
   {
@@ -8356,9 +8425,9 @@
     "places": [
       "src/prokop/ui/status.ts:34",
       "src/prokop/ui/status.ts:113",
-      "src/prokop/tabs/diagnostic/statusLabels.ts:24",
       "src/prokop/tabs/history/model.ts:79",
-      "src/prokop/tabs/history/model.ts:82"
+      "src/prokop/tabs/history/model.ts:82",
+      "src/prokop/tabs/diagnostic/statusLabels.ts:24"
     ]
   },
   {
@@ -8510,6 +8579,14 @@
     ]
   },
   {
+    "call": "No answer",
+    "key": "No answer",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:52",
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:103"
+    ]
+  },
+  {
     "call": "No autotune events yet",
     "key": "No autotune events yet",
     "places": [
@@ -8584,6 +8661,13 @@
     "key": "No compatible releases available",
     "places": [
       "src/prokop/tabs/updates/releaseSelector.ts:119"
+    ]
+  },
+  {
+    "call": "No connection",
+    "key": "No connection",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:41"
     ]
   },
   {
@@ -8948,6 +9032,8 @@
     "call": "Not available for checking",
     "key": "Not available for checking",
     "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:30",
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:184",
       "src/prokop/tabs/diagnostic/statusLabels.ts:30",
       "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:24",
       "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:216",
@@ -8960,6 +9046,13 @@
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/notifications.js:421",
       "src/prokop/helpers/actionReason.ts:47"
+    ]
+  },
+  {
+    "call": "Not available: curl on the router has no HTTP/3",
+    "key": "Not available: curl on the router has no HTTP/3",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:74"
     ]
   },
   {
@@ -8988,6 +9081,9 @@
       "src/prokop/tabs/autotune/model.ts:959",
       "src/prokop/tabs/autotune/model.ts:998",
       "src/prokop/tabs/diagnostic/connectivityMatrix.ts:113",
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:28",
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:51",
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:71",
       "src/prokop/tabs/diagnostic/statusLabels.ts:32",
       "src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:23"
     ]
@@ -8998,6 +9094,13 @@
     "places": [
       "src/prokop/tabs/autotune/initController.ts:1003",
       "src/prokop/tabs/dashboard/overview.ts:573"
+    ]
+  },
+  {
+    "call": "Not confirmed",
+    "key": "Not confirmed",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:150"
     ]
   },
   {
@@ -9051,7 +9154,7 @@
     "places": [
       "src/prokop/helpers/singBoxVariant.ts:29",
       "src/prokop/helpers/singBoxVariant.ts:37",
-      "src/prokop/tabs/diagnostic/initController.ts:744",
+      "src/prokop/tabs/diagnostic/initController.ts:745",
       "src/prokop/tabs/updates/initController.ts:1330",
       "src/prokop/tabs/updates/initController.ts:1343",
       "src/prokop/tabs/updates/initController.ts:1356",
@@ -9119,10 +9222,10 @@
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/killswitch.js:376",
       "src/prokop/tabs/dashboard/overview.ts:253",
       "src/prokop/tabs/diagnostic/diagnostic.store.ts:140",
-      "src/prokop/tabs/diagnostic/initController.ts:108",
-      "src/prokop/tabs/diagnostic/initController.ts:332",
-      "src/prokop/tabs/diagnostic/initController.ts:387",
-      "src/prokop/tabs/diagnostic/initController.ts:460"
+      "src/prokop/tabs/diagnostic/initController.ts:109",
+      "src/prokop/tabs/diagnostic/initController.ts:333",
+      "src/prokop/tabs/diagnostic/initController.ts:388",
+      "src/prokop/tabs/diagnostic/initController.ts:461"
     ]
   },
   {
@@ -9581,8 +9684,8 @@
     "key": "Operation timed out",
     "places": [
       "src/helpers/withTimeout.ts:7",
-      "src/prokop/methods/shell/index.ts:669",
-      "src/prokop/methods/shell/index.ts:759"
+      "src/prokop/methods/shell/index.ts:677",
+      "src/prokop/methods/shell/index.ts:767"
     ]
   },
   {
@@ -9666,7 +9769,7 @@
     "call": "OS",
     "key": "OS",
     "places": [
-      "src/prokop/tabs/diagnostic/initController.ts:794"
+      "src/prokop/tabs/diagnostic/initController.ts:795"
     ]
   },
   {
@@ -10296,7 +10399,7 @@
     "call": "Prokop has been installed",
     "key": "Prokop has been installed",
     "places": [
-      "src/prokop/methods/shell/index.ts:909"
+      "src/prokop/methods/shell/index.ts:917"
     ]
   },
   {
@@ -10381,7 +10484,7 @@
     "call": "Prokop is stopped. Start it to run the checks.",
     "key": "Prokop is stopped. Start it to run the checks.",
     "places": [
-      "src/prokop/tabs/diagnostic/initController.ts:548"
+      "src/prokop/tabs/diagnostic/initController.ts:549"
     ]
   },
   {
@@ -10742,7 +10845,7 @@
     "call": "Provider",
     "key": "Provider",
     "places": [
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:33"
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:34"
     ]
   },
   {
@@ -10757,6 +10860,13 @@
     "key": "Quarantine: %d s",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:205"
+    ]
+  },
+  {
+    "call": "QUIC",
+    "key": "QUIC",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:135"
     ]
   },
   {
@@ -10779,6 +10889,13 @@
     "key": "Reachable",
     "places": [
       "src/prokop/tabs/diagnostic/connectivityMatrix.ts:122"
+    ]
+  },
+  {
+    "call": "Reachable, but the service answered %s instead of %s",
+    "key": "Reachable, but the service answered %s instead of %s",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:169"
     ]
   },
   {
@@ -11081,6 +11198,13 @@
     "key": "Repeat the check in two minutes to confirm.",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:313"
+    ]
+  },
+  {
+    "call": "Request",
+    "key": "Request",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:114"
     ]
   },
   {
@@ -12351,7 +12475,8 @@
     "call": "Service",
     "key": "Service",
     "places": [
-      "src/prokop/tabs/history/model.ts:191"
+      "src/prokop/tabs/history/model.ts:191",
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:114"
     ]
   },
   {
@@ -12360,8 +12485,8 @@
     "places": [
       "src/prokop/helpers/serviceActionNotice.ts:30",
       "src/prokop/helpers/serviceActionNotice.ts:31",
-      "src/prokop/methods/shell/index.ts:580",
-      "src/prokop/methods/shell/index.ts:630"
+      "src/prokop/methods/shell/index.ts:588",
+      "src/prokop/methods/shell/index.ts:638"
     ]
   },
   {
@@ -12475,7 +12600,7 @@
     "call": "Show sing-box config",
     "key": "Show sing-box config",
     "places": [
-      "src/prokop/tabs/diagnostic/initController.ts:659",
+      "src/prokop/tabs/diagnostic/initController.ts:660",
       "src/prokop/tabs/diagnostic/partials/renderAvailableActions.ts:55"
     ]
   },
@@ -13081,7 +13206,7 @@
     "key": "Strategy",
     "places": [
       "src/prokop/tabs/autotune/initController.ts:856",
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:41"
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:42"
     ]
   },
   {
@@ -13144,8 +13269,8 @@
     "call": "Subscription update failed",
     "key": "Subscription update failed",
     "places": [
-      "src/prokop/methods/shell/index.ts:957",
-      "src/prokop/methods/shell/index.ts:977"
+      "src/prokop/methods/shell/index.ts:965",
+      "src/prokop/methods/shell/index.ts:985"
     ]
   },
   {
@@ -13215,7 +13340,7 @@
     "call": "Support report contains confidential information. Do not share it in public chats.",
     "key": "Support report contains confidential information. Do not share it in public chats.",
     "places": [
-      "src/prokop/tabs/diagnostic/initController.ts:180"
+      "src/prokop/tabs/diagnostic/initController.ts:181"
     ]
   },
   {
@@ -13250,7 +13375,7 @@
     "call": "System check",
     "key": "System check",
     "places": [
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:115"
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:150"
     ]
   },
   {
@@ -13333,10 +13458,46 @@
     ]
   },
   {
+    "call": "TCP and TLS established",
+    "key": "TCP and TLS established",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:32"
+    ]
+  },
+  {
     "call": "TCP connection",
     "key": "TCP connection",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/devices.js:73"
+    ]
+  },
+  {
+    "call": "TCP connection refused",
+    "key": "TCP connection refused",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:40"
+    ]
+  },
+  {
+    "call": "TCP connection timed out",
+    "key": "TCP connection timed out",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:38",
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:182"
+    ]
+  },
+  {
+    "call": "TCP established, TLS failed",
+    "key": "TCP established, TLS failed",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:36"
+    ]
+  },
+  {
+    "call": "TCP established, TLS timed out",
+    "key": "TCP established, TLS timed out",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:34"
     ]
   },
   {
@@ -13358,7 +13519,7 @@
     "call": "Technical data",
     "key": "Technical data",
     "places": [
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:170"
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:206"
     ]
   },
   {
@@ -13842,6 +14003,13 @@
     "key": "The connection to the router may drop for a moment while Prokop is installed and restarted; the progress is kept and the page picks it up again.",
     "places": [
       "src/prokop/tabs/updates/componentProgress.ts:550"
+    ]
+  },
+  {
+    "call": "The connections of sing-box did not single out this request. A real address alone does not prove that the request went past the proxy.",
+    "key": "The connections of sing-box did not single out this request. A real address alone does not prove that the request went past the proxy.",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:151"
     ]
   },
   {
@@ -14434,6 +14602,13 @@
     ]
   },
   {
+    "call": "The name does not resolve on the router",
+    "key": "The name does not resolve on the router",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:176"
+    ]
+  },
+  {
     "call": "The name does not resolve on the router, so no rule can open it. Check the DNS results above.",
     "key": "The name does not resolve on the router, so no rule can open it. Check the DNS results above.",
     "places": [
@@ -14706,7 +14881,7 @@
     "call": "The route is calculated from the configuration; DNS and the HTTPS request are made by the router itself.",
     "key": "The route is calculated from the configuration; DNS and the HTTPS request are made by the router itself.",
     "places": [
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:68"
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:69"
     ]
   },
   {
@@ -14714,6 +14889,13 @@
     "key": "the route of an IPv6 address is not calculated",
     "places": [
       "src/prokop/tabs/diagnostic/siteCheck.ts:45"
+    ]
+  },
+  {
+    "call": "The router asks several addresses of the service, each on its own path, and checks the HTTP code against the codes that confirm the service. No key or cookie is sent and the node of a rule is not switched.",
+    "key": "The router asks several addresses of the service, each on its own path, and checks the HTTP code against the codes that confirm the service. No key or cookie is sent and the node of a rule is not switched.",
+    "places": [
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:108"
     ]
   },
   {
@@ -15027,6 +15209,21 @@
     "key": "The server's address could not be found through the bootstrap DNS servers",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/notifications.js:122"
+    ]
+  },
+  {
+    "call": "The service check did not complete. Try again.",
+    "key": "The service check did not complete. Try again.",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:248",
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:256"
+    ]
+  },
+  {
+    "call": "The service did not answer",
+    "key": "The service did not answer",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:186"
     ]
   },
   {
@@ -15740,6 +15937,13 @@
     ]
   },
   {
+    "call": "TLS handshake timed out",
+    "key": "TLS handshake timed out",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:180"
+    ]
+  },
+  {
     "call": "TLS or certificate error",
     "key": "TLS or certificate error",
     "places": [
@@ -16221,7 +16425,7 @@
       "src/prokop/services/systemInfo.service.ts:22",
       "src/prokop/services/systemInfo.service.ts:38",
       "src/prokop/services/systemInfo.service.ts:39",
-      "src/prokop/tabs/diagnostic/initController.ts:740",
+      "src/prokop/tabs/diagnostic/initController.ts:741",
       "src/prokop/tabs/updates/initController.ts:483"
     ]
   },
@@ -16704,7 +16908,7 @@
     "call": "View logs",
     "key": "View logs",
     "places": [
-      "src/prokop/tabs/diagnostic/initController.ts:620",
+      "src/prokop/tabs/diagnostic/initController.ts:621",
       "src/prokop/tabs/diagnostic/partials/renderAvailableActions.ts:46"
     ]
   },
@@ -16764,7 +16968,7 @@
     "call": "Waiting for the service action to finish.",
     "key": "Waiting for the service action to finish.",
     "places": [
-      "src/prokop/tabs/diagnostic/initController.ts:553"
+      "src/prokop/tabs/diagnostic/initController.ts:554"
     ]
   },
   {
@@ -16940,10 +17144,24 @@
     ]
   },
   {
+    "call": "Works",
+    "key": "Works",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:81"
+    ]
+  },
+  {
     "call": "Works without bypass.",
     "key": "Works without bypass.",
     "places": [
       "src/prokop/tabs/autotune/model.ts:101"
+    ]
+  },
+  {
+    "call": "Works, HTTP %s",
+    "key": "Works, HTTP %s",
+    "places": [
+      "src/prokop/tabs/diagnostic/serviceCheck.ts:80"
     ]
   },
   {

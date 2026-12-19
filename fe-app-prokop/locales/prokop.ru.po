@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROKOP\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-19 13:52+0000\n"
-"PO-Revision-Date: 2026-12-19 13:52+0000\n"
+"POT-Creation-Date: 2026-12-19 17:32+0000\n"
+"PO-Revision-Date: 2026-12-19 17:32+0000\n"
 "Last-Translator: Asofwar\n"
 "Language-Team: none\n"
 "Language: ru\n"
@@ -140,6 +140,9 @@ msgstr "%s запущен"
 msgid "%s in the rule \"%t\""
 msgstr "%s в правиле «%t»"
 
+msgid "%s instead of %s"
+msgstr "%s вместо %s"
+
 msgid "%s is “%s”: sing-box and the firewall read it differently"
 msgstr "%s = «%s»: sing-box и файрвол читают это значение по-разному"
 
@@ -187,6 +190,9 @@ msgstr "Серверов с закреплённым сертификатом: %
 
 msgid "%s was installed, but Prokop did not start cleanly"
 msgstr "%s установлен, но Prokop запустился с ошибками"
+
+msgid "%s, as expected"
+msgstr "%s, как ожидалось"
 
 msgid "%s: “%s” cannot be written in the current form unchanged"
 msgstr "%s: «%s» нельзя записать в текущем виде без изменения смысла"
@@ -616,6 +622,9 @@ msgstr "На роутере работает другой TorrServer. Пока �
 
 msgid "Answer of the router DNS"
 msgstr "Ответ DNS роутера"
+
+msgid "Answers as expected"
+msgstr "Отвечает как ожидалось"
 
 msgid "Any device"
 msgstr "Любое устройство"
@@ -1078,6 +1087,9 @@ msgstr "Проверить"
 
 msgid "Check 1 to 8 domains of the list."
 msgstr "Проверяйте от 1 до 8 доменов списка."
+
+msgid "Check a service"
+msgstr "Проверка сервиса"
 
 msgid "Check a site or app"
 msgstr "Проверить сайт или приложение"
@@ -1892,6 +1904,9 @@ msgstr "Не тестировать серверы с одним из выбра
 msgid "Do not test specified servers."
 msgstr "Не тестировать указанные серверы."
 
+msgid "Does not work"
+msgstr "Не работает"
+
 msgid "Does not work without bypass; a stable strategy was found."
 msgstr "Без обхода не работает; найдена стабильная стратегия."
 
@@ -2264,6 +2279,12 @@ msgstr "Исключённые устройства"
 msgid "Excluded devices resolve these names while Prokop is stopped"
 msgstr "Исключённые устройства разрешают эти имена, пока Prokop остановлен"
 
+msgid "Exit chain"
+msgstr "Цепочка выхода"
+
+msgid "Expected HTTP codes: %s"
+msgstr "Ожидаемые коды HTTP: %s"
+
 msgid "Expected HTTP status"
 msgstr "Ожидаемый HTTP-код"
 
@@ -2374,6 +2395,9 @@ msgstr "Неудач подряд до переключения"
 
 msgid "Failures: %d"
 msgstr "Неудач подряд: %d"
+
+msgid "FakeIP %s"
+msgstr "FakeIP %s"
 
 msgid "FakeIP and control checks use different public IPs"
 msgstr "FakeIP и контрольная проверка используют разные публичные IP"
@@ -2569,6 +2593,9 @@ msgstr "Как часто проверять, восстановился ли DN
 
 msgid "How the site drops the forged ClientHello"
 msgstr "Как сайт отбросит поддельный ClientHello"
+
+msgid "HTTP answer"
+msgstr "Ответ HTTP"
 
 msgid "HTTP error"
 msgstr "Ошибка HTTP"
@@ -3521,6 +3548,9 @@ msgstr "Нет"
 msgid "No active connections"
 msgstr "Нет активных соединений"
 
+msgid "No answer"
+msgstr "Нет ответа"
+
 msgid "No autotune events yet"
 msgstr "Событий автоподбора пока нет"
 
@@ -3553,6 +3583,9 @@ msgstr "В настроенном источнике нет совместимо
 
 msgid "No compatible releases available"
 msgstr "Нет доступных совместимых версий"
+
+msgid "No connection"
+msgstr "Нет соединения"
 
 msgid "No connections match the filters"
 msgstr "Нет соединений, подходящих под фильтры"
@@ -3707,6 +3740,9 @@ msgstr "Недоступно для проверки"
 msgid "Not available in read-only mode."
 msgstr "Недоступно в режиме только для чтения."
 
+msgid "Not available: curl on the router has no HTTP/3"
+msgstr "Недоступно: curl на роутере без HTTP/3"
+
 msgid "Not available: this firmware has no procd-ujail. Install the procd-ujail package to use it"
 msgstr "Недоступно: в прошивке нет procd-ujail. Чтобы включить, установите пакет procd-ujail"
 
@@ -3718,6 +3754,9 @@ msgstr "Не проверено"
 
 msgid "Not checked yet"
 msgstr "Ещё не проверялось"
+
+msgid "Not confirmed"
+msgstr "Не подтверждено"
 
 msgid "Not delivered"
 msgstr "Не доставлено"
@@ -4442,6 +4481,9 @@ msgstr "Прокси"
 msgid "Quarantine: %d s"
 msgstr "Карантин: %d с"
 
+msgid "QUIC"
+msgstr "QUIC"
+
 msgid "RAM"
 msgstr "ОЗУ"
 
@@ -4450,6 +4492,9 @@ msgstr "Применить заново"
 
 msgid "Reachable"
 msgstr "Доступно"
+
+msgid "Reachable, but the service answered %s instead of %s"
+msgstr "Доступен, но сервис ответил %s вместо %s"
 
 msgid "Read the rows marked for attention. Prokop changes none of these settings itself."
 msgstr "Посмотрите строки, отмеченные как требующие внимания. Сам Prokop ни одну из этих настроек не меняет."
@@ -4573,6 +4618,9 @@ msgstr "Удаление пользовательских настроек…"
 
 msgid "Repeat the check in two minutes to confirm."
 msgstr "Для подтверждения повторите проверку через две минуты."
+
+msgid "Request"
+msgstr "Запрос"
 
 msgid "Require a username and password for the local mixed proxy"
 msgstr "Требовать логин и пароль для локального смешанного прокси"
@@ -5513,8 +5561,23 @@ msgstr "Цели вне DPI-правил (%d)"
 msgid "TB"
 msgstr "ТБ"
 
+msgid "TCP and TLS established"
+msgstr "TCP и TLS установлены"
+
 msgid "TCP connection"
 msgstr "Подключение для TCP"
+
+msgid "TCP connection refused"
+msgstr "TCP-соединение отклонено"
+
+msgid "TCP connection timed out"
+msgstr "Таймаут TCP-соединения"
+
+msgid "TCP established, TLS failed"
+msgstr "TCP установлено, TLS не удался"
+
+msgid "TCP established, TLS timed out"
+msgstr "TCP установлено, таймаут TLS"
 
 msgid "TCP MD5 signature"
 msgstr "Подпись TCP MD5"
@@ -5728,6 +5791,9 @@ msgstr "Секция подключения больше не существуе
 
 msgid "The connection to the router may drop for a moment while Prokop is installed and restarted; the progress is kept and the page picks it up again."
 msgstr "Пока Prokop устанавливается и перезапускается, связь с роутером может ненадолго пропасть: ход обновления сохраняется, и страница подхватит его снова."
+
+msgid "The connections of sing-box did not single out this request. A real address alone does not prove that the request went past the proxy."
+msgstr "Среди соединений sing-box этот запрос однозначно не найден. Реальный адрес сам по себе не доказывает, что запрос прошёл мимо прокси."
 
 msgid "The current strategy is already the best."
 msgstr "Текущая стратегия уже лучшая."
@@ -5978,6 +6044,9 @@ msgstr "Достигнуто максимальное число целей."
 msgid "the mixed proxy of rule %s"
 msgstr "mixed proxy правила %s"
 
+msgid "The name does not resolve on the router"
+msgstr "Имя не разрешается на роутере"
+
 msgid "The name does not resolve on the router, so no rule can open it. Check the DNS results above."
 msgstr "Имя не разрешается на роутере, поэтому ни одно правило его не откроет. Посмотрите результат DNS выше."
 
@@ -6097,6 +6166,9 @@ msgstr "Маршрут рассчитывается по конфигураци�
 
 msgid "the route of an IPv6 address is not calculated"
 msgstr "маршрут для адреса IPv6 не рассчитывается"
+
+msgid "The router asks several addresses of the service, each on its own path, and checks the HTTP code against the codes that confirm the service. No key or cookie is sent and the node of a rule is not switched."
+msgstr "Роутер запрашивает несколько адресов сервиса, каждый по своему пути, и сравнивает код HTTP с кодами, которые подтверждают работу сервиса. Ключи и cookies не передаются, узел правила не переключается."
 
 msgid "The router clock is behind (earlier than the release of this version). Autotune measures, applies and judges nothing until NTP sets the time."
 msgstr "Часы роутера отстают (показывают время раньше выхода этой версии). Пока NTP не установит время, автоподбор ничего не замеряет, не применяет и не оценивает."
@@ -6229,6 +6301,12 @@ msgstr "Ответ сервера не удалось разобрать"
 
 msgid "The server's address could not be found through the bootstrap DNS servers"
 msgstr "Не удалось найти адрес сервера через Bootstrap DNS-серверы"
+
+msgid "The service check did not complete. Try again."
+msgstr "Проверка сервиса не завершилась. Попробуйте ещё раз."
+
+msgid "The service did not answer"
+msgstr "Сервис не ответил"
 
 msgid "the service is busy"
 msgstr "служба занята"
@@ -6529,6 +6607,9 @@ msgstr "tiny"
 
 msgid "TLS fragmentation"
 msgstr "Фрагментация TLS"
+
+msgid "TLS handshake timed out"
+msgstr "Таймаут TLS-рукопожатия"
 
 msgid "TLS or certificate error"
 msgstr "Ошибка TLS или сертификата"
@@ -7013,8 +7094,14 @@ msgstr "С другим действием правило не может исп
 msgid "Working…"
 msgstr "Выполняется…"
 
+msgid "Works"
+msgstr "Работает"
+
 msgid "Works without bypass."
 msgstr "Работает без обхода."
+
+msgid "Works, HTTP %s"
+msgstr "Работает, HTTP %s"
 
 msgid "Write the header as Name: value"
 msgstr "Запишите заголовок в виде Имя: значение"

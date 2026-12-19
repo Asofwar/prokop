@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROKOP\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-19 13:52+0000\n"
-"PO-Revision-Date: 2026-12-19 13:52+0000\n"
+"POT-Creation-Date: 2026-12-19 17:32+0000\n"
+"PO-Revision-Date: 2026-12-19 17:32+0000\n"
 "Last-Translator: Claude <noreply@anthropic.com>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "Language: \n"
@@ -197,6 +197,10 @@ msgstr ""
 msgid "%s in the rule \"%t\""
 msgstr ""
 
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:59
+msgid "%s instead of %s"
+msgstr ""
+
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:4949
 msgid "%s is “%s”: sing-box and the firewall read it differently"
 msgstr ""
@@ -259,6 +263,10 @@ msgstr ""
 
 #: src/prokop/tabs/updates/componentActionToast.ts:340
 msgid "%s was installed, but Prokop did not start cleanly"
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:55
+msgid "%s, as expected"
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:4930
@@ -591,7 +599,7 @@ msgstr ""
 msgid "Add a target first"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:152
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:188
 msgid "Add address"
 msgstr ""
 
@@ -664,7 +672,7 @@ msgstr ""
 msgid "Address"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:139
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:175
 msgid "Address set for checking"
 msgstr ""
 
@@ -854,7 +862,11 @@ msgstr ""
 msgid "Answer of the router DNS"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:85
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:166
+msgid "Answers as expected"
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:86
 msgid "Any device"
 msgstr ""
 
@@ -1178,7 +1190,7 @@ msgstr ""
 msgid "Available fallback"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:26
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:27
 msgid "Available to administrators only."
 msgstr ""
 
@@ -1506,8 +1518,9 @@ msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/notifications.js:400
 #: src/prokop/tabs/diagnostic/connectivityMatrix.ts:301
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:55
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:95
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:56
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:96
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:130
 msgid "Check"
 msgstr ""
 
@@ -1515,7 +1528,11 @@ msgstr ""
 msgid "Check 1 to 8 domains of the list."
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:67
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:107
+msgid "Check a service"
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:68
 msgid "Check a site or app"
 msgstr ""
 
@@ -1523,7 +1540,7 @@ msgstr ""
 msgid "Check address in Diagnostics"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:161
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:197
 msgid "Check all"
 msgstr ""
 
@@ -1659,7 +1676,7 @@ msgstr ""
 msgid "Checking the release"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/initController.ts:870
+#: src/prokop/tabs/diagnostic/initController.ts:871
 #: src/prokop/tabs/diagnostic/checks/runByedpiCheck.ts:14
 #: src/prokop/tabs/diagnostic/checks/runDnsCheck.ts:15
 #: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:228
@@ -1678,6 +1695,7 @@ msgstr ""
 #: src/prokop/tabs/dashboard/overview.ts:268
 #: src/prokop/tabs/diagnostic/connectivityMatrix.ts:115
 #: src/prokop/tabs/diagnostic/dpiPlayground.ts:48
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:242
 #: src/prokop/tabs/diagnostic/siteCheck.ts:278
 #: src/prokop/tabs/diagnostic/statusLabels.ts:28
 msgid "Checking…"
@@ -1707,11 +1725,11 @@ msgstr ""
 msgid "Checks passed, but plain DNS is intercepted on the way"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:143
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:179
 msgid "Checks run on the router and do not prove the path of a LAN client."
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:16
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:17
 msgid "Checks that the parameters are valid. It does not test site reachability or bypass effectiveness."
 msgstr ""
 
@@ -2009,6 +2027,7 @@ msgid "Connect through"
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:4448
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:122
 #: src/prokop/tabs/monitoring/connectionView.ts:116
 msgid "Connection"
 msgstr ""
@@ -2134,13 +2153,13 @@ msgstr ""
 msgid "Could not load configuration snapshots"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/initController.ts:592
-#: src/prokop/tabs/diagnostic/initController.ts:596
-#: src/prokop/tabs/diagnostic/initController.ts:632
-#: src/prokop/tabs/diagnostic/initController.ts:636
-#: src/prokop/tabs/diagnostic/initController.ts:672
-#: src/prokop/tabs/diagnostic/initController.ts:676
 #: src/prokop/tabs/history/initController.ts:334
+#: src/prokop/tabs/diagnostic/initController.ts:593
+#: src/prokop/tabs/diagnostic/initController.ts:597
+#: src/prokop/tabs/diagnostic/initController.ts:633
+#: src/prokop/tabs/diagnostic/initController.ts:637
+#: src/prokop/tabs/diagnostic/initController.ts:673
+#: src/prokop/tabs/diagnostic/initController.ts:677
 msgid "Could not load data"
 msgstr ""
 
@@ -2387,8 +2406,8 @@ msgid "detour must be a non-empty string"
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/devices.js:152
-#: src/prokop/tabs/diagnostic/initController.ts:798
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:83
+#: src/prokop/tabs/diagnostic/initController.ts:799
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:84
 #: src/prokop/tabs/monitoring/devicesView.ts:141
 #: src/prokop/tabs/monitoring/devicesView.ts:298
 #: src/prokop/tabs/monitoring/initController.ts:1107
@@ -2543,6 +2562,8 @@ msgid "Display name"
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/settings.js:35
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:92
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:102
 #: src/prokop/tabs/diagnostic/siteCheck.ts:140
 #: src/prokop/tabs/diagnostic/siteCheck.ts:147
 msgid "DNS"
@@ -2703,6 +2724,10 @@ msgstr ""
 msgid "Do not test specified servers."
 msgstr ""
 
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:84
+msgid "Does not work"
+msgstr ""
+
 #: src/prokop/tabs/autotune/model.ts:103
 msgid "Does not work without bypass; a stable strategy was found."
 msgstr ""
@@ -2747,7 +2772,7 @@ msgstr ""
 msgid "Domain lists"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:74
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:75
 msgid "Domain or IP address"
 msgstr ""
 
@@ -2910,7 +2935,7 @@ msgstr ""
 msgid "DPI strategy"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:176
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:212
 msgid "DPI strategy syntax check"
 msgstr ""
 
@@ -3226,6 +3251,15 @@ msgstr ""
 msgid "Excluded devices resolve these names while Prokop is stopped"
 msgstr ""
 
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:142
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:149
+msgid "Exit chain"
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:116
+msgid "Expected HTTP codes: %s"
+msgstr ""
+
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9690
 msgid "Expected HTTP status"
 msgstr ""
@@ -3291,7 +3325,7 @@ msgstr ""
 msgid "Failed to copy!"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/initController.ts:188
+#: src/prokop/tabs/diagnostic/initController.ts:189
 msgid "Failed to create support report"
 msgstr ""
 
@@ -3388,6 +3422,10 @@ msgstr ""
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:203
 #: src/prokop/tabs/autotune/model.ts:1035
 msgid "Failures: %d"
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:95
+msgid "FakeIP %s"
 msgstr ""
 
 #: src/prokop/tabs/diagnostic/checks/runFakeIPCheck.ts:105
@@ -3526,7 +3564,7 @@ msgstr ""
 msgid "Get global check"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/initController.ts:583
+#: src/prokop/tabs/diagnostic/initController.ts:584
 msgid "Global check"
 msgstr ""
 
@@ -3568,7 +3606,7 @@ msgstr ""
 msgid "Healthy"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:109
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:144
 msgid "Help"
 msgstr ""
 
@@ -3663,6 +3701,10 @@ msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9326
 msgid "How the site drops the forged ClientHello"
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:129
+msgid "HTTP answer"
 msgstr ""
 
 #: src/prokop/api.ts:27
@@ -4534,8 +4576,8 @@ msgstr ""
 msgid "Last update"
 msgstr ""
 
-#: src/prokop/methods/shell/index.ts:700
-#: src/prokop/methods/shell/index.ts:721
+#: src/prokop/methods/shell/index.ts:708
+#: src/prokop/methods/shell/index.ts:729
 #: src/prokop/tabs/dashboard/initController.ts:1061
 #: src/prokop/tabs/dashboard/latencyJob.ts:9
 msgid "Latency test failed"
@@ -4690,11 +4732,11 @@ msgstr ""
 #: src/prokop/tabs/autotune/render.ts:34
 #: src/prokop/tabs/dashboard/overview.ts:515
 #: src/prokop/tabs/dashboard/render.ts:16
-#: src/prokop/tabs/diagnostic/initController.ts:742
 #: src/prokop/tabs/history/render.ts:14
 #: src/prokop/tabs/history/render.ts:20
 #: src/prokop/tabs/history/render.ts:34
 #: src/prokop/tabs/history/render.ts:39
+#: src/prokop/tabs/diagnostic/initController.ts:743
 msgid "Loading…"
 msgstr ""
 
@@ -4722,7 +4764,7 @@ msgstr ""
 msgid "Lower the retention limits?"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/initController.ts:762
+#: src/prokop/tabs/diagnostic/initController.ts:763
 msgid "LuCI app"
 msgstr ""
 
@@ -4928,9 +4970,9 @@ msgstr ""
 
 #: src/prokop/ui/status.ts:34
 #: src/prokop/ui/status.ts:113
-#: src/prokop/tabs/diagnostic/statusLabels.ts:24
 #: src/prokop/tabs/history/model.ts:79
 #: src/prokop/tabs/history/model.ts:82
+#: src/prokop/tabs/diagnostic/statusLabels.ts:24
 msgid "Needs attention"
 msgstr ""
 
@@ -5022,6 +5064,11 @@ msgstr ""
 msgid "No active connections"
 msgstr ""
 
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:52
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:103
+msgid "No answer"
+msgstr ""
+
 #: src/prokop/tabs/autotune/initController.ts:1612
 msgid "No autotune events yet"
 msgstr ""
@@ -5064,6 +5111,10 @@ msgstr ""
 
 #: src/prokop/tabs/updates/releaseSelector.ts:119
 msgid "No compatible releases available"
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:41
+msgid "No connection"
 msgstr ""
 
 #: src/prokop/tabs/monitoring/initController.ts:1512
@@ -5277,6 +5328,8 @@ msgstr ""
 msgid "Not attached: dnsmasq uses another servers file"
 msgstr ""
 
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:30
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:184
 #: src/prokop/tabs/diagnostic/statusLabels.ts:30
 #: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:24
 #: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:216
@@ -5287,6 +5340,10 @@ msgstr ""
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/notifications.js:421
 #: src/prokop/helpers/actionReason.ts:47
 msgid "Not available in read-only mode."
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:74
+msgid "Not available: curl on the router has no HTTP/3"
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/torrserver.js:93
@@ -5305,6 +5362,9 @@ msgstr ""
 #: src/prokop/tabs/autotune/model.ts:959
 #: src/prokop/tabs/autotune/model.ts:998
 #: src/prokop/tabs/diagnostic/connectivityMatrix.ts:113
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:28
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:51
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:71
 #: src/prokop/tabs/diagnostic/statusLabels.ts:32
 #: src/prokop/tabs/diagnostic/checks/runEnvironmentCheck.ts:23
 msgid "Not checked"
@@ -5313,6 +5373,10 @@ msgstr ""
 #: src/prokop/tabs/autotune/initController.ts:1003
 #: src/prokop/tabs/dashboard/overview.ts:573
 msgid "Not checked yet"
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:150
+msgid "Not confirmed"
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/notifications.js:144
@@ -5344,7 +5408,7 @@ msgstr ""
 
 #: src/prokop/helpers/singBoxVariant.ts:29
 #: src/prokop/helpers/singBoxVariant.ts:37
-#: src/prokop/tabs/diagnostic/initController.ts:744
+#: src/prokop/tabs/diagnostic/initController.ts:745
 #: src/prokop/tabs/updates/initController.ts:1330
 #: src/prokop/tabs/updates/initController.ts:1343
 #: src/prokop/tabs/updates/initController.ts:1356
@@ -5388,10 +5452,10 @@ msgstr ""
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/killswitch.js:376
 #: src/prokop/tabs/dashboard/overview.ts:253
 #: src/prokop/tabs/diagnostic/diagnostic.store.ts:140
-#: src/prokop/tabs/diagnostic/initController.ts:108
-#: src/prokop/tabs/diagnostic/initController.ts:332
-#: src/prokop/tabs/diagnostic/initController.ts:387
-#: src/prokop/tabs/diagnostic/initController.ts:460
+#: src/prokop/tabs/diagnostic/initController.ts:109
+#: src/prokop/tabs/diagnostic/initController.ts:333
+#: src/prokop/tabs/diagnostic/initController.ts:388
+#: src/prokop/tabs/diagnostic/initController.ts:461
 msgid "Not running"
 msgstr ""
 
@@ -5664,8 +5728,8 @@ msgid "Operation failed"
 msgstr ""
 
 #: src/helpers/withTimeout.ts:7
-#: src/prokop/methods/shell/index.ts:669
-#: src/prokop/methods/shell/index.ts:759
+#: src/prokop/methods/shell/index.ts:677
+#: src/prokop/methods/shell/index.ts:767
 msgid "Operation timed out"
 msgstr ""
 
@@ -5713,7 +5777,7 @@ msgstr ""
 msgid "Original repositories could not be restored. Removal was cancelled before deleting packages."
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/initController.ts:794
+#: src/prokop/tabs/diagnostic/initController.ts:795
 msgid "OS"
 msgstr ""
 
@@ -6082,7 +6146,7 @@ msgstr ""
 msgid "Prokop Error"
 msgstr ""
 
-#: src/prokop/methods/shell/index.ts:909
+#: src/prokop/methods/shell/index.ts:917
 msgid "Prokop has been installed"
 msgstr ""
 
@@ -6131,7 +6195,7 @@ msgstr ""
 msgid "Prokop is stopped: the configuration is replaced and checked, but Prokop is not started. It takes effect when you start Prokop."
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/initController.ts:548
+#: src/prokop/tabs/diagnostic/initController.ts:549
 msgid "Prokop is stopped. Start it to run the checks."
 msgstr ""
 
@@ -6339,7 +6403,7 @@ msgstr ""
 msgid "Protocol"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:33
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:34
 msgid "Provider"
 msgstr ""
 
@@ -6349,6 +6413,10 @@ msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:205
 msgid "Quarantine: %d s"
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:135
+msgid "QUIC"
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/settings.js:992
@@ -6362,6 +6430,10 @@ msgstr ""
 
 #: src/prokop/tabs/diagnostic/connectivityMatrix.ts:122
 msgid "Reachable"
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:169
+msgid "Reachable, but the service answered %s instead of %s"
 msgstr ""
 
 #: src/prokop/tabs/diagnostic/checkCards.ts:108
@@ -6541,6 +6613,10 @@ msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/experiments.js:313
 msgid "Repeat the check in two minutes to confirm."
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:114
+msgid "Request"
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10135
@@ -7280,13 +7356,14 @@ msgid "server_port must be a number from 1 to 65535"
 msgstr ""
 
 #: src/prokop/tabs/history/model.ts:191
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:114
 msgid "Service"
 msgstr ""
 
 #: src/prokop/helpers/serviceActionNotice.ts:30
 #: src/prokop/helpers/serviceActionNotice.ts:31
-#: src/prokop/methods/shell/index.ts:580
-#: src/prokop/methods/shell/index.ts:630
+#: src/prokop/methods/shell/index.ts:588
+#: src/prokop/methods/shell/index.ts:638
 msgid "Service action failed"
 msgstr ""
 
@@ -7352,7 +7429,7 @@ msgstr ""
 msgid "Show only connections that start from now on, active and closed"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/initController.ts:659
+#: src/prokop/tabs/diagnostic/initController.ts:660
 #: src/prokop/tabs/diagnostic/partials/renderAvailableActions.ts:55
 msgid "Show sing-box config"
 msgstr ""
@@ -7706,7 +7783,7 @@ msgid "Stopping services"
 msgstr ""
 
 #: src/prokop/tabs/autotune/initController.ts:856
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:41
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:42
 msgid "Strategy"
 msgstr ""
 
@@ -7742,8 +7819,8 @@ msgstr ""
 msgid "Subscription info:"
 msgstr ""
 
-#: src/prokop/methods/shell/index.ts:957
-#: src/prokop/methods/shell/index.ts:977
+#: src/prokop/methods/shell/index.ts:965
+#: src/prokop/methods/shell/index.ts:985
 msgid "Subscription update failed"
 msgstr ""
 
@@ -7783,7 +7860,7 @@ msgstr ""
 msgid "Support"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/initController.ts:180
+#: src/prokop/tabs/diagnostic/initController.ts:181
 msgid "Support report contains confidential information. Do not share it in public chats."
 msgstr ""
 
@@ -7803,7 +7880,7 @@ msgstr ""
 msgid "Syntax is correct"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:115
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:150
 msgid "System check"
 msgstr ""
 
@@ -7853,8 +7930,29 @@ msgstr ""
 msgid "TB"
 msgstr ""
 
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:32
+msgid "TCP and TLS established"
+msgstr ""
+
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/devices.js:73
 msgid "TCP connection"
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:40
+msgid "TCP connection refused"
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:38
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:182
+msgid "TCP connection timed out"
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:36
+msgid "TCP established, TLS failed"
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:34
+msgid "TCP established, TLS timed out"
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9335
@@ -7866,7 +7964,7 @@ msgstr ""
 msgid "TCP segments"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:170
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:206
 msgid "Technical data"
 msgstr ""
 
@@ -8147,6 +8245,10 @@ msgstr ""
 
 #: src/prokop/tabs/updates/componentProgress.ts:550
 msgid "The connection to the router may drop for a moment while Prokop is installed and restarted; the progress is kept and the page picks it up again."
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:151
+msgid "The connections of sing-box did not single out this request. A real address alone does not prove that the request went past the proxy."
 msgstr ""
 
 #: src/prokop/tabs/autotune/model.ts:720
@@ -8489,6 +8591,10 @@ msgstr ""
 msgid "the mixed proxy of rule %s"
 msgstr ""
 
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:176
+msgid "The name does not resolve on the router"
+msgstr ""
+
 #: src/prokop/tabs/diagnostic/siteCheck.ts:170
 msgid "The name does not resolve on the router, so no rule can open it. Check the DNS results above."
 msgstr ""
@@ -8644,12 +8750,16 @@ msgstr ""
 msgid "The route check did not complete. Try again."
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:68
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:69
 msgid "The route is calculated from the configuration; DNS and the HTTPS request are made by the router itself."
 msgstr ""
 
 #: src/prokop/tabs/diagnostic/siteCheck.ts:45
 msgid "the route of an IPv6 address is not calculated"
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:108
+msgid "The router asks several addresses of the service, each on its own path, and checks the HTTP code against the codes that confirm the service. No key or cookie is sent and the node of a rule is not switched."
 msgstr ""
 
 #: src/prokop/tabs/autotune/model.ts:212
@@ -8831,6 +8941,15 @@ msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/notifications.js:122
 msgid "The server's address could not be found through the bootstrap DNS servers"
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:248
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:256
+msgid "The service check did not complete. Try again."
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:186
+msgid "The service did not answer"
 msgstr ""
 
 #: src/prokop/tabs/autotune/model.ts:1279
@@ -9243,6 +9362,10 @@ msgstr ""
 msgid "TLS fragmentation"
 msgstr ""
 
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:180
+msgid "TLS handshake timed out"
+msgstr ""
+
 #: src/prokop/tabs/diagnostic/connectivityMatrix.ts:102
 msgid "TLS or certificate error"
 msgstr ""
@@ -9529,7 +9652,7 @@ msgstr ""
 #: src/prokop/services/systemInfo.service.ts:22
 #: src/prokop/services/systemInfo.service.ts:38
 #: src/prokop/services/systemInfo.service.ts:39
-#: src/prokop/tabs/diagnostic/initController.ts:740
+#: src/prokop/tabs/diagnostic/initController.ts:741
 #: src/prokop/tabs/updates/initController.ts:483
 msgid "unknown"
 msgstr ""
@@ -9820,7 +9943,7 @@ msgstr ""
 msgid "Via country.is"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/initController.ts:620
+#: src/prokop/tabs/diagnostic/initController.ts:621
 #: src/prokop/tabs/diagnostic/partials/renderAvailableActions.ts:46
 msgid "View logs"
 msgstr ""
@@ -9856,7 +9979,7 @@ msgstr ""
 msgid "waiting for probe connections to close: %d s (up to %d s)"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/initController.ts:553
+#: src/prokop/tabs/diagnostic/initController.ts:554
 msgid "Waiting for the service action to finish."
 msgstr ""
 
@@ -9960,8 +10083,16 @@ msgstr ""
 msgid "Working…"
 msgstr ""
 
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:81
+msgid "Works"
+msgstr ""
+
 #: src/prokop/tabs/autotune/model.ts:101
 msgid "Works without bypass."
+msgstr ""
+
+#: src/prokop/tabs/diagnostic/serviceCheck.ts:80
+msgid "Works, HTTP %s"
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:2533
