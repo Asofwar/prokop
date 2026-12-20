@@ -12,7 +12,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
 CACHE_UC="$PROKOP_LIB/subscription/cache.uc"
-GENERATOR_UC="$PROKOP_LIB/singbox/generator.uc"
+GENERATOR_UC="$PROKOP_LIB/singbox/generator_ucode.uc"
 MIGRATION_UC="$PROKOP_LIB/config/migration.uc"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
@@ -62,7 +62,7 @@ PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$PERSISTENT" \
 [ "$(sed -n '1p' "$RUN/cache-format")" = "11" ] || fail "the runtime cache format was not recorded"
 [ "$(sed -n '1p' "$PERSISTENT/cache-format")" = "10" ] ||
   fail "the persistent subscription cache was not rebuilt in the current format"
-[ ! -e "$PERSISTENT/main-subscription-1.json" ] && [ ! -e "$PERSISTENT/main-subscription-1.url" ] ||
+[[ ! -e "$PERSISTENT/main-subscription-1.json" && ! -e "$PERSISTENT/main-subscription-1.url" ]] ||
   fail "the subscription cache Forkop wrote was kept"
 [ ! -e "$TMP_SUBSCRIPTIONS/main-subscription-1.json" ] ||
   fail "the parsed subscription Forkop left in the runtime folder was kept"
@@ -102,7 +102,7 @@ print(length(leaked) == 0 && copy.tag == "main-1" && copy.server == "forkop.exam
 """
 open(sys.argv[2], 'w', encoding='utf-8').write(prefix + '\n\n'.join(parts) + suffix)
 PY
-result="$(WORK_DIR="$WORK_DIR" ucode -L "$PROKOP_LIB" "$WORK_DIR/generator-probe.uc" 2>&1)" ||
+result="$(env WORK_DIR="$WORK_DIR" ucode -L "$PROKOP_LIB" "$WORK_DIR/generator-probe.uc" 2>&1)" ||
   fail "the generator probe failed: $result"
 [ "$result" = "probe: PASS" ] || fail "the generator passed internal keys on to sing-box: $result"
 
@@ -133,8 +133,8 @@ migrate || fail "migrate next to an installed Forkop failed"
   fail "migrate removed the runtime subscriptions of an installed Forkop"
 [ ! -e "$WORK_DIR/m/var/run/prokop/cache-format" ] ||
   fail "migrate recorded a runtime cache format it did not establish"
-[ ! -e "$WORK_DIR/m/etc/prokop/subscription-cache/main-subscription-1.json" ] &&
-  [ "$(sed -n '1p' "$WORK_DIR/m/etc/prokop/subscription-cache/cache-format")" = "10" ] ||
+[[ ! -e "$WORK_DIR/m/etc/prokop/subscription-cache/main-subscription-1.json" &&
+   "$(sed -n '1p' "$WORK_DIR/m/etc/prokop/subscription-cache/cache-format")" = "10" ]] ||
   fail "migrate kept the copy of Forkop's persistent subscription cache"
 rm -f "$FORKOP_ROOT/etc/init.d/forkop"
 migrate || fail "migrate after Forkop's removal failed"
