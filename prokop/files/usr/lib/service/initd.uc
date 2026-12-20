@@ -453,14 +453,26 @@ function start_failure_blocks_retry(path) {
     return file_exists(as_string(path || START_FAILURE_FILE));
 }
 
-// The scheduled retry is `/bin/sh -c <script> sh <delay>`, recorded by pid
-// and start ticks and recognized by that command line
-// (core/process_identity.uc). A PID that a killed retry left in its pidfile
-// and another process now holds is neither signalled nor taken for a
-// scheduled retry (UC-014).
+// Keep the shell program and positional arguments identical to TIMER in
+// rust/src/router/initd/retry.rs. Either backend can then cancel an existing
+// retry or reuse it across installation/removal of prokop-core. The trap
+// stops the sleep, and an obsolete timer cannot act on a replacement's file.
 const START_RETRY_SHELL = "/bin/sh";
+const START_RETRY_TIMER = `unset PROKOP_START_REQUEST PROKOP_UI_ACTION_TRACKED
+sleep "$3" & child=$!
+trap 'kill "$child" 2>/dev/null; exit 0' TERM INT
+wait "$child" || exit 1
+read -r pid <"$1" || exit 0
+[ "$pid" = "$$" ] || exit 0
+rm -f "$1"
+exec "$2" retry_start_on_wan_up`;
 
 function start_retry_argv(path) {
+    return [ START_RETRY_SHELL, "-c", START_RETRY_TIMER, "sh", path, SERVICE_INIT ];
+}
+
+// A timer started before the upgrade may still be asleep.
+function legacy_start_retry_argv(path) {
     // The retry is not the start a start-and-wait caller waits for, nor is
     // it tracked by the UI job that waited for that start: that job may have
     // ended, and the retried start opens a job of its own
@@ -475,9 +487,22 @@ function start_retry_executable() {
     return as_string(fs.realpath(START_RETRY_SHELL)) || START_RETRY_SHELL;
 }
 
+function scheduled_start_retry(path) {
+    let saved = process_identity.read_record(path);
+    if (!saved)
+        return null;
+    let exe = start_retry_executable();
+    for (let argv in [ start_retry_argv(path), legacy_start_retry_argv(path) ])
+        if (process_identity.matches_record(saved, exe, argv, false, false) != "")
+            return argv;
+    return null;
+}
+
 function cancel_scheduled_start_retry(path) {
     path = as_string(path || START_RETRY_PID_FILE);
-    process_identity.signal(path, start_retry_executable(), start_retry_argv(path), false, "TERM");
+    let argv = scheduled_start_retry(path);
+    if (argv)
+        process_identity.signal(path, start_retry_executable(), argv, false, "TERM");
     if (file_exists(path))
         unlink_file(path);
 }
@@ -497,7 +522,7 @@ function schedule_start_retry(path, delay_seconds) {
     if (!numeric_text(delay_seconds))
         delay_seconds = "30";
 
-    if (process_identity.matches(path, start_retry_executable(), start_retry_argv(path), false, false) != "")
+    if (scheduled_start_retry(path))
         return true;
     if (file_exists(path))
         unlink_file(path);
@@ -505,7 +530,7 @@ function schedule_start_retry(path, delay_seconds) {
         return false;
 
     let worker = start_retry_argv(path);
-    push(worker, "sh", delay_seconds);
+    push(worker, delay_seconds);
     // The retry sleeps up to its delay: it must not keep procd's service
     // lock (fd 1000) of the init.d action that scheduled it, as no other
     // background worker of Prokop does (R5). Only when it is open: dash

@@ -79,9 +79,15 @@ export BYEDPI_BIN="$WORK_DIR/missing-ciadpi"
 unset PROKOP_UI_ACTION_TRACKED
 
 # Nothing here may reach the host's syslog, nftables, resolver or services.
-printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"$TEST_WORK/syslog"\n' >"$WORK_DIR/bin/logger"
+cat >"$WORK_DIR/bin/logger" <<'SH'
+#!/bin/sh
+printf '%s\n' "$*" >>"$TEST_WORK/syslog"
+SH
 printf '#!/bin/sh\nexit 1\n' >"$WORK_DIR/bin/nft"
-printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"$TEST_WORK/init.log"\n' >"$WORK_DIR/bin/init"
+cat >"$WORK_DIR/bin/init" <<'SH'
+#!/bin/sh
+printf '%s\n' "$*" >>"$TEST_WORK/init.log"
+SH
 # The resolver answers, or holds the list worker in its DNS check.
 cat >"$WORK_DIR/bin/dig" <<'SH'
 #!/bin/sh
@@ -265,6 +271,36 @@ for foreign in "$FOREIGN" "$FOREIGN_SH"; do
     foreign_alive "cancel-scheduled-start-retry"
   done
 done
+# A package change while the timer is asleep must neither queue a second
+# start nor leave the first timer's sleep behind on cancellation.
+retry_handoff() {
+  local scheduler="$1" canceller="$2" file="$WORK_DIR/run/retry 'test'.pid"
+  local pid delay replacement
+  PROKOP_RUST_CORE="$scheduler" initd schedule-start-retry "$file" 1800
+  pid="$(first_line "$file")"
+  actors+=("$pid")
+  wait_until 5 has_descendants "$pid" || fail "the timer did not start waiting"
+  delay="$(pgrep -P "$pid")"
+  actors+=("$delay")
+  PROKOP_RUST_CORE="$canceller" initd schedule-start-retry "$file" 30
+  replacement="$(first_line "$file")"
+  if [ "$pid" != "$replacement" ]; then
+    actors+=("$replacement")
+    track_descendants "$replacement"
+    fail "a backend change queued another start retry"
+  fi
+  PROKOP_RUST_CORE="$canceller" initd cancel-scheduled-start-retry "$file"
+  [ ! -e "$file" ] || fail "cancellation kept the timer record"
+  wait_until 5 process_gone "$pid" || fail "the retry timer survived cancellation"
+  wait_until 5 process_gone "$delay" || fail "the cancelled timer left its sleep behind"
+  foreign_alive "cancelling a retry after a backend change"
+}
+if [[ ${PROKOP_RUST_CORE:-} == /* ]]; then
+  retry_handoff "$PROKOP_RUST_CORE" off
+  retry_handoff off "$PROKOP_RUST_CORE"
+else
+  retry_handoff off off
+fi
 # The retry still runs its marker-gated action after its delay.
 : >"$WORK_DIR/init.log"
 initd schedule-start-retry "$RETRY_PID" 1 || fail "a short start retry was not scheduled"
