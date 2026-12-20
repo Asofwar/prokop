@@ -42,7 +42,7 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
-          shellcheck package.sh tests/*.sh
+          shellcheck -x -P .. package.sh tests/*.sh
       - name: Build static Linux workers
         working-directory: rust
         env:
@@ -60,6 +60,7 @@ jobs:
           bash tests/domain_ip_lists_rebuild.sh
           bash tests/list_transaction_failures.sh
           bash tests/native_dns.sh
+          PROPERTY_RUST_PARITY=1 bash tests/property_autotune.sh
       - uses: actions/upload-artifact@v4.6.2
         with:
           name: prokop-core-linux-musl

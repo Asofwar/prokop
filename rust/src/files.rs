@@ -22,9 +22,10 @@ fn lines(file: &OsStr, mut visit: impl FnMut(&str) -> Result<(), Error>) -> Resu
     Ok(())
 }
 
-pub(super) fn split(file: &OsStr) -> Result<Value, Error> {
-    let mut domains = String::new();
-    let mut subnets = String::new();
+pub(super) fn mixed(
+    file: &OsStr,
+    mut visit: impl FnMut(Option<String>, &str) -> Result<(), Error>,
+) -> Result<(), Error> {
     lines(file, |s| {
         let s = s.split_once("//").map_or(s, |(before, _)| before);
         let s = s
@@ -32,10 +33,22 @@ pub(super) fn split(file: &OsStr) -> Result<Value, Error> {
             .map_or(s, |(before, _)| before)
             .trim_end_matches([' ', '\t']);
         // Legacy mixed files test the domain first, even for an IPv4 literal.
-        if let Some(domain) = domain::suffix(s) {
+        let domain = domain::suffix(s);
+        if domain.is_some() || ip::list_family(s).is_some() {
+            visit(domain, s)?;
+        }
+        Ok(())
+    })
+}
+
+pub(super) fn split(file: &OsStr) -> Result<Value, Error> {
+    let mut domains = String::new();
+    let mut subnets = String::new();
+    mixed(file, |domain, s| {
+        if let Some(domain) = domain {
             domains.push_str(&domain);
             domains.push('\n');
-        } else if ip::list_family(s).is_some() {
+        } else {
             subnets.push_str(s);
             subnets.push('\n');
         }
@@ -102,7 +115,7 @@ impl Chunks {
     }
 }
 
-fn normalize_port(s: &str) -> Option<String> {
+pub(super) fn normalize_port(s: &str) -> Option<String> {
     let number = |s: &str| {
         let s = s.trim_ascii();
         if !s.bytes().all(|c| c.is_ascii_digit()) {
@@ -129,12 +142,47 @@ pub(super) fn chunks(
     size: usize,
     ports: Option<&str>,
 ) -> Result<Value, Error> {
-    let by_family = ports.is_none();
+    prepare(
+        format,
+        size,
+        ports.unwrap_or(""),
+        ports.is_none(),
+        |visit| lines(file, visit),
+    )
+}
+
+#[cfg(unix)]
+pub(super) fn from_values<'a>(
+    values: impl IntoIterator<Item = &'a str>,
+    format: &str,
+    size: usize,
+    ports: &str,
+    by_family: bool,
+) -> Result<Value, Error> {
+    prepare(format, size, ports, by_family, |visit| {
+        for line in values {
+            let s = line.trim_ascii();
+            if !s.is_empty() {
+                visit(s)?;
+            }
+        }
+        Ok(())
+    })
+}
+
+type Visitor<'a> = dyn FnMut(&str) -> Result<(), Error> + 'a;
+fn prepare(
+    format: &str,
+    size: usize,
+    ports: &str,
+    by_family: bool,
+    feed: impl FnOnce(&mut Visitor<'_>) -> Result<(), Error>,
+) -> Result<Value, Error> {
     let (mut v4, mut v6, mut other) = (Chunks::default(), Chunks::default(), Chunks::default());
     if !matches!(format, "ips" | "ip-ports" | "ports" | "ip-port-from-ip") {
         return Err(Error::Usage);
     }
-    lines(file, |line| {
+    feed(&mut |line| {
         if format == "ports" {
             v4.with_port(None, line, size);
             return Ok(());
@@ -163,9 +211,11 @@ pub(super) fn chunks(
             batch.invalid(ip, "is not IP or CIDR");
         } else if family.is_some() {
             match format {
-                "ip-ports" => batch.with_port(Some(ip), line.rsplit_once(" . ").unwrap().1, size),
+                "ip-ports" => {
+                    batch.with_port(Some(ip), line.rsplit_once(" . ").map_or("", |v| v.1), size)
+                }
                 "ip-port-from-ip" => {
-                    for port in ports.unwrap_or("").split(',').filter(|s| !s.is_empty()) {
+                    for port in ports.split(',').filter(|s| !s.is_empty()) {
                         batch.with_port(Some(ip), port, size);
                     }
                 }

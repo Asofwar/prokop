@@ -84,6 +84,7 @@ detach_servers_file() {
             rm -f "$staged"
             return 1
         fi
+        # shellcheck disable=SC2016 # Arguments are expanded by the child holding the lock.
         if flock "$dhcp" sh -c 'cmp -s "$1" "$2" && mv -f "$3" "$1"' detach "$dhcp" "$copy/read" "$staged"; then
             # Renamed: dhcp holds the change, whatever this flush reports.
             sync || true
@@ -130,22 +131,45 @@ installed() {
 # delete, restore or apply (the last two also autotune's) and the snapshot of
 # a start or reload, an autotune run, apply or rollback with the probes it
 # runs, a change of the autotune policy or its targets (which also writes
-# the crontab), an URLTest override. Each runs as
-# `ucode -L <lib> <lib>/<module> <mode> ...`, the identity under which the
-# snapshot and autotune locks accept an owner. transaction_of <pid> prints
+# the crontab), an URLTest override. A Rust operation can run without a
+# ucode parent. Match its executable, library, module and operation, too.
+# transaction_of <pid> prints
 # "<module> <mode>" for such a process and nothing for any other.
 transaction_of() {
     # A process may end in between: no message, no transaction.
     tr '\0' '\n' 2>/dev/null <"/proc/$1/cmdline" | (
-        read -r _ && read -r flag && read -r lib && read -r module || exit 0
-        read -r mode || mode=
-        [ "$flag" = -L ] && [ "$lib" = "$UNINSTALL_LIB" ] || exit 0
+        IFS= read -r _ && IFS= read -r flag || exit 0
+        case "$flag" in
+            -L)
+                IFS= read -r lib && IFS= read -r module || exit 0
+                [ "$lib" = "$UNINSTALL_LIB" ] || exit 0 ;;
+            router-v1)
+                exe="$(readlink "/proc/$1/exe" 2>/dev/null)" || exit 0
+                case "$exe" in
+                    "$ROOT/usr/libexec/prokop-core"|"$ROOT/usr/libexec/prokop-core (deleted)") ;;
+                    *) exit 0 ;;
+                esac
+                IFS= read -r name && IFS= read -r lib || exit 0
+                module="$UNINSTALL_LIB/$name.uc"
+                while [ "$lib" = --library ]; do
+                    IFS= read -r _ && IFS= read -r lib || exit 0
+                done
+                if [ "$lib" = --ucode ]; then
+                    IFS= read -r _ && IFS= read -r source || exit 0
+                    [ "$source" = "$module" ] || exit 0
+                else
+                    [ "$lib" = "$UNINSTALL_LIB" ] || exit 0
+                fi ;;
+            *) exit 0 ;;
+        esac
+        IFS= read -r mode || mode=
         case "${module#"$UNINSTALL_LIB/"} $mode" in
             "config/snapshots.uc create" | "config/snapshots.uc delete" | \
             "config/snapshots.uc restore" | "config/snapshots.uc apply" | \
             "config/snapshots.uc confirm-working" | "config/snapshots.uc clear" | \
             "config/snapshots.uc retention" | \
             "autotune/apply.uc apply" | "autotune/apply.uc rollback" | \
+            "autotune/apply.uc observe" | "autotune/apply.uc confirm" | \
             "autotune/isolation.uc run" | "autotune/isolation.uc tune" | "autotune/isolation.uc cleanup" | \
             "autotune/manager.uc run" | "autotune/manager.uc run-async" | "autotune/manager.uc run-job" | \
             "autotune/manager.uc if-due" | "autotune/manager.uc apply" | \
@@ -160,16 +184,15 @@ transaction_of() {
 
 # transaction_running: such a transaction runs; UNINSTALL_TRANSACTIONS names
 # each one. No grep picks the processes out: OpenWrt's grep is BusyBox's,
-# which reads a command line as a C string, up to the NUL after argv[0]. A
-# transaction runs the executable its lock requires, ucode, so its comm says
-# "ucode": read by a builtin, that leaves transaction_of, and its forks, to
-# the few ucode processes.
+# which reads only up to the NUL after argv[0]. Check comm with a builtin
+# first, so only the two relevant executables require external commands.
 transaction_running() {
     UNINSTALL_TRANSACTIONS=
     for cmdline in /proc/[0-9]*/cmdline; do
         pid="${cmdline#/proc/}"
         pid="${pid%/cmdline}"
-        if ! read -r comm 2>/dev/null <"/proc/$pid/comm" || [ "$comm" != ucode ]; then continue; fi
+        read -r comm 2>/dev/null <"/proc/$pid/comm" || continue
+        case "$comm" in ucode|prokop-core) ;; *) continue ;; esac
         found="$(transaction_of "$pid")"
         if [ -n "$found" ]; then
             UNINSTALL_TRANSACTIONS="${UNINSTALL_TRANSACTIONS:+$UNINSTALL_TRANSACTIONS, }$found (pid $pid)"
@@ -322,7 +345,7 @@ legacy_sweep() {
     done
     for prefix in $LEGACY_PATH_PREFIXES; do
         for item in "$ROOT$prefix"*; do
-            [ ! -e "$item" ] && [ ! -L "$item" ] || rm -rf "$item"
+            if [ -e "$item" ] || [ -L "$item" ]; then rm -rf "$item"; fi
         done
     done
     crontab="$ROOT/etc/crontabs/root"
@@ -647,6 +670,7 @@ case "${1:-}" in
         cp "$0" "$JOB/worker.sh"
         status_boot_cleanup
         state running
+        # shellcheck disable=SC3023 # BusyBox ash: close the inherited procd lock.
         sh "$JOB/worker.sh" worker "$JOB" "$STATUS" "$$" > "$JOB/output.log" 2>&1 </dev/null 1000>&- &
         trap - EXIT
         # The worker writes its own pid only once it runs. Name it now, so the

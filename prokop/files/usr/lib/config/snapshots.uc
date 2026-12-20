@@ -1,6 +1,7 @@
 #!/usr/bin/env ucode
 
 let fs = require("fs");
+require("core.common").rust_dispatch("config/snapshots", sourcepath(), ARGV);
 let identity = require("core.process_identity");
 let runtime_lock = require("core.runtime_lock");
 let list_worker = require("core.list_worker");
@@ -107,8 +108,7 @@ function active_entry(name) {
     let parsed = match(value(name), /^owner\.([1-9][0-9]*)\.([0-9]+)$/);
     if (parsed == null) return false;
     for (let operation in OPERATIONS)
-        if (identity.matches_record({ pid: parsed[1], ticks: parsed[2] }, "ucode",
-            [ "ucode", "-L", LIB_DIR, LIB_DIR + "/config/snapshots.uc", operation ], false, true) != "")
+        if (identity.owns_module({ pid: parsed[1], ticks: parsed[2] }, LIB_DIR, "config/snapshots.uc", [ operation ]))
             return true;
     return false;
 }
@@ -162,7 +162,7 @@ function release() {
 function read_snapshot(id, verify) {
     if (!valid_id(id)) return null;
     let data = fs.readfile(snapshot_path(id));
-    if (data == null || length(data) > MAX_CONFIG + 8192) return null;
+    if (data == null || length(data) > MAX_CONFIG * 6 + 8192) return null;
     try {
         let parsed = json(data);
         return type(parsed) == "object" && parsed.id == id &&

@@ -15,11 +15,9 @@
 //
 // The query is the metadata the real command builds: the domain, or the
 // address with port 0, and nothing else (no network, port, source). Rule
-// items are grouped and kept in that metadata as in route/rule/
-// rule_abstract.go: the "destination address matched" state is never reset
-// between the list's rules (only between the children of a logical rule),
-// so after one rule's address item matched, every later rule with address
-// items prints as matching too.
+// items are grouped as in route/rule/rule_abstract.go. Both 1.14 builds
+// reset match state between top-level rules. The older matcher can keep
+// that state across the whole list (RULESET_STUB_SHARED_STATE=1).
 //
 // A "binary" list here is "SRS\n" followed by source JSON (the real format
 // is compressed; the resolver never reads it itself).
@@ -198,8 +196,11 @@ if (command == "match") {
     if (getenv("RULESET_STUB_NOISE")) warn(getenv("RULESET_STUB_NOISE") + "\n");
     let q = address(value) != null ? { domain: "", ip: value } : { domain: lc(value), ip: null };
     reset_rule_cache();
-    for (let i = 0; i < length(list.rules); i++)
+    let shared = getenv("RULESET_STUB_SHARED_STATE") == "1";
+    for (let i = 0; i < length(list.rules); i++) {
+        if (!shared) reset_rule_cache();
         if (rule_matches(list.rules[i], q)) warn("match rules.[" + i + "]: " + describe(list.rules[i]) + "\n");
+    }
     exit(0);
 }
 if (command == "decompile") {

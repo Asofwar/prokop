@@ -314,6 +314,79 @@ function rust_result(command, options, paths, data) {
     return null;
 }
 
+// system() defers ucode signal handlers until its child exits. A long
+// autotune operation checks for cancellation only between safe steps.
+// A one-byte reply makes the handler run before the next step, without
+// polling, PID signalling or leaving a shared cancel file behind.
+function rust_autotune(args, module) {
+    let pair = fs.pipe();
+    if (!pair)
+        exit(1);
+    let stop = false;
+    for (let name in [ "SIGINT", "SIGTERM", "SIGHUP" ])
+        if (module != "autotune/apply" || signal(name) != "ignore")
+            signal(name, function() { stop = true; });
+    let parent = fs.readlink("/proc/self");
+    if (!match(parent || "", /^[1-9][0-9]*$/))
+        exit(1);
+    let child = fs.popen("PROKOP_RUST_PARENT=" + parent + ":$$ exec " + shell_command(args) +
+        " </proc/self/fd/" + pair[0].fileno(), "r");
+    pair[0].close();
+    if (!child)
+        exit(1);
+    signal("PIPE", "ignore");
+    for (let line = child.read("line"); line != null && line != ""; line = child.read("line")) {
+        if (line === "prokop:cancel?\n") {
+            if (pair[1].write(stop ? "1" : "0") != 1)
+                break;
+            pair[1].flush();
+        }
+        else
+            print(line);
+    }
+    pair[1].close();
+    let code = child.close();
+    exit(code == null || code < 0 ? 1 : code);
+}
+
+// Choose once before a potentially stateful operation. A failed start,
+// commit or rollback must never be replayed through another backend.
+function rust_dispatch(module, source, args) {
+    let worker = getenv("PROKOP_RUST_CORE") || "/usr/libexec/prokop-core";
+    if (substr(worker, 0, 1) != "/" || !fs.access(worker, "x"))
+        return;
+    let cap = rust_result("router-v1", [ "supports", module ], []);
+    if (cap?.kind !== module)
+        return;
+    let root = fs.realpath(source) || source;
+    for (let part in split(module, "/"))
+        root = fs.dirname(root);
+    // The installed entry point stays visible in /proc for lock owners.
+    // Use this interpreter for private UCI reads, even with a custom PATH.
+    let interpreter = fs.readlink("/proc/self/exe") || "ucode";
+    // Preserve explicit -L overlays (custom bindings, staged upgrades).
+    // Child commands still use PROKOP_LIB, which can point elsewhere.
+    let extra = [];
+    for (let path in REQUIRE_SEARCH_PATH) {
+        if (substr(path, -5) != "/*.uc")
+            continue;
+        let dir = substr(path, 0, length(path) - 5);
+        if (dir == root || (fs.realpath(dir) || dir) == root) {
+            if (module == "diagnostics/environment" && !fs.stat(root + "/core/clock.uc"))
+                continue;
+            break;
+        }
+        if (substr(dir, 0, 1) == "/" && (fs.stat(dir + "/core") || fs.stat(dir + "/config") || fs.stat(dir + "/uci.uc")))
+            push(extra, "--library", dir);
+    }
+    let argv = [ worker, "router-v1", module, ...extra, "--ucode", interpreter, root + "/" + module + ".uc", ...args ];
+    if (module == "autotune/isolation" || module == "autotune/apply" ||
+        (module == "autotune/manager" && index([ "run", "if-due", "run-job", "apply", "apply-job" ], args[0]) >= 0))
+        rust_autotune(argv, module);
+    let status = system(argv);
+    exit(status == null || status < 0 ? 1 : status);
+}
+
 function complete_lines(text, bytes) {
     return type(text) == "string" && length(text) === bytes &&
         (bytes == 0 || substr(text, bytes - 1, 1) == "\n");
@@ -323,6 +396,7 @@ return {
     complete_lines,
     rust_pipe,
     rust_result,
+    rust_dispatch,
     as_string,
     read_json_file,
     read_stdin,

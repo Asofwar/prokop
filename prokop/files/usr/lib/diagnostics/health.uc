@@ -1,6 +1,7 @@
 #!/usr/bin/env ucode
 
 let fs = require("fs");
+require("core.common").rust_dispatch("diagnostics/health", sourcepath(), ARGV);
 let durable = require("core.durable");
 
 const LIB_DIR = getenv("PROKOP_LIB") || "/usr/lib/prokop";
@@ -329,8 +330,7 @@ function snapshot_operation_active() {
     let identity = require("core.process_identity");
     for (let name in fs.lsdir(SNAPSHOT_LOCK) || []) {
         let m = match(name, /^owner\.([1-9][0-9]*)\.([0-9]+)$/);
-        if (m != null && identity.matches_record({ pid: m[1], ticks: m[2] }, "ucode",
-            [ "ucode", "-L", LIB_DIR, LIB_DIR + "/config/snapshots.uc" ], false, true) != "")
+        if (m != null && identity.owns_module({ pid: m[1], ticks: m[2] }, LIB_DIR, "config/snapshots.uc", []))
             return true;
     }
     return false;

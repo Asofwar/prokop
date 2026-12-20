@@ -16,7 +16,10 @@ const PID_FILE = getenv("PROKOP_LIST_UPDATE_PID_FILE") || "/var/run/prokop_list_
 
 function running(lib_dir) {
     lib_dir = lib_dir == null ? "" : "" + lib_dir;
-    return identity.matches(PID_FILE, "ucode",
+    let owner = identity.read_record(PID_FILE);
+    if (!owner) return false;
+    if (owner.ticks != "") return identity.owns_module(owner, lib_dir, "components/updates.uc", []);
+    return identity.matches_record(owner, "ucode",
         [ "ucode", "-L", lib_dir, lib_dir + "/components/updates.uc" ], false, false) != "";
 }
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env ucode
 let fs = require("fs");
+require("core.common").rust_dispatch("config/scenarios", sourcepath(), ARGV);
 let c = require("experiments.common");
 let u = require("core.uci");
 let connections = require("config.connections");

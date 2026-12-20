@@ -751,6 +751,7 @@ function payload_fixture(path) {
 }
 
 let mode = ARGV[0] || "";
+require("core.common").rust_dispatch("singbox/priority", sourcepath(), ARGV);
 
 if (mode == "health-status") {
     let value = read_json_file(HEALTH_FILE);

@@ -15,6 +15,8 @@ cp "$lib/core/common.uc" "$tmp/only/core/"
 cp "$lib/subscription/parser.uc" "$tmp/only/subscription/"
 cat >"$tmp/worker" <<'SH'
 #!/bin/sh
+# Exercise the standalone v1 protocol of a pre-router worker.
+[ "$1" != router-v1 ] || exit 2
 echo "$1" >>"$TRACE"
 case "$*" in *private-sentinel*) exit 99 ;; esac
 if [ "${BROKEN:-0}" = 1 ]; then

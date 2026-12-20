@@ -13,7 +13,10 @@ export PROKOP_PACKAGE_UPGRADE_STATE="$WORK_DIR/package-was-running"
 # prerm reads service/initd.uc runtime state (a deferred start); never the
 # host's.
 export PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/run"
-mkdir -p "$PROKOP_RUNTIME_STATE_DIR"
+# The fake init has no sing-box process. A concurrent integration test
+# may have one. package_upgrade_wait.sh covers the non-empty proc tree.
+export PROKOP_PROC_DIR="$WORK_DIR/proc"
+mkdir -p "$PROKOP_RUNTIME_STATE_DIR" "$PROKOP_PROC_DIR"
 # A refused start is recorded in the health history; never the host's.
 export PROKOP_HISTORY_FILE="$WORK_DIR/history.jsonl"
 # shellcheck source=tests/helpers/migrated_config.sh
@@ -301,7 +304,7 @@ PROKOP_RT_TABLES="$WORK_DIR/rt_tables_upgrade" \
     fail "package prerm upgrade (case 10) exited non-zero"
 [ -f "$PROKOP_PACKAGE_UPGRADE_STATE" ] ||
   fail "package pre-upgrade must remember a running service"
-PROKOP_PACKAGE_TEST_MODE=1 \
+env PROKOP_PACKAGE_TEST_MODE=1 \
 PROKOP_INIT="$WORK_DIR/upgrade-init" \
 PROKOP_LIB="$PROKOP_LIB" \
 PROKOP_BIN="$WORK_DIR/upgrade-prokop" \

@@ -417,6 +417,7 @@ function start_runtime() {
 }
 
 let mode = ARGV[0] || "";
+require("core.common").rust_dispatch("singbox/pin_guard", sourcepath(), ARGV);
 
 if (mode == "start-runtime")
     exit(start_runtime());

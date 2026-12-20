@@ -12,6 +12,8 @@ headers="$tmp/headers"
 body="$tmp/body"
 cat >"$tmp/worker" <<'SH'
 #!/bin/sh
+# Exercise the standalone v1 protocol of a pre-router worker.
+[ "$1" != router-v1 ] || exit 2
 case "$*" in *private-value*) exit 99 ;; esac
 "$CORE" "$@"
 rc=$?
@@ -22,10 +24,11 @@ chmod +x "$tmp/worker"
 compare() {
     local cmd=$1 expected=$2 mode=$3 rc variant
     shift 3
-    rm -f "$TRACE" "$tmp/old.json" "$tmp/new.json"
-    for variant in old new; do
+    rm -f "$TRACE" "$tmp/old.json" "$tmp/new.json" "$tmp/router.json"
+    for variant in old new router; do
         export PROKOP_RUST_CORE=off
         if [[ $variant == new ]]; then export PROKOP_RUST_CORE="$tmp/worker"; fi
+        if [[ $variant == router ]]; then export PROKOP_RUST_CORE="$CORE"; fi
         local args=("$@")
         if [[ $mode == metadata-extract-ui-file ]]; then args+=("$tmp/$variant.json"); fi
         rc=0
@@ -34,8 +37,10 @@ compare() {
     done
     [[ $(cat "$TRACE") == "$cmd:0" ]] || { echo "$cmd was not used by $mode" >&2; exit 1; }
     cmp "$tmp/old" "$tmp/new"
+    cmp "$tmp/old" "$tmp/router"
     if [[ -e "$tmp/old.json" ]]; then
         cmp "$tmp/old.json" "$tmp/new.json"
+        cmp "$tmp/old.json" "$tmp/router.json"
         [[ $(stat -c %a "$tmp/new.json") == 600 ]]
     else
         test ! -e "$tmp/new.json"

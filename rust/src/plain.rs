@@ -97,6 +97,18 @@ pub(super) fn patch(mut source: Value, key: &str, mut values: Vec<Value>, chunk:
     source
 }
 
+// In-process variant for mixed local sources. An empty pass (e.g. no
+// addresses in a domains-only list) must retain all earlier matchers.
+#[cfg(unix)]
+pub(super) fn extend(source: Value, kind: Kind, key: &str, file: &OsStr) -> Result<Value, Error> {
+    let input = read(BufReader::new(File::open(file)?), kind, false)?;
+    Ok(if input.values.is_empty() {
+        source
+    } else {
+        patch(source, key, input.values, 5000)
+    })
+}
+
 pub(super) fn import(
     kind: Kind,
     key: &str,

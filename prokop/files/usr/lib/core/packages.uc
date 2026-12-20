@@ -1,6 +1,11 @@
 #!/usr/bin/env ucode
 
 let fs = require("fs");
+let rust_lib = fs.dirname(fs.dirname(fs.realpath(sourcepath())));
+if (fs.stat(rust_lib + "/core/common.uc")) {
+    unshift(REQUIRE_SEARCH_PATH, rust_lib + "/*.uc");
+    require("core.common").rust_dispatch("core/packages", sourcepath(), ARGV);
+}
 
 function as_string(value) {
     return value == null ? "" : "" + value;

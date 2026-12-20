@@ -10,6 +10,7 @@
 // someone installed by other means is never overwritten, stopped or removed.
 
 let fs = require("fs");
+require("core.common").rust_dispatch("torrserver/manager", sourcepath(), ARGV);
 let uci = require("core.uci");
 let procs = require("torrserver.procs");
 

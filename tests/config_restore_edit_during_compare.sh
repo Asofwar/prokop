@@ -93,7 +93,17 @@ echo "reload:$step" >> "$STATE/events"
 case "$step" in
   s1)
     sed -i "s/option shutdown_correctly '0'/option shutdown_correctly '1'/" "$PROKOP_CONFIG_FILE"
-    for _ in $(seq 1 500); do [ -s "$STATE/pid" ] && break; sleep 0.01; done
+    # The lock names the process doing the comparison (the ucode CLI
+    # itself or the Rust worker it launched). Only watch this test's job.
+    for _ in $(seq 1 500); do [ -s "$STATE/launcher" ] && break; sleep 0.01; done
+    launcher="$(cat "$STATE/launcher")"
+    set -- "$PROKOP_SNAPSHOT_LOCK_DIR"/owner.*
+    owner="$(head -n 1 "$1")"
+    if [ "$owner" = "$launcher" ] || [ "$(awk '/^PPid:/ {print $2}' "/proc/$owner/status")" = "$launcher" ]; then
+        echo "$owner" >"$STATE/pid"
+    else
+        exit 1
+    fi
     base="$(awk '$1 == "rchar:" { print $2 }' "/proc/$(cat "$STATE/pid")/io")"
     "$WORK/watch" "$base" >/dev/null 2>&1 </dev/null &
     exit 1 ;;
@@ -123,16 +133,16 @@ config bad
 echo stale > "$PROKOP_SNAPSHOT_DIR/last-known-working"
 echo absent > "$STATE/guard"; echo "s1 0" > "$STATE/plan"; : > "$STATE/events"
 PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" restore "$good_id" > "$WORK/result.json" &
-echo "$!" > "$STATE/pid"
+echo "$!" > "$STATE/launcher"
 wait "$!" || true
 [ -e "$STATE/edited" ] || fail "fixture: the edit was never committed during the comparison"
-[ "$(field status)" = needs_attention ] && [ "$(field reason)" = config_changed_during_transaction ] ||
+{ [ "$(field status)" = needs_attention ] && [ "$(field reason)" = config_changed_during_transaction ]; } ||
   fail "edit committed while the restore compared the file: $(cat "$WORK/result.json")"
 [ "$(marker)" = edit ] || fail "the previous configuration was put back over the edit (config: $(marker))"
 [ "$(grep -c '^reload:' "$STATE/events")" = 1 ] || fail "a rollback reload ran over the edit: $(tr '\n' ' ' < "$STATE/events")"
 [ "$(cat "$STATE/guard")" = valid ] || fail "the guard was removed without a proven runtime"
 saved="$(field saved_snapshot)"
-[ -n "$saved" ] && grep -q "option marker 'edit'" "$PROKOP_SNAPSHOT_DIR/$saved.json" || fail "the edit is not saved: $(cat "$WORK/result.json")"
+{ [ -n "$saved" ] && grep -q "option marker 'edit'" "$PROKOP_SNAPSHOT_DIR/$saved.json"; } || fail "the edit is not saved: $(cat "$WORK/result.json")"
 [ "$(cat "$PROKOP_SNAPSHOT_DIR/last-known-working")" = stale ] || fail "last-known-working moved"
 ok "edit committed while the restore compared a rewritten file with the snapshot -> kept, saved, needs_attention"
 

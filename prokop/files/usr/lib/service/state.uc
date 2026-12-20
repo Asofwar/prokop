@@ -1,6 +1,7 @@
 #!/usr/bin/env ucode
 
 let fs = require("fs");
+require("core.common").rust_dispatch("service/state", sourcepath(), ARGV);
 let common = require("core.common");
 let uci_core = require("core.uci");
 let netstat = require("core.netstat");

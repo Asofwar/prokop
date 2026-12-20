@@ -17,7 +17,8 @@ FW_WATCH_UC="$PROKOP_LIB/service/fw_watch.uc"
 start_service() {
     [ -r "$FW_WATCH_UC" ] || return 0
     procd_open_instance watch
-    procd_set_param command /usr/bin/ucode -L "$PROKOP_LIB" "$FW_WATCH_UC" watch
+    procd_set_param command /bin/sh /etc/init.d/prokop --supervise "${PROKOP_RUST_CORE:-/usr/libexec/prokop-core}" \
+        "$PROKOP_LIB" "$FW_WATCH_UC" watch
     procd_set_param respawn 3600 5 0
     procd_close_instance
 }

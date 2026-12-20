@@ -229,6 +229,11 @@ if (sourcepath(1) != null && sourcepath(1) != "")
         settled_failed, MIN_PROBES, MAX_PROBES };
 
 let fs = require("fs");
+let rust_lib = require("fs").dirname(require("fs").dirname(require("fs").realpath(sourcepath())));
+if (require("fs").stat(rust_lib + "/core/common.uc")) {
+    push(REQUIRE_SEARCH_PATH, rust_lib + "/*.uc");
+    require("core.common").rust_dispatch("autotune/select", sourcepath(), ARGV);
+}
 let mode = ARGV[0] || "";
 if (mode == "evaluate") {
     // evaluate <measured.json>: [{ candidate: {id, rank}, probes: [probe records] }]

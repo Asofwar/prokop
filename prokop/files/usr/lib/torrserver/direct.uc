@@ -1,6 +1,7 @@
 #!/usr/bin/ucode
 
 let fs = require("fs");
+require("core.common").rust_dispatch("torrserver/direct", sourcepath(), ARGV);
 let procs = require("torrserver.procs");
 
 const TABLE = procs.TABLE;

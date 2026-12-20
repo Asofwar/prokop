@@ -1,0 +1,346 @@
+//! Each invocation owns one operation, including its failure path. Never
+//! signal "try the other backend" after a write or a service transition.
+mod autotune;
+mod cache;
+mod components;
+mod config;
+mod cron_line;
+mod diagnostics;
+mod experiments;
+mod migration;
+mod notify;
+mod retention;
+mod snapshots;
+mod validation;
+
+mod torrserver;
+
+mod core;
+
+mod node_probe;
+mod packages;
+mod providers;
+mod routing;
+mod rules;
+mod ruleset_cache;
+mod subscriptions;
+mod updates;
+
+mod failover;
+mod fw_watch;
+mod initd;
+mod killswitch;
+mod lifecycle;
+mod lock;
+mod native;
+mod network;
+mod package;
+mod priority;
+mod probe;
+mod reload;
+mod state;
+mod ui;
+
+mod dns;
+mod nft;
+mod process;
+mod singbox;
+mod system;
+mod uci;
+use system::*;
+mod generator;
+use crate::{as_string, json_text};
+use config::*;
+use serde_json::{json, Value};
+use std::{
+    env,
+    ffi::OsString,
+    fs::{self, OpenOptions},
+    io::{self, Write},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    path::{Path, PathBuf},
+    process::{Command, ExitCode, Stdio},
+};
+
+struct Router {
+    lib: PathBuf,
+    interpreter: PathBuf,
+    libraries: Vec<PathBuf>,
+}
+
+#[derive(Debug)]
+struct Failure(u8, String);
+
+type Result<T> = std::result::Result<T, Failure>;
+
+impl From<io::Error> for Failure {
+    fn from(error: io::Error) -> Self {
+        Self(1, error.to_string())
+    }
+}
+
+fn invalid(reason: impl Into<String>) -> Failure {
+    Failure(2, reason.into())
+}
+
+// The capability response and dispatch must agree even for a partial upgrade.
+type Handler = fn(&Router, &[&str]) -> Result<u8>;
+fn handler(module: &str) -> Option<Handler> {
+    Some(match module {
+        "providers/nfqueue/validator" => |_, a| providers::validation::action("nfqueue", a),
+        "providers/byedpi/validator" => |_, a| providers::validation::action("byedpi", a),
+        "providers/zapret/validator" => |_, a| providers::validation::action("zapret", a),
+        "providers/zapret2/validator" => |_, a| providers::validation::action("zapret2", a),
+        "providers/status" => providers::report::action,
+        "providers/nfqueue/check" => providers::check::action,
+        "providers/zapret/check" => providers::check::action,
+        "providers/zapret2/check" => providers::check::action,
+        "experiments/profiles" => experiments::profiles,
+        "experiments/smart_detect" => experiments::smart,
+        "notify/manager" => notify::action,
+        "diagnostics/health" => diagnostics::health_status,
+        "core/clock" => diagnostics::clock::action,
+        "diagnostics/connectivity" => diagnostics::connectivity::action,
+        "diagnostics/environment" => diagnostics::environment::action,
+        "diagnostics/traffic" => diagnostics::traffic::action,
+        "diagnostics/alice" => diagnostics::alice::action,
+        "autotune/catalog" => autotune::catalog::action,
+        "diagnostics/route_trace" => diagnostics::trace::action,
+        "diagnostics/status" => diagnostics::status::action,
+        "diagnostics/runtime" => diagnostics::runtime::action,
+        "config/urltest_override" => config::urltest::action,
+        "config/scenarios" => config::scenarios::action,
+        "config/migration" => migration::action,
+        "config/snapshots" => snapshots::action,
+        "config/validator" => validation::action,
+        "autotune/select" => autotune::select::action,
+        "autotune/probe" => autotune::probe::action,
+        "autotune/contract" => autotune::contract::action,
+        "autotune/isolation" => autotune::isolation::action,
+        "autotune/apply" => autotune::apply::action,
+        "autotune/manager" => autotune::manager::action,
+        "components/action" => components::action::action,
+        "components/updater" => components::updater,
+        "components/updates" => updates::action,
+        "core/constants" => core::constants,
+        "core/helpers" => core::helpers,
+        "core/packages" => packages::action,
+        "core/pidfile_cli" => core::record,
+        "dns/apply" => dns::action,
+        "killswitch/runtime" => killswitch::action,
+        "nft/apply" => nft::dispatch,
+        "providers/byedpi/runtime" => |r, a| providers::action(r, "byedpi", a),
+        "providers/zapret/runtime" => |r, a| providers::action(r, "zapret", a),
+        "providers/zapret2/runtime" => |r, a| providers::action(r, "zapret2", a),
+        "routing/rulesets" => rules::action,
+        "service/fw_watch" => fw_watch::action,
+        "service/initd" => initd::action,
+        "service/lifecycle" => lifecycle::action,
+        "service/package" => package::action,
+        "service/reload" => reload::action,
+        "service/state" => state::action,
+        "service/ui" => ui::action,
+        "singbox/dns_failover" => failover::action,
+        "singbox/generator" => generator::run,
+        "singbox/node_probe" => node_probe::action,
+        "singbox/pin_guard" => priority::pin::action,
+        "singbox/priority" => priority::action,
+        "singbox/providers" => singbox::providers::action,
+        "singbox/ruleset_cache" => ruleset_cache::action,
+        "singbox/rulesets" => rules::reference,
+        "singbox/runtime" => singbox::action,
+        "subscription/cache" => subscriptions::action,
+        "subscription/parser" => subscriptions::parser::action,
+        "torrserver/direct" => torrserver::direct,
+        "torrserver/manager" => torrserver::manager,
+        _ => return None,
+    })
+}
+fn supported(module: &str) -> bool {
+    handler(module).is_some()
+}
+
+pub(super) fn dispatch(args: &[OsString]) -> ExitCode {
+    let Some((mode, rest)) = args.split_first() else {
+        return ExitCode::from(2);
+    };
+    if mode == "supports" {
+        let module = rest.first().and_then(|s| s.to_str()).unwrap_or_default();
+        if supported(module) && rest.len() == 1 {
+            println!("{}", json!({"kind":module,"version":1}));
+            return ExitCode::SUCCESS;
+        }
+        return ExitCode::from(2);
+    }
+    let mut rest = rest;
+    let mut libraries = Vec::new();
+    while let [option, path, remaining @ ..] = rest {
+        if option != "--library" {
+            break;
+        }
+        libraries.push(PathBuf::from(path));
+        rest = remaining;
+    }
+    let (lib, interpreter, rest) = match rest {
+        [via, interpreter, source, rest @ ..] if via == "--ucode" => {
+            let depth = Path::new(mode).components().count();
+            let Some(root) = Path::new(source).ancestors().nth(depth) else {
+                return ExitCode::from(2);
+            };
+            (root, PathBuf::from(interpreter), rest)
+        }
+        [lib, rest @ ..] => (Path::new(lib), PathBuf::from("ucode"), rest),
+        _ => return ExitCode::from(2),
+    };
+    let Some(argv) = rest.iter().map(|s| s.to_str()).collect::<Option<Vec<_>>>() else {
+        return ExitCode::from(2);
+    };
+    let router = Router {
+        lib: lib.into(),
+        libraries,
+        interpreter,
+    };
+    let Some(run) = mode.to_str().and_then(handler) else {
+        return ExitCode::from(2);
+    };
+    let status = run(&router, &argv);
+    match status {
+        Ok(code) => ExitCode::from(code),
+        Err(Failure(code, message)) => {
+            if !message.is_empty() {
+                eprintln!("{message}");
+            }
+            ExitCode::from(code)
+        }
+    }
+}
+
+impl Router {
+    fn binding(&self) -> Command {
+        let mut cmd = Command::new(&self.interpreter);
+        for path in &self.libraries {
+            cmd.arg("-L").arg(path);
+        }
+        cmd
+    }
+
+    // The UCI binding and the shared option schema have one owner. The
+    // snapshot is passed in private pipes, never on the command line.
+    fn data(&self, operation: &str, input: Value) -> Result<Value> {
+        let mut cmd = self.binding();
+        cmd.arg("-L")
+            .arg(&self.lib)
+            .arg(self.lib.join("core/router.uc"))
+            .arg(operation);
+        let bytes = json_text(&input);
+        let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+        let sent = child
+            .stdin
+            .take()
+            .ok_or_else(|| io::Error::other("missing adapter pipe"))?
+            .write_all(bytes.as_bytes());
+        let output = child.wait_with_output()?;
+        sent?;
+        if !output.status.success() {
+            return Err(Failure(
+                output.status.code().unwrap_or(1) as u8,
+                String::new(),
+            ));
+        }
+        let mut data = serde_json::from_slice(&output.stdout).map_err(|_| {
+            Failure(
+                1,
+                format!("invalid {operation} response from the OpenWrt adapter"),
+            )
+        })?;
+        if operation == "network" {
+            providers::queue::annotate(&mut data);
+        }
+        Ok(data)
+    }
+}
+
+fn arg<'a>(args: &[&'a str], i: usize) -> &'a str {
+    args.get(i).copied().unwrap_or_default()
+}
+
+fn env_or(key: &str, default: &str) -> String {
+    env::var(key)
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| default.to_owned())
+}
+
+fn read_json(path: impl AsRef<Path>) -> Value {
+    fs::read(path)
+        .ok()
+        .and_then(|v| serde_json::from_slice(&v).ok())
+        .unwrap_or_default()
+}
+
+fn ensure_parent(path: &Path) -> io::Result<()> {
+    if let Some(dir) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(dir)?;
+    }
+    Ok(())
+}
+
+// A candidate can contain every proxy password. Create it private and
+// confirm its bytes before publishing it in the same directory.
+fn replace(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
+    ensure_parent(path)?;
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".{}.tmp", std::process::id()));
+    publish(path, Path::new(&tmp), bytes, mode, false)
+}
+
+fn publish(path: &Path, tmp: &Path, bytes: &[u8], mode: u32, flush: bool) -> io::Result<()> {
+    publish_checked(path, tmp, bytes, mode, flush, || Ok(()))
+}
+fn publish_checked(
+    path: &Path,
+    tmp: &Path,
+    bytes: &[u8],
+    mode: u32,
+    flush: bool,
+    before_rename: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    if let Ok(info) = fs::symlink_metadata(path) {
+        if !info.is_file() {
+            return Err(io::Error::other("destination is not a regular file"));
+        }
+    }
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(tmp)?;
+    let result = (|| {
+        file.write_all(bytes)?;
+        file.set_permissions(fs::Permissions::from_mode(mode))?;
+        file.flush()?;
+        drop(file);
+        if fs::read(tmp)? != bytes {
+            return Err(io::Error::other("incomplete candidate"));
+        }
+        if flush && !quiet("sync", &[]) {
+            return Err(io::Error::other("sync failed"));
+        }
+        before_rename()?;
+        fs::rename(tmp, path)?;
+        if flush {
+            quiet("sync", &[]);
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    result
+}
+
+fn private_json(path: impl AsRef<Path>, data: &Value) -> io::Result<()> {
+    let mut bytes = json_text(data);
+    bytes.push('\n');
+    replace(path.as_ref(), bytes.as_bytes(), 0o600)
+}

@@ -4165,6 +4165,11 @@ function component_action(component, action, version) {
 }
 
 let mode = ARGV[0] || "";
+let action_root = fs.dirname(fs.dirname(fs.realpath(sourcepath())));
+if (fs.stat(action_root + "/core/common.uc")) {
+    push(REQUIRE_SEARCH_PATH, action_root + "/*.uc");
+    require("core.common").rust_dispatch("components/action", sourcepath(), ARGV);
+}
 
 if (mode == "core-releases")
     core_releases();

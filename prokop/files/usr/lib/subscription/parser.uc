@@ -492,6 +492,7 @@ if (sourcepath(1) != null && sourcepath(1) != "")
     return module_exports();
 
 let mode = ARGV[0];
+require("core.common").rust_dispatch("subscription/parser", sourcepath(), ARGV);
 let ok = false;
 
 if (mode == "validate-subscription")

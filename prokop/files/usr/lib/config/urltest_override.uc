@@ -81,6 +81,8 @@ function reset(rule, tag) {
     return uci_core.delete(CONFIG_NAME + "." + str(s[".name"])) && uci_core.commit(CONFIG_NAME);
 }
 let mode = ARGV[0] || "";
+if (mode == "save" || mode == "reset")
+    require("core.common").rust_dispatch("config/urltest_override", sourcepath(), ARGV);
 if (mode == "save") exit(save(ARGV[1] || "", ARGV[2] || "", ARGV[3] || "", ARGV[4] || "", ARGV[5] || "", ARGV[6] || "", ARGV[7] || "") ? 0 : 1);
 if (mode == "reset") exit(reset(ARGV[1] || "", ARGV[2] || "") ? 0 : 1);
 return { get, apply, save, reset };

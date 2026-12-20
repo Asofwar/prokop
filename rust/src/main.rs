@@ -1,4 +1,4 @@
-//! Read-only helper. The ucode caller owns all writes and service changes.
+//! OpenWrt operations and the portable list/subscription processors.
 #![forbid(unsafe_code)]
 
 mod domain;
@@ -7,6 +7,8 @@ mod ip;
 mod links;
 mod plain;
 mod ports;
+#[cfg(unix)]
+mod router;
 mod ruleset;
 mod subscription;
 
@@ -287,6 +289,10 @@ fn run(args: &[OsString]) -> Result<(), Error> {
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    #[cfg(unix)]
+    if args.first().is_some_and(|a| a == "router-v1") {
+        return router::dispatch(&args[1..]);
+    }
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(Error::Usage) => ExitCode::from(2),

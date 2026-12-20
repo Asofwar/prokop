@@ -44,6 +44,8 @@
 // Must be invoked as: ucode -L <lib> <lib>/autotune/apply.uc <mode> ...
 // (the autotune lock identifies its owner by that command line).
 let fs = require("fs");
+if (!sourcepath(1))
+    require("core.common").rust_dispatch("autotune/apply", sourcepath(), ARGV);
 let constants = require("core.constants");
 let identity = require("core.process_identity");
 let catalog = require("autotune.catalog");
@@ -270,8 +272,7 @@ function table_present(name) {
 function snapshot_operation_active() {
     for (let name in fs.lsdir(SNAPSHOT_LOCK) || []) {
         let m = match(name, /^owner\.([1-9][0-9]*)\.([0-9]+)$/);
-        if (m != null && identity.matches_record({ pid: m[1], ticks: m[2] }, "ucode",
-            [ "ucode", "-L", LIB_DIR, SNAPSHOTS ], false, true) != "")
+        if (m != null && identity.owns_module({ pid: m[1], ticks: m[2] }, LIB_DIR, "config/snapshots.uc", []))
             return true;
     }
     return false;

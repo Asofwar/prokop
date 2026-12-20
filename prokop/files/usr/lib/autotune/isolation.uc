@@ -32,6 +32,7 @@
 // Must be invoked as: ucode -L <lib> <lib>/autotune/isolation.uc <mode> ...
 // (the autotune lock identifies its owner by that command line).
 let fs = require("fs");
+require("core.common").rust_dispatch("autotune/isolation", sourcepath(), ARGV);
 let constants = require("core.constants");
 let identity = require("core.process_identity");
 let catalog = require("autotune.catalog");

@@ -19,12 +19,13 @@ source "$ROOT_DIR/tests/helpers/autotune_scheduler/setup.sh"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
 
-# sha256sum records the file it hashes and waits for the test.
+# The legacy path passes a file. Rust streams the configuration on stdin,
+# so in either mode block the real digest while the manager cleans up.
 mkdir -p "$WORK/hash-bin"
 REAL_SHA256SUM="$(command -v sha256sum)"
 cat >"$WORK/hash-bin/sha256sum" <<SH
 #!/bin/sh
-printf '%s\n' "\$1" >>"$WORK/hashed"
+printf '%s\n' "\${1:--}" >>"$WORK/hashed"
 while [ ! -e "$WORK/hash.gate" ] && [ -d "$WORK" ]; do sleep 0.05; done
 exec "$REAL_SHA256SUM" "\$@"
 SH
@@ -42,12 +43,15 @@ planner=$!
 BG_PIDS+=("$planner")
 wait_until 20 test -s "$WORK/hashed" || fail "apply.uc did not hash the configuration"
 hash_file="$(head -n 1 "$WORK/hashed")"
-[ "$(dirname "$hash_file")" = "$WORK/tmp" ] || fail "fixture: apply.uc hashes outside the autotune temporary directory: $hash_file"
-[ -e "$hash_file" ] || fail "fixture: the file being hashed is missing"
+expected="$("$REAL_SHA256SUM" < "$PROKOP_CONFIG_FILE" | cut -d' ' -f1)"
+if [ "$hash_file" != - ]; then
+  [ "$(dirname "$hash_file")" = "$WORK/tmp" ] || fail "fixture: apply.uc hashes outside the autotune temporary directory: $hash_file"
+  [ -e "$hash_file" ] || fail "fixture: the file being hashed is missing"
+fi
 
 manager run youtube >"$WORK/run.json" || fail "the manager run failed: $(cat "$WORK/run.json")"
 [ ! -e "$WORK/tmp/prokop-autotune-apply.leftover" ] || fail "the manager run kept the directory of a dead run"
-[ -e "$hash_file" ] || fail "the manager run removed the file a running apply.uc was hashing: ${hash_file##*/}"
+[ "$hash_file" = - ] || [ -e "$hash_file" ] || fail "the manager run removed the file a running apply.uc was hashing: ${hash_file##*/}"
 
 : >"$WORK/hash.gate"
 wait_until 30 process_gone "$planner" || fail "apply.uc did not finish"
@@ -55,6 +59,8 @@ wait "$planner" 2>/dev/null || true
 if grep -q '"hash_unavailable"' "$WORK/plan.json"; then
   fail "apply.uc lost its configuration hash"
 fi
-[ ! -e "$hash_file" ] || fail "apply.uc left its hash file behind"
+[ "$hash_file" = - ] || [ ! -e "$hash_file" ] || fail "apply.uc left its hash file behind"
+node -e 'const v=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))
+  require("assert").strictEqual(v.config_hash,process.argv[2])' "$WORK/plan.json" "$expected"
 
 printf 'autotune temporary name checks passed\n'

@@ -1,6 +1,7 @@
 #!/usr/bin/env ucode
 
 let fs = require("fs");
+require("core.common").rust_dispatch("components/updates", sourcepath(), ARGV);
 let uci_core = require("core.uci");
 let connections = require("config.connections");
 let core_ip = require("core.ip");
@@ -3456,10 +3457,10 @@ function list_staging_create() {
     return fs.mkdir(path, 0700) ? path : "";
 }
 
-// The pid and start ticks name one process of this boot; it still runs
-// (not a zombie) and is a ucode program.
+// A backend switch must not discard a live download directory.
 function list_staging_owner_running(pid, ticks) {
-    return process_identity.matches_record({ pid, ticks }, "ucode", [ "ucode" ], false, true) != "";
+    return process_identity.matches_record({ pid, ticks }, "ucode", [ "ucode" ], false, true) != "" ||
+        process_identity.owns_module({ pid, ticks }, LIB_DIR, "components/updates.uc", []);
 }
 
 // wait_seconds: how long a worker that was just signalled may take to end.
@@ -4018,10 +4019,12 @@ function list_update_worker_argv(mode) {
 // in the pidfile and another process now holds is not a running worker: it
 // neither skips list updates nor gets signalled on stop (UC-014).
 function list_update_worker_pid() {
+    let saved = process_identity.read_record(LIST_UPDATE_PID_FILE);
+    if (saved == null) return "";
     for (let mode in LIST_UPDATE_WORKER_MODES) {
-        let pid = process_identity.matches(LIST_UPDATE_PID_FILE, "ucode", list_update_worker_argv(mode), true, false);
-        if (pid != "")
-            return pid;
+        if (process_identity.matches_record(saved, "ucode", list_update_worker_argv(mode), true, false) != "" ||
+            process_identity.owns_module(saved, LIB_DIR, "components/updates.uc", [ mode ], true))
+            return saved.pid;
     }
     return "";
 }

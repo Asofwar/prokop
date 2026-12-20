@@ -12,6 +12,8 @@ TRACE="$tmp/trace"
 input="$tmp/nodes '1'"
 cat >"$tmp/worker" <<'SH'
 #!/bin/sh
+# Exercise the standalone v1 protocol of a pre-router worker.
+[ "$1" != router-v1 ] || exit 2
 case "$*" in *sentinel*) exit 99 ;; esac
 printf '%s\n' "$1" >>"$TRACE"
 exec "$CORE" "$@"
@@ -120,6 +122,8 @@ echo 'socks5://127.0.0.1:1080#Original' >"$input"
 normalize off normalize-content "$tmp/expected"
 cat >"$tmp/worker" <<'SH'
 #!/bin/sh
+# Exercise the standalone v1 protocol of a pre-router worker.
+[ "$1" != router-v1 ] || exit 2
 echo normalize-v1 uri-list
 echo '{"type":"socks","server":"127.0.0.1","server_port":1080,"tag":"Worker","share_link":"socks5://127.0.0.1:1080#Original","version":"5"}'
 case "$FAILURE" in

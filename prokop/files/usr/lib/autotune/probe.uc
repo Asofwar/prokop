@@ -342,6 +342,11 @@ if (sourcepath(1) != null && sourcepath(1) != "")
     return { resolve, production_dns, probe, classify, handshake, transfer, valid_host, valid_ipv4, public_ipv4,
         DEFAULT_MIN_BYTES, MIN_BYTES_FLOOR, PROBE_MAX_BYTES: int(PROBE_MAX_BYTES) };
 
+let rust_lib = require("fs").dirname(require("fs").dirname(require("fs").realpath(sourcepath())));
+if (require("fs").stat(rust_lib + "/core/common.uc")) {
+    push(REQUIRE_SEARCH_PATH, rust_lib + "/*.uc");
+    require("core.common").rust_dispatch("autotune/probe", sourcepath(), ARGV);
+}
 let mode = ARGV[0] || "";
 if (mode == "resolve")
     print(sprintf("%J\n", resolve(ARGV[1], ARGV[2])));

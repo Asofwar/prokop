@@ -241,7 +241,66 @@ function split_device_values(values) {
     return result;
 }
 
+// Address bits as a prefix. IPv4 and IPv6 remain separate even when
+// their leading bits happen to agree.
+function address_prefix(value) {
+    let raw = split(as_string(value), "/");
+    let octets = iptoarr(raw[0]);
+    if (!octets || length(raw) > 2)
+        return null;
+    let width = length(octets) * 8;
+    let prefix = width;
+    if (length(raw) == 2) {
+        if (match(raw[1], /^(0|[1-9][0-9]{0,2})$/) == null || int(raw[1]) > width)
+            return null;
+        prefix = int(raw[1]);
+    }
+    let bits = width == 32 ? "4" : "6";
+    for (let i = 0; i < prefix; i++)
+        bits += (octets[int(i / 8)] >> (7 - (i % 8))) & 1;
+    return bits;
+}
+
+function ip_in_cidr(ip, range) {
+    let target = address_prefix(ip);
+    let prefix = address_prefix(range);
+    return target != null && prefix != null && index(target, prefix) == 0;
+}
+
+// Coalesce adjacent child prefixes before reporting partial coverage
+// of a WireGuard peer whose allowed addresses contain a whole subnet.
+function cidr_list_coverage(ip, entries) {
+    let target = address_prefix(ip);
+    let result = { any: false, all: false, matched: null };
+    if (target == null)
+        return result;
+    let seen = {};
+    for (let item in entries) {
+        let prefix = address_prefix(item);
+        if (prefix == null || (index(prefix, target) != 0 && index(target, prefix) != 0))
+            continue;
+        result.any = true;
+        result.matched ??= item;
+        while (length(prefix) > length(target)) {
+            let parent = substr(prefix, 0, length(prefix) - 1);
+            let sibling = parent + (substr(prefix, -1) == "0" ? "1" : "0");
+            if (!seen[sibling])
+                break;
+            prefix = parent;
+        }
+        if (length(prefix) <= length(target)) {
+            result.all = true;
+            break;
+        }
+        seen[prefix] = true;
+    }
+    return result;
+}
+
 return {
+    valid_mac: (value) => normalize_mac(value) != null,
+    ip_in_cidr,
+    cidr_list_coverage,
     valid_ipv4,
     valid_ipv4_cidr,
     valid_ipv6,

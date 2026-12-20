@@ -20,4 +20,9 @@ function module_exports() {
 if (sourcepath(1) != null && sourcepath(1) != "")
     return module_exports();
 
+let rust_lib = require("fs").dirname(require("fs").dirname(require("fs").dirname(require("fs").realpath(sourcepath()))));
+if (require("fs").stat(rust_lib + "/core/common.uc")) {
+    push(REQUIRE_SEARCH_PATH, rust_lib + "/*.uc");
+    require("core.common").rust_dispatch("providers/zapret2/validator", sourcepath(), ARGV);
+}
 validator.run_expected(KIND, USAGE, ARGV);

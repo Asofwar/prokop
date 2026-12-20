@@ -1,6 +1,7 @@
 #!/usr/bin/env ucode
 
 let fs = require("fs");
+require("core.common").rust_dispatch("service/package", sourcepath(), ARGV);
 let uci_core = require("core.uci");
 let constants = require("core.constants");
 let durable = require("core.durable");

@@ -90,7 +90,18 @@ let runs = 0;
 function migrate(config, source) {
   const file = path.join(work, `fixture-${runs++}.json`);
   fs.writeFileSync(file, JSON.stringify(config));
-  return JSON.parse(execFileSync("ucode", ["-L", lib, path.join(lib, "config/migration.uc"), "migrate-fixture", file, source], { env }).toString());
+  const args = ["-L", lib, path.join(lib, "config/migration.uc"), "migrate-fixture", file, source];
+  if (process.env.PROPERTY_RUST_PARITY === "1") {
+    // Only the disposable fixture receives a deterministic source for newly generated secrets.
+    const fixtureEnv = { ...env, PROKOP_SECRET_RANDOM_SOURCE: "/dev/zero" };
+    const original = JSON.parse(execFileSync("ucode", args,
+      { env: { ...fixtureEnv, PROKOP_RUST_CORE: "/dev/null" } }).toString());
+    const native = JSON.parse(execFileSync(env.PROKOP_RUST_CORE,
+      ["router-v1", "config/migration", lib, "migrate-fixture", file, source], { env: fixtureEnv }).toString());
+    assert.deepEqual(native, original, "both migration backends must emit identical configs and UCI operations");
+    return native;
+  }
+  return JSON.parse(execFileSync("ucode", args, { env }).toString());
 }
 const sections = (config) => Object.values(config).flatMap((v) => (Array.isArray(v) ? v : [v]));
 const withoutMarkers = (config) => ({ ...config, settings: { ...config.settings, applied_migrations: undefined } });

@@ -1,6 +1,7 @@
 #!/usr/bin/env ucode
 
 let fs = require("fs");
+require("core.common").rust_dispatch("dns/apply", sourcepath(), ARGV);
 let uci = require("core.uci");
 let durable = require("core.durable");
 let legacy = require("core.legacy_forkop");

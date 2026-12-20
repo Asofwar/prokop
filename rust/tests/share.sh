@@ -11,6 +11,8 @@ trap 'rm -rf "$tmp"' EXIT
 TRACE="$tmp/trace"
 cat >"$tmp/worker" <<'SH'
 #!/bin/sh
+# Exercise the standalone v1 protocol of a pre-router worker.
+[ "$1" != router-v1 ] || exit 2
 case "$*" in *private-sentinel*) exit 99 ;; esac
 echo "$1" >>"$TRACE"
 exec "$CORE" "$@"

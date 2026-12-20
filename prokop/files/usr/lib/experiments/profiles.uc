@@ -1,5 +1,6 @@
 // Named profiles point to manual snapshots and use their guarded restore.
 let fs = require("fs");
+require("core.common").rust_dispatch("experiments/profiles", sourcepath(), ARGV);
 let c = require("experiments.common");
 const LIB = getenv("PROKOP_LIB") || "/usr/lib/prokop";
 const DIR = getenv("PROKOP_PROFILES_DIR") || "/etc/prokop/profiles";

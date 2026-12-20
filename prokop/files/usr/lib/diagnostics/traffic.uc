@@ -36,6 +36,7 @@
 // missing or different; stop and the removals delete it.
 
 let fs = require("fs");
+require("core.common").rust_dispatch("diagnostics/traffic", sourcepath(), ARGV);
 let uci = require("core.uci");
 let connections = require("config.connections");
 

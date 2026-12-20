@@ -36,6 +36,7 @@
 //       the lease that holds each.
 
 let fs = require("fs");
+require("core.common").rust_dispatch("singbox/node_probe", sourcepath(), ARGV);
 let common = require("core.common");
 
 let as_string = common.as_string;

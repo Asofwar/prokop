@@ -9,7 +9,7 @@ use base64::{
 use serde_json::{json, Value};
 use std::fmt::Write;
 
-fn encode(s: &str) -> String {
+pub(crate) fn encode(s: &str) -> String {
     let mut result = String::with_capacity(s.len());
     for c in s.bytes() {
         if c.is_ascii_alphanumeric() || b"-_.~".contains(&c) {
@@ -322,7 +322,7 @@ pub(crate) fn serialize(node: &Value) -> Option<String> {
     Some(link)
 }
 
-fn copyable(node: &Value) -> Option<&str> {
+pub(crate) fn copyable(node: &Value) -> Option<&str> {
     let link = node["share_link"].as_str()?;
     let (scheme, _) = link.split_once("://")?;
     matches!(

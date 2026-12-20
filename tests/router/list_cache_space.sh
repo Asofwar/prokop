@@ -38,8 +38,9 @@ write_ruleset() {
   current="$(wc -c <"$target")"
   remaining=$((bytes - current))
   if [ "$remaining" -gt 0 ]; then
-    dd if=/dev/zero bs=1 count="$remaining" 2>/dev/null | tr '\000' ' ' >>"$target"
+    head -c "$remaining" /dev/zero | tr '\000' ' ' >>"$target"
   fi
+  [ "$(wc -c <"$target")" -eq "$bytes" ] || fail "incomplete $bytes-byte fixture"
 }
 
 write_generation() {
@@ -59,7 +60,7 @@ EOF_MANIFEST
 }
 
 persist() {
-  PROKOP_UCI_STATE_FILE="$WORK_DIR/uci.state" \
+  env PROKOP_UCI_STATE_FILE="$WORK_DIR/uci.state" \
   PROKOP_PERSISTENT_LIST_CACHE_DIR="$FLASH_DIR/list-cache" \
   PROKOP_RULESET_CACHE_DIR="$FLASH_DIR/ruleset-cache" \
   PROKOP_PERSISTENT_LIST_CACHE_MANIFEST="$FLASH_DIR/list-cache/manifest.json" \

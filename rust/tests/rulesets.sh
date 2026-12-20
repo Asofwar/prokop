@@ -12,6 +12,8 @@ lib="$PWD/prokop/files/usr/lib"
 input="$tmp/rules 'with spaces'.json"
 cat >"$tmp/worker" <<'SH'
 #!/bin/sh
+# Exercise the standalone v1 protocol of a pre-router worker.
+[ "$1" != router-v1 ] || exit 2
 "$CORE" "$@"
 rc=$?
 echo "$1:$rc" >>"$TRACE"
@@ -23,14 +25,17 @@ check() {
     local status=$1 mode variant
     for mode in bypass capture; do
         : >"$TRACE"
-        for variant in old new; do
+        for variant in old new router; do
             export PROKOP_RUST_CORE=off
             if [[ $variant == new ]]; then export PROKOP_RUST_CORE="$tmp/worker"; fi
+            if [[ $variant == router ]]; then export PROKOP_RUST_CORE="$CORE"; fi
             ucode -L "$lib" "$lib/routing/rulesets.uc" extract-ip-cidr-nft \
                 "$input" "$tmp/$variant.u" "$tmp/$variant.s" "${2:-[]}" "${3:-[]}" "$mode"
         done
         cmp "$tmp/old.u" "$tmp/new.u"
+        cmp "$tmp/old.u" "$tmp/router.u"
         cmp "$tmp/old.s" "$tmp/new.s"
+        cmp "$tmp/old.s" "$tmp/router.s"
         [[ $(cat "$TRACE") == "$status" ]] || { echo "expected $status for $mode, got $(cat "$TRACE")" >&2; exit 1; }
     done
 }
@@ -83,6 +88,8 @@ info false/false/false info-v1:3
 # Malformed/truncated replies cannot replace either file with partial data.
 cat >"$tmp/worker" <<'SH'
 #!/bin/sh
+# Exercise the standalone v1 protocol of a pre-router worker.
+[ "$1" != router-v1 ] || exit 2
 echo called >>"$TRACE"
 echo '{"version":1,"kind":"nft","mode":"bypass","unscoped":"wrong\n","unscoped_bytes":8,"scoped":"","scoped_bytes":0}'
 SH

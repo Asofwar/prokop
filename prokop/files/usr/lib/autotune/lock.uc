@@ -38,12 +38,14 @@ function owner_pid() {
     let pid = as_string(fs.readlink("/proc/self"));
     return match(pid, /^[1-9][0-9]*$/) != null ? pid : "";
 }
+function command_owner(saved, script) {
+    return identity.owns_module(saved, LIB_DIR, script, []);
+}
 function active_owner(name) {
     let parsed = match(as_string(name), /^owner\.([1-9][0-9]*)\.([0-9]+)$/);
     if (parsed == null) return false;
     for (let script in OWNER_SCRIPTS)
-        if (identity.matches_record({ pid: parsed[1], ticks: parsed[2] }, "ucode",
-            [ "ucode", "-L", LIB_DIR, LIB_DIR + "/" + script ], false, true) != "")
+        if (command_owner({ pid: parsed[1], ticks: parsed[2] }, script))
             return true;
     return false;
 }
@@ -60,8 +62,7 @@ function ensure_state_dir() {
 function joinable(name) {
     let parsed = match(name, /^owner\.([1-9][0-9]*)\.([0-9]+)$/);
     if (parsed == null || fs.lstat(LOCK + "/" + name) == null) return false;
-    if (identity.matches_record({ pid: parsed[1], ticks: parsed[2] }, "ucode",
-        [ "ucode", "-L", LIB_DIR, LIB_DIR + "/autotune/apply.uc" ], false, true) == "") return false;
+    if (!command_owner({ pid: parsed[1], ticks: parsed[2] }, "autotune/apply.uc")) return false;
     return identity.descendant_of(owner_pid(), parsed[1]);
 }
 function join() {

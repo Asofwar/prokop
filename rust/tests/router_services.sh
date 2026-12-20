@@ -1,0 +1,208 @@
+#!/usr/bin/env bash
+# Real supervisor/child identities in /proc. No device, privileges,
+# network, service manager or installed provider is required.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export PROKOP_RUST_CORE PROKOP_LIB="$PWD/prokop/files/usr/lib"
+PROKOP_RUST_CORE=$(realpath "${1:-rust/target/release/prokop-core}")
+tmp=$(mktemp -d)
+export PROKOP_UCI_STATE_FILE="$tmp/state" PROKOP_RUNTIME_STATE_DIR="$tmp/run"
+export BYEDPI_STATE_DIR="$tmp/byedpi" BYEDPI_SERVICE_INIT="$tmp/not-installed"
+export BYEDPI_BIN="$tmp/bin/ciadpi" BYEDPI_PORT_BASE=15550 BYEDPI_LISTEN_ADDRESS=127.0.0.8
+mkdir -p "$tmp/bin" "$tmp/run"
+export PATH="$tmp/bin:$PATH" POSIXLY_CORRECT=1
+provider() {
+    ucode -L "$PROKOP_LIB" "$PROKOP_LIB/providers/byedpi/runtime.uc" "$@"
+}
+cleanup() {
+    provider stop-runtime >/dev/null 2>&1 || :
+    rm -rf "$tmp"
+}
+trap cleanup EXIT
+printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/logger"
+chmod +x "$tmp/bin/logger"
+cc -Wall -Werror -x c -o "$BYEDPI_BIN" - <<'C'
+#include <string.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+    if (argc < 5 || strcmp(argv[1],"--ip") || strcmp(argv[2],"127.0.0.8")
+        || strcmp(argv[3],"--port") || strcmp(argv[4],"15550")) return 1;
+    alarm(60);
+    for (;;) pause();
+}
+C
+cat >"$tmp/state" <<EOF
+prokop.settings=settings
+prokop.settings.config_path=$tmp/config.json
+prokop.first=section
+prokop.first.action=byedpi
+prokop.second=section
+prokop.second.action=byedpi
+prokop.second.enabled=0
+EOF
+cat >"$tmp/in.json" <<'JSON'
+{"settings":{"log_level":"error"},"section":[{".name":"first","action":"byedpi","domain_list":["example.test"]}]}
+JSON
+ucode -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/generator.uc" generate-config-fixture \
+    "$tmp/in.json" "$tmp/config.json" 127.0.0.1 0 1 '' 1.14.1
+jq -e 'any(.outbounds[]; .tag=="first-out" and .server=="127.0.0.8" and .server_port==15550)' "$tmp/config.json" >/dev/null
+provider start-runtime
+read -r original <"$tmp/byedpi/pid/first.pid"
+read -r child <"$tmp/byedpi/child-pid/first.pid"
+[[ $(readlink "/proc/$original/exe") == "$PROKOP_RUST_CORE" ]]
+[[ $(readlink "/proc/$child/exe") == "$BYEDPI_BIN" ]]
+provider status | jq -e '.ready and .outbounds_configured and .routes_configured and .running_process_count==1' >/dev/null
+provider snapshot-runtime "$tmp/snapshot"
+provider preflight-runtime "$tmp/snapshot"
+jq -e 'length==1 and .[0].args[:2]==["ucode","-L"] and .[0].args[4:7]==["supervisor","first","15550"]' "$tmp/snapshot" >/dev/null
+jq '.[0].args[8]="/wrong/child.pid"' "$tmp/snapshot" >"$tmp/invalid"
+if provider restore-runtime "$tmp/invalid"; then exit 1; fi
+# An invalid later section must leave the existing supervisor alone.
+sed -i 's/second.enabled=0/second.enabled=1/' "$tmp/state"
+printf 'prokop.second.byedpi_cmd_opts=-o 2 --debug 1\n' >>"$tmp/state"
+if provider start-runtime; then exit 1; fi
+kill -0 "$original"
+kill -0 "$child"
+provider stop-owned-runtime
+[[ ! -e "$tmp/byedpi/pid/first.pid" && ! -e "$tmp/byedpi/child-pid/first.pid" ]]
+# Restore from the last working snapshot even with broken current settings.
+provider restore-runtime "$tmp/snapshot"
+read -r restored <"$tmp/byedpi/pid/first.pid"
+[[ "$restored" != "$original" ]]
+kill -0 "$restored"
+provider stop-owned-runtime
+echo 'Provider lifecycle and rollback: PASS'
+
+# The service user must never acquire a key via a link in a managed cache.
+export PROKOP_SING_BOX_INIT_SCRIPT="$tmp/script" PROKOP_UJAIL_BIN="$tmp/ujail"
+export PROKOP_PASSWD_FILE="$tmp/passwd" PROKOP_GROUP_FILE="$tmp/group" PROKOP_FUNCTIONS_SH="$tmp/functions"
+export PROKOP_SING_BOX_USER_TEST_CHOWN_LOG="$tmp/log" PROKOP_RULESET_CACHE_DIR="$tmp/cache"
+export PROKOP_SING_BOX_USER_DECISION_FILE="$tmp/decision" PROKOP_SING_BOX_CAPABILITIES_FILE="$tmp/caps"
+printf '%s\n' 'Prokop managed sing-box service for binary variants' >"$tmp/script"
+touch "$tmp/ujail" "$tmp/passwd"
+printf 'other:x:65536:\n' >"$tmp/group"
+cat >"$tmp/functions" <<'SH'
+group_add() { printf '%s:x:%s:\n' "$1" "$2" >>"$PROKOP_GROUP_FILE"; }
+user_add() { printf '%s:x:%s:%s:%s:%s:%s\n' "$1" "$2" "$3" "$4" "$5" "$6" >>"$PROKOP_PASSWD_FILE"; }
+SH
+printf 'prokop.settings.sing_box_unprivileged=1\nsing-box.main=sing-box\nsing-box.main.workdir=%s/workdir\n' "$tmp" >>"$tmp/state"
+mkdir -m700 "$tmp/cache"
+chmod 755 "$tmp"
+printf 'private' >"$tmp/private"
+chmod 600 "$tmp/private"
+service() { "$PROKOP_RUST_CORE" router-v1 singbox/runtime "$PROKOP_LIB" "$@"; }
+prepare() { service sing-box-prepare-user "$tmp/service.json"; }
+for name in hard soft ../private; do
+    case "$name" in
+        hard) ln "$tmp/private" "$tmp/cache/hard" ;;
+        soft) ln -s "$tmp/private" "$tmp/cache/soft" ;;
+    esac
+    printf '{"route":{"rule_set":[{"path":"%s/cache/%s"}]}}\n' "$tmp" "$name" >"$tmp/service.json"
+    if prepare; then exit 1; fi
+    service sing-box-user-status | jq -e '.requested and (.active|not) and .reason=="path_unreadable"' >/dev/null
+    [[ ! -e "$tmp/decision" && $(stat -c %a "$tmp/private") == 600 ]]
+    if grep -qE '(private|service.json|hard|soft) ' "$tmp/log"; then exit 1; fi
+done
+printf 'rules' >"$tmp/cache/rules.srs"
+chmod 600 "$tmp/cache/rules.srs"
+printf '{"route":{"rule_set":[{"path":"%s/cache/rules.srs"}]},"experimental":{"cache_file":{"enabled":true,"path":"%s/fake.db"}}}\n' "$tmp" "$tmp" >"$tmp/service.json"
+prepare
+prepare
+service sing-box-user-status | jq -e '.requested and .active and .reason==""' >/dev/null
+grep -qx prokop-sb "$tmp/decision"
+[[ $(wc -l <"$tmp/passwd") == 1 && $(stat -c %a "$tmp/cache/rules.srs") == 640 ]]
+[[ $(stat -c %a "$tmp/service.json") == 600 && $(stat -c %a "$tmp/fake.db") == 600 ]]
+[[ $(grep -Fxc "$tmp/service.json 65537:65537" "$tmp/log") == 1 ]]
+printf '{"endpoints":[{"type":"wireguard"}]}\n' >"$tmp/service.json"
+if prepare; then exit 1; fi
+[[ ! -e "$tmp/decision" ]]
+service sing-box-user-status | jq -e '.reason=="unsupported_config"' >/dev/null
+echo 'Service identity and file permissions: PASS'
+
+# Only the table entries owned by Prokop and the uninstalled legacy
+# package may be removed. Neighbouring names and IDs belong to the user.
+export PROKOP_RT_TABLES="$tmp/rt_tables" PROKOP_LEGACY_FORKOP_ROOT="$tmp/root"
+printf '105 prokop-office\n105 forkop-lan\n205 prokop\n' >"$tmp/kept"
+cp "$tmp/kept" "$PROKOP_RT_TABLES"
+printf '105 prokop\n105\tforkop\n' >>"$PROKOP_RT_TABLES"
+ucode -L "$PROKOP_LIB" "$PROKOP_LIB/service/package.uc" remove-rt-tables-entry
+cmp "$PROKOP_RT_TABLES" "$tmp/kept"
+echo 'Exact routing table ownership: PASS'
+
+# OpenWrt's rc.common lock belongs to the caller only. The asynchronous
+# init command must be able to open that same lock immediately.
+export PROKOP_UI_STATE_DIR="$tmp/ui" PROKOP_UI_SERVICE_ACTION_TIMEOUT_SECONDS=1
+export PROKOP_UI_SERVICE_ACTION_SETTLE_SECONDS=1 PROKOP_SERVICE_INIT="$tmp/bin/demo-init"
+export PROKOP_UI_COMPONENT_ACTION_DIR="$tmp/component" PROKOP_UI_SUBSCRIPTION_ACTION_DIR="$tmp/subs"
+cat >"$PROKOP_SERVICE_INIT" <<'SH'
+#!/bin/sh
+[ "$#" = 1 ] && [ "$1" = stop ] && [ ! -e /proc/self/fd/1000 ] &&
+    echo closed >"$PROKOP_RUNTIME_STATE_DIR/fd"
+exit 1
+SH
+chmod +x "$PROKOP_SERVICE_INIT"
+ui() { ucode -L "$PROKOP_LIB" "$PROKOP_LIB/service/ui.uc" "$@"; }
+(
+    exec 1000>"$tmp/procd.lock"
+    flock 1000
+    ui service-action-async stop >"$tmp/job"
+    for _ in {1..150}; do
+        [[ -s "$tmp/run/fd" ]] && break
+        sleep 0.02
+    done
+    grep -qx closed "$tmp/run/fd"
+    [[ -e /proc/self/fd/1000 ]]
+)
+jobs="$tmp/ui/service-actions"
+job="$jobs/$(jq -er .job_id "$tmp/job").json"
+for _ in {1..150}; do
+    jq -e '.running==false' "$job" >/dev/null && break
+    sleep 0.02
+done
+jq -e '.running==false and .success==false' "$job" >/dev/null
+# The original request may have been acknowledged or cleared by the UI.
+ui service-action-wait-worker "$jobs/removed.json" reload removed
+[[ ! -e "$jobs/removed.json" ]]
+cp "$job" "$jobs/done.json"
+ui service-action-wait-worker "$jobs/done.json" stop "done"
+cmp "$job" "$jobs/done.json"
+echo 'Detached service lock and stale UI waiter: PASS'
+
+# procd repeats the saved argv, without calling start_service again.
+# Switch the worker between spawns to model removal or installation.
+(
+    export PROKOP_RUST_CORE="$tmp/optional-core"
+    cat >"$PROKOP_RUST_CORE" <<'SH'
+#!/bin/sh
+if [ "$2" = supports ]; then
+    echo '{"kind":"service/fw_watch","version":1}'
+elif [ "$1 $2 $4" = 'router-v1 service/fw_watch watch' ]; then
+    echo rust
+else
+    exit 1
+fi
+SH
+    chmod +x "$PROKOP_RUST_CORE"
+    procd_open_instance() { :; }
+    procd_close_instance() { :; }
+    procd_set_param() {
+        if [[ $1 == command ]]; then
+            [[ $2 == /bin/sh && $3 == /etc/init.d/prokop && $4 == --supervise ]]
+            saved=("$2" "$PWD/prokop/files$3" "${@:4}")
+        fi
+    }
+    # shellcheck source=prokop/files/etc/init.d/prokop-fw-watch
+    . prokop/files/etc/init.d/prokop-fw-watch
+    PROKOP_LIB="$tmp/lib"
+    FW_WATCH_UC="$PROKOP_LIB/service/fw_watch.uc"
+    mkdir -p "$PROKOP_LIB/service"
+    printf 'if (ARGV[0] != "watch") exit(2); print("fallback\\n");\n' >"$FW_WATCH_UC"
+    start_service
+    [[ $("${saved[@]}") == rust ]]
+    mv "$PROKOP_RUST_CORE" "$tmp/removed"
+    [[ $("${saved[@]}") == fallback ]]
+    start_service
+    mv "$tmp/removed" "$PROKOP_RUST_CORE"
+    [[ $("${saved[@]}") == rust ]]
+)
+echo 'procd respawn across backend changes: PASS'

@@ -2325,6 +2325,15 @@ function main(argv) {
 function module_exports() {
     return {
         main: main,
+        tables: function() {
+            return {
+                defaults: constants_context(), current: CURRENT_SECONDARY_RULESET_IDS,
+                retired: RETIRED_SECONDARY_RULESET_IDS, community: RETIRED_SECONDARY_RULESET_COMMUNITY,
+                raw: SECONDARY_RULESET_RAW_PREFIX, cdn: SECONDARY_RULESET_CDN_PREFIX,
+                mirrors: LEGACY_MIRROR_BASES, sources: LEGACY_MIRROR_LIST_SOURCES,
+                options: LIST_URL_OPTIONS, urltest: LEGACY_URLTEST_OPTIONS
+            };
+        },
         migrate_model: migrate_model,
         migrate_prokop_model: migrate_prokop_model,
         migrate_podkop_model: migrate_podkop_model,
@@ -2339,4 +2348,5 @@ function module_exports() {
 if (sourcepath(1) != null && sourcepath(1) != "")
     return module_exports();
 
+require("core.common").rust_dispatch("config/migration", sourcepath(), ARGV);
 exit(main(ARGV));

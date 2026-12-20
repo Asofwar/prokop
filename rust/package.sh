@@ -10,8 +10,8 @@ dev=${BASH_REMATCH[2]}
 ipk_version="$base~dev$dev-1"
 apk_version="${base}_pre$dev-r1"
 maintainer='Asofwar <7397608+Asofwar@users.noreply.github.com>'
-description='Prokop Rust core for list, ruleset and subscription processing'
-dest="$PWD/rust/target/openwrt"
+description='Prokop Rust backend for routing, services, diagnostics and configuration'
+dest="$PWD/rust/target/openwrt-dev$dev"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 out="$tmp/packages"
@@ -84,6 +84,9 @@ make_companion "$arm" aarch64_cortex-a53
 
 # Exercise both extracted backends, without running install hooks or touching /usr.
 echo 'socks5://127.0.0.1:1080#Example' >"$tmp/body"
+cat >"$tmp/fixture.json" <<'JSON'
+{"settings":{"log_level":"error"},"section":[{".name":"example","action":"block","domain_list":["example.test"]}]}
+JSON
 mkdir "$tmp/ipk" "$tmp/apk"
 tar -xOzf "$out/prokop_$base.ipk" ./data.tar.gz | tar -xzf - -C "$tmp/ipk"
 "$apk" extract --allow-untrusted --no-chown --destination "$tmp/apk" "$out/prokop_$base.apk"
@@ -94,7 +97,15 @@ for type in ipk apk; do
     install -Dm755 "$tmp/$type-x86_64/$binary" "$PROKOP_RUST_CORE"
     ucode -L "$lib" -e 'if (require("core.common").rust_result("link-v1", [], [], "socks5://127.0.0.1:1080")?.outbound?.type != "socks") exit(1);'
     ucode -L "$lib" "$lib/subscription/parser.uc" normalize-content-validated "$tmp/body" "$tmp/active"
+    "$PROKOP_RUST_CORE" router-v1 supports singbox/generator |
+        jq -e '.kind=="singbox/generator" and .version==1' >/dev/null
+    ucode -L "$lib" "$lib/singbox/generator.uc" generate-config-fixture \
+        "$tmp/fixture.json" "$tmp/native.json" 127.0.0.1 0 1 '' 1.14.1
+    test "$(stat -c %a "$tmp/native.json")" = 600
     rm "$PROKOP_RUST_CORE"
+    ucode -L "$lib" "$lib/singbox/generator.uc" generate-config-fixture \
+        "$tmp/fixture.json" "$tmp/compat.json" 127.0.0.1 0 1 '' 1.14.1
+    jq -e --slurpfile native "$tmp/native.json" '.==$native[0]' "$tmp/compat.json" >/dev/null
     ucode -L "$lib" "$lib/subscription/parser.uc" normalize-content-validated "$tmp/body" "$tmp/removed"
     cmp "$tmp/active" "$tmp/removed"
 done

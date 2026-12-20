@@ -19,6 +19,7 @@
 // carry no kernel timeout, so that no packet rewrites an expiry.
 
 let fs = require("fs");
+require("core.common").rust_dispatch("service/fw_watch", sourcepath(), ARGV);
 let common = require("core.common");
 let runtime_lock = require("core.runtime_lock");
 

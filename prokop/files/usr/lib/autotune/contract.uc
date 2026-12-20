@@ -585,6 +585,7 @@ function read_json(path) {
     if (data == null) return null;
     try { return json(data); } catch (e) { return null; }
 }
+require("core.common").rust_dispatch("autotune/contract", sourcepath(), ARGV);
 let mode = ARGV[0] || "";
 if (mode == "evaluate") {
     // evaluate <nft-json> [context-json]; context: { ip_rules, options }.

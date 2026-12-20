@@ -13,6 +13,8 @@ left="$tmp/left 'cache'"
 right="$tmp/right cache"
 cat >"$tmp/worker" <<'SH'
 #!/bin/sh
+# Exercise the standalone v1 protocol of a pre-router worker.
+[ "$1" != router-v1 ] || exit 2
 case "$*" in *private-sentinel*) exit 99 ;; esac
 "$CORE" "$@" >"$TRACE.reply" 2>"$TRACE.err"
 rc=$?
@@ -27,7 +29,7 @@ check() {
     local trace=$1 want=$2 worker status
     shift 2
     : >"$TRACE"
-    for worker in off "$tmp/worker"; do
+    for worker in off "$tmp/worker" "$CORE"; do
         status=0
         PROKOP_RUST_CORE="$worker" ucode -L "$lib" "$lib/subscription/parser.uc" "$@" || status=$?
         [[ $status == "$want" ]] || { echo "$1 returned $status instead of $want" >&2; exit 1; }
@@ -118,6 +120,8 @@ echo '{"outbounds":[{"server":"node.example"}]}' >"$right"
 cp "$right" "$left"
 cat >"$tmp/worker" <<'SH'
 #!/bin/sh
+# Exercise the standalone v1 protocol of a pre-router worker.
+[ "$1" != router-v1 ] || exit 2
 echo called >>"$TRACE"
 echo "$REPLY"
 exit "$RC"

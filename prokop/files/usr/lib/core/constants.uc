@@ -201,6 +201,7 @@ if (sourcepath(1) != null && sourcepath(1) != "")
     return module_exports();
 
 let mode = ARGV[0] || "";
+require("core.common").rust_dispatch("core/constants", sourcepath(), ARGV);
 let constants = constants_map();
 
 if (mode == "shell-env")

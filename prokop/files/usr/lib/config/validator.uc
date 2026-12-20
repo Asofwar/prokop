@@ -1,6 +1,7 @@
 #!/usr/bin/env ucode
 
 let fs = require("fs");
+require("core.common").rust_dispatch("config/validator", sourcepath(), ARGV);
 let uci_core = require("core.uci");
 let common = require("core.common");
 let fixture_uci_data = null;

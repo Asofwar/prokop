@@ -6,6 +6,7 @@
 // peers currently use Trafira, which go direct, and why.
 
 let fs = require("fs");
+require("core.common").rust_dispatch("diagnostics/alice", sourcepath(), ARGV);
 let common = require("core.common");
 let core_ip = require("core.ip");
 let uci_core = require("core.uci");

@@ -2,6 +2,7 @@
 
 let fs = require("fs");
 let common = require("core.common");
+common.rust_dispatch("singbox/generator", sourcepath(), ARGV);
 let uci_core = require("core.uci");
 let runtime_constants = require("singbox.constants");
 let probe_verdict = require("singbox.probe_verdict");

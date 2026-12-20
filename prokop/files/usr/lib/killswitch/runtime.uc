@@ -35,6 +35,7 @@
 // directory. "disable" lifts them too.
 
 let fs = require("fs");
+require("core.common").rust_dispatch("killswitch/runtime", sourcepath(), ARGV);
 let common = require("core.common");
 let uci_core = require("core.uci");
 let connections = require("config.connections");

@@ -1,6 +1,7 @@
 #!/usr/bin/env ucode
 
 let fs = require("fs");
+require("core.common").rust_dispatch("service/ui", sourcepath(), ARGV);
 let uci_core = require("core.uci");
 let runtime_lock = require("core.runtime_lock");
 let process_identity = require("core.process_identity");

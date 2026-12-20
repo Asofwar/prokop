@@ -2,6 +2,7 @@
 
 let fs = require("fs");
 let common = require("core.common");
+common.rust_dispatch("nft/apply", sourcepath(), ARGV);
 let durable = require("core.durable");
 let core_ip = require("core.ip");
 let ipv6 = require("core.ipv6");

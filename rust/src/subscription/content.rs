@@ -12,15 +12,36 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Cursor, Read, Seek, Write};
 
 struct Stream {
-    writer: BufWriter<io::Stdout>,
+    writer: BufWriter<Box<dyn Write>>,
+    cache_format: Option<&'static str>,
+    standalone: bool,
     refresh: Option<super::Refresh>,
 }
 
 impl Stream {
     fn new(refresh: Option<super::Refresh>) -> Self {
         Self {
-            writer: BufWriter::new(io::stdout()),
+            writer: BufWriter::new(Box::new(io::stdout())),
+            cache_format: None,
+            standalone: false,
             refresh,
+        }
+    }
+
+    fn begin(&mut self, format: &'static str) -> io::Result<()> {
+        if self.cache_format.is_some() {
+            self.cache_format = Some(format);
+            if self.standalone && format == "uri-list" {
+                return self
+                    .writer
+                    .write_all(br#"{"version":1,"format":"uri-list","outbounds":["#);
+            }
+            write!(
+                self.writer,
+                "{{ \"version\": 1, \"format\": \"{format}\", \"outbounds\": [ "
+            )
+        } else {
+            writeln!(self.writer, "normalize-v1 {format}")
         }
     }
 
@@ -66,8 +87,16 @@ impl Counts {
                     refresh.prepare(&mut value);
                 }
                 self.invalid |= !valid_node(&value);
-                serde_json::to_writer(&mut out.writer, &value).map_err(|_| Error::Io)?;
-                writeln!(out.writer)?;
+                if out.cache_format.is_some() {
+                    if self.added != 0 {
+                        let compact = out.standalone && out.cache_format == Some("uri-list");
+                        out.writer.write_all(if compact { b"," } else { b", " })?;
+                    }
+                    out.writer.write_all(crate::json_text(&value).as_bytes())?;
+                } else {
+                    serde_json::to_writer(&mut out.writer, &value).map_err(|_| Error::Io)?;
+                    writeln!(out.writer)?;
+                }
                 self.added += 1;
             }
             Some(Node::Placeholder) => self.placeholders += 1,
@@ -82,7 +111,7 @@ fn uri_list(
     out: &mut Stream,
     strip_metadata: bool,
 ) -> Result<Counts, Error> {
-    writeln!(out.writer, "normalize-v1 uri-list")?;
+    out.begin("uri-list")?;
     let mut counts = Counts::default();
     let mut line = String::new();
     let mut lines = 0;
@@ -134,7 +163,30 @@ fn looks_like_uri_list(input: &mut impl BufRead) -> io::Result<bool> {
 }
 
 fn clash_yaml(data: &str, out: &mut Stream) -> Result<Counts, Error> {
-    writeln!(out.writer, "normalize-v1 clash-yaml")?;
+    if out.standalone {
+        // The standalone file format puts both loss counters before the
+        // node array. Keep the order used by older readers and signatures.
+        let mut counts = Counts::default();
+        let mut nodes = Vec::new();
+        for entry in clash::nodes(data) {
+            match entry {
+                Some(Node::Valid(node)) => nodes.push(node),
+                Some(Node::Placeholder) => counts.placeholders += 1,
+                None => counts.skipped += 1,
+            }
+        }
+        out.cache_format = Some("clash-yaml");
+        write!(
+            out.writer,
+            r#"{{ "version": 1, "format": "clash-yaml", "skipped": {}, "placeholders": {}, "outbounds": [ "#,
+            counts.skipped, counts.placeholders
+        )?;
+        for node in nodes {
+            counts.record(out, Some(Node::Valid(node)))?;
+        }
+        return Ok(counts);
+    }
+    out.begin("clash-yaml")?;
     let mut counts = Counts::default();
     for entry in clash::nodes(data) {
         counts.record(out, entry)?;
@@ -167,7 +219,7 @@ fn content(mut data: String, out: &mut Stream, base64: bool) -> Result<Counts, E
         }
         drop(data);
         let feed = singbox::convert(value);
-        writeln!(out.writer, "normalize-v1 sing-box-json")?;
+        out.begin("sing-box-json")?;
         let mut counts = Counts {
             skipped: feed.skipped,
             placeholders: feed.placeholders,
@@ -192,7 +244,7 @@ fn content(mut data: String, out: &mut Stream, base64: bool) -> Result<Counts, E
             }
         }
     }
-    writeln!(out.writer, "normalize-v1 unknown")?;
+    out.begin("unknown")?;
     Ok(Counts::default())
 }
 
@@ -249,24 +301,28 @@ pub(crate) fn gunzip(path: &OsStr, limit: u64) -> Result<(), Error> {
 }
 
 pub(crate) fn normalize(mode: &str, path: &OsStr, limit: u64) -> Result<(), Error> {
-    let mut reader = BufReader::new(File::open(path)?);
     let mut out = Stream::new(None);
-    let counts = match mode {
-        "uri" => uri_list(reader, &mut out, false)?,
+    let counts = parse_file(mode, path, limit, &mut out)?;
+    out.finish(counts, None, false)
+}
+
+fn parse_file(mode: &str, path: &OsStr, limit: u64, out: &mut Stream) -> Result<Counts, Error> {
+    let mut reader = BufReader::new(File::open(path)?);
+    match mode {
+        "uri" => uri_list(reader, out, false),
         "clash" => {
             let mut data = String::new();
             reader.read_to_string(&mut data)?;
-            clash_yaml(&data, &mut out)?
+            clash_yaml(&data, out)
         }
         "validated" if reader.fill_buf()?.starts_with(&[0x1f, 0x8b]) => {
             let mut data = Vec::new();
             inflate(reader, limit, |chunk| data.write_all(chunk))?;
-            auto(Cursor::new(data), &mut out)?
+            auto(Cursor::new(data), out)
         }
-        "content" | "validated" => auto(reader, &mut out)?,
-        _ => return Err(Error::Usage),
-    };
-    out.finish(counts, None, false)
+        "content" | "validated" => auto(reader, out),
+        _ => Err(Error::Usage),
+    }
 }
 
 // The cache transaction never publishes files here. A single decision
@@ -278,6 +334,17 @@ pub(crate) fn prepare(
     scheduled: bool,
     limit: u64,
 ) -> Result<(), Error> {
+    let mut out = Stream::new(Some(super::Refresh::new(previous, scheduled)));
+    let (counts, metadata, decoded) = parse_download(path, headers, limit, &mut out)?;
+    out.finish(counts, Some(metadata), decoded)
+}
+
+fn parse_download(
+    path: &OsStr,
+    headers: Option<&OsStr>,
+    limit: u64,
+    out: &mut Stream,
+) -> Result<(Counts, Value, bool), Error> {
     let mut reader = BufReader::new(File::open(path)?);
     let decoded = reader.fill_buf()?.starts_with(&[0x1f, 0x8b]);
     let mut raw = Vec::new();
@@ -292,13 +359,121 @@ pub(crate) fn prepare(
         .transpose()?
         .unwrap_or_default();
     let metadata = super::metadata::extract(&headers, &data)?;
-    let mut out = Stream::new(Some(super::Refresh::new(previous, scheduled)));
     let counts = if looks_like_uri_list(&mut data.as_bytes())? {
-        uri_list(data.as_bytes(), &mut out, true)?
+        uri_list(data.as_bytes(), out, true)?
     } else {
-        content(data, &mut out, true)?
+        content(data, out, true)?
     };
-    out.finish(counts, Some(metadata), decoded)
+    Ok((counts, metadata, decoded))
+}
+
+// Same decoder and history as prepare-v1. In the native controller
+// stream straight into a private candidate, without serializing nodes
+// into a pipe for a second parser. The caller owns publication/cleanup.
+#[cfg(unix)]
+pub(crate) struct Prepared {
+    pub metadata: Value,
+    pub decoded: bool,
+    pub valid: bool,
+    pub unchanged: bool,
+    pub placeholders: usize,
+    pub skipped: usize,
+    pub added: usize,
+}
+
+#[cfg(unix)]
+pub(crate) fn prepare_cache(
+    path: &std::path::Path,
+    headers: &std::path::Path,
+    previous: Value,
+    scheduled: bool,
+    limit: u64,
+    dest: File,
+) -> Result<Prepared, Error> {
+    let mut out = Stream {
+        writer: BufWriter::new(Box::new(dest)),
+        cache_format: Some("unknown"),
+        standalone: false,
+        refresh: Some(super::Refresh::new(previous, scheduled)),
+    };
+    let (counts, metadata, decoded) = parse_download(
+        path.as_os_str(),
+        headers.is_file().then_some(headers.as_os_str()),
+        limit,
+        &mut out,
+    )?;
+    let valid = counts.added > 0 && !counts.invalid;
+    let unchanged = valid && out.refresh.as_ref().is_some_and(super::Refresh::unchanged);
+    finish_file(out, &counts)?;
+    Ok(Prepared {
+        metadata,
+        decoded,
+        valid,
+        unchanged,
+        placeholders: counts.placeholders,
+        skipped: counts.skipped,
+        added: counts.added,
+    })
+}
+
+#[cfg(unix)]
+fn finish_file(mut out: Stream, counts: &Counts) -> Result<(), Error> {
+    if out.standalone && out.cache_format == Some("uri-list") {
+        writeln!(
+            out.writer,
+            "],\"skipped\":{},\"placeholders\":{}}}",
+            counts.skipped, counts.placeholders
+        )?;
+        out.writer.flush()?;
+        return Ok(());
+    }
+    if out.standalone && out.cache_format == Some("clash-yaml") {
+        out.writer.write_all(b" ] }\n")?;
+        out.writer.flush()?;
+        return Ok(());
+    }
+    out.writer.write_all(b" ]")?;
+    let always = out.cache_format != Some("sing-box-json");
+    if always || counts.skipped > 0 {
+        write!(out.writer, ", \"skipped\": {}", counts.skipped)?;
+    }
+    if always || counts.placeholders > 0 {
+        write!(out.writer, ", \"placeholders\": {}", counts.placeholders)?;
+    }
+    out.writer.write_all(b" }\n")?;
+    out.writer.flush()?;
+    Ok(())
+}
+
+// Caller commits a complete adjacent file, and keeps the previous file
+// intact on a decoder, validation, or filesystem error.
+#[cfg(unix)]
+pub(crate) fn convert_file(
+    mode: &str,
+    path: &OsStr,
+    limit: u64,
+    dest: File,
+) -> Result<bool, Error> {
+    if mode == "gzip" {
+        let mut out = BufWriter::new(dest);
+        inflate(BufReader::new(File::open(path)?), limit, |b| {
+            out.write_all(b)
+        })?;
+        out.flush()?;
+        return Ok(true);
+    }
+    let mut out = Stream {
+        writer: BufWriter::new(Box::new(dest)),
+        cache_format: Some("unknown"),
+        standalone: true,
+        refresh: None,
+    };
+    let counts = parse_file(mode, path, limit, &mut out)?;
+    if counts.added == 0 {
+        return Err(Error::Unsupported);
+    }
+    finish_file(out, &counts)?;
+    Ok(mode != "validated" || !counts.invalid)
 }
 
 #[cfg(test)]

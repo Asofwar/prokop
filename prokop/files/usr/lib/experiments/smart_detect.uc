@@ -1,5 +1,6 @@
 // Compare two isolated SOCKS paths. Recommendations never mutate UCI.
 let fs = require("fs");
+require("core.common").rust_dispatch("experiments/smart_detect", sourcepath(), ARGV);
 let c = require("experiments.common");
 let ip = require("core.ip");
 let identity = require("core.process_identity");

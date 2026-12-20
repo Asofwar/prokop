@@ -12,6 +12,8 @@ TRACE="$tmp/trace"
 body="$tmp/body 'quoted'"
 cat >"$tmp/worker" <<'SH'
 #!/bin/sh
+# Exercise the standalone v1 protocol of a pre-router worker.
+[ "$1" != router-v1 ] || exit 2
 "$CORE" "$@"
 rc=$?
 echo "$1:$rc" >>"$TRACE"
@@ -24,10 +26,11 @@ check() {
         content) action=normalize-content ;;
         clash) action=normalize-clash-yaml ;;
     esac
-    rm -f "$tmp"/{old,new,trace}
-    for file in old new; do
+    rm -f "$tmp"/{old,new,router,trace}
+    for file in old new router; do
         export PROKOP_RUST_CORE=off
         if [[ $file == new ]]; then export PROKOP_RUST_CORE="$tmp/worker"; fi
+        if [[ $file == router ]]; then export PROKOP_RUST_CORE="$CORE"; fi
         rc=0
         ucode -L "$lib" "$lib/subscription/parser.uc" "$action" "$body" "$tmp/$file" || rc=$?
         [[ $rc == "$expected" ]] || { echo "$format $action $file expected $expected got $rc" >&2; exit 1; }
@@ -36,6 +39,7 @@ check() {
     "$CORE" normalize-v1 "$mode" 16777216 "$body" >"$tmp/stream"
     if [[ -f "$tmp/old" ]]; then
         cmp "$tmp/old" "$tmp/new"
+        cmp "$tmp/old" "$tmp/router"
         [[ $(stat -c %a "$tmp/new") == 600 ]]
         node - "$tmp/old" "$tmp/stream" "$format" "$expected" <<'JS'
 const fs=require('fs'),assert=require('assert/strict');

@@ -39,6 +39,8 @@
 //
 // Must be invoked as: ucode -L <lib> <lib>/autotune/manager.uc <mode> ...
 let fs = require("fs");
+if (!sourcepath(1))
+    require("core.common").rust_dispatch("autotune/manager", sourcepath(), ARGV);
 let resolver = require("routing.resolve");
 let policy_module = require("autotune.policy");
 let state_module = require("autotune.state");
@@ -1565,8 +1567,7 @@ function job_mode(job) { return job.kind == "apply" ? "apply-job" : "run-job"; }
 
 function job_alive(job) {
     return type(job.pid) == "string" && type(job.ticks) == "string" &&
-        identity.matches_record({ pid: job.pid, ticks: job.ticks }, "ucode",
-            [ "ucode", "-L", LIB_DIR, script("manager"), job_mode(job), job.id ], false, true) != "";
+        identity.owns_module({ pid: job.pid, ticks: job.ticks }, LIB_DIR, "autotune/manager.uc", [ job_mode(job), job.id ]);
 }
 
 function job_start(kind, scope) {

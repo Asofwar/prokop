@@ -187,6 +187,7 @@ function check() {
 if (sourcepath(1) != null && sourcepath(1) != "")
     return { check, global_ipv6_interfaces, open_files_limits, open_files_state };
 
+require("core.common").rust_dispatch("diagnostics/environment", sourcepath(), ARGV);
 let mode = ARGV[0] || "";
 if (mode == "check") {
     print(sprintf("%J", check()), "\n");

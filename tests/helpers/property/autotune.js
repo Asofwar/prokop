@@ -150,7 +150,20 @@ const SELECT = `
 let select = require("autotune.select");
 function evaluate(measured) { return select.evaluate(measured); }
 `;
-const selected = ucodeBatch(lib, SELECT, selectionInputs);
+function evaluateSelections(inputs) {
+  const original = ucodeBatch(lib, SELECT, inputs);
+  if (process.env.PROPERTY_RUST_PARITY !== "1") return original;
+  const { execFileSync } = require("node:child_process");
+  const file = require("node:path").join(process.env.PROPERTY_WORK, "measurements.json");
+  return inputs.map((measured, i) => {
+    require("node:fs").writeFileSync(file, JSON.stringify(measured));
+    const native = JSON.parse(execFileSync(process.env.PROKOP_RUST_CORE,
+      ["router-v1", "autotune/select", lib, "evaluate", file], { encoding: "utf8" }));
+    assert.deepEqual(native, original[i], `autotune selection, seed ${seed}, input ${i}`);
+    return native;
+  });
+}
+const selected = evaluateSelections(selectionInputs);
 let k = 0;
 for (const c of selectionCases) {
   c.result = selected[k++];
@@ -173,7 +186,7 @@ for (const c of selectionCases) {
     return { ...m, probes };
   }) });
 }
-const improvedResults = ucodeBatch(lib, SELECT, improved.map((c) => c.input));
+const improvedResults = evaluateSelections(improved.map((c) => c.input));
 
 forAll("selection does not depend on input order", seed, selectionCases, (c) => {
   assert.deepEqual(c.shuffledResult, c.result);

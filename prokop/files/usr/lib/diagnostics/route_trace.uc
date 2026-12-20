@@ -1,6 +1,7 @@
 #!/usr/bin/env ucode
 
 let fs = require("fs");
+require("core.common").rust_dispatch("diagnostics/route_trace", sourcepath(), ARGV);
 let ip = require("core.ip");
 let constants = require("core.constants");
 let resolver = require("routing.resolve");

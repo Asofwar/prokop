@@ -152,6 +152,33 @@ function matches_record(saved, expected_executable, expected_argv, exact, requir
     return start_ticks(saved.pid) == current_ticks ? saved.pid : "";
 }
 
+// Shared directory locks can span a change of backend. Match the native
+// executable and the same library, script, arguments and process lifetime.
+// This is a read-only ownership test, never permission to send a signal.
+function owns_module(saved, lib, script, args, exact) {
+    let path = lib + "/" + script;
+    if (matches_record(saved, "ucode", [ "ucode", "-L", lib, path, ...args ], exact, true) != "")
+        return true;
+    if (!match(as_string(saved?.pid), /^[1-9][0-9]*$/) || !saved.ticks)
+        return false;
+    let worker = getenv("PROKOP_RUST_CORE") || "";
+    if (substr(worker, 0, 1) != "/") {
+        if (!match(lib, /\/usr\/lib\/prokop$/)) return false;
+        worker = replace(lib, /\/lib\/prokop$/, "/libexec/prokop-core");
+    }
+    let exe = replace(fs.readlink("/proc/" + saved.pid + "/exe") || "", / \(deleted\)$/, "");
+    if (exe == "" || exe != (fs.realpath(worker) || worker)) return false;
+    let command = [ worker, "router-v1", substr(script, 0, length(script) - 3) ];
+    if (matches_record(saved, worker, [ ...command, lib, ...args ], exact, true) != "") return true;
+    let argv = split(fs.readfile("/proc/" + saved.pid + "/cmdline") || "", "\0");
+    for (let i = 3; argv[i] == "--library" && argv[i+1]; i += 2)
+        push(command, "--library", argv[i+1]);
+    push(command, "--ucode", null);
+    if (matches_record(saved, worker, [ ...command, path, ...args ], exact, true) != "") return true;
+    let real = fs.realpath(path);
+    return real && real != path && matches_record(saved, worker, [ ...command, real, ...args ], exact, true) != "";
+}
+
 function matches(path, expected_executable, expected_argv, exact, require_ticks) {
     return matches_record(read_record(path), expected_executable, expected_argv, exact, require_ticks);
 }
@@ -185,4 +212,4 @@ function promote_legacy_child(child_path, supervisor_path, supervisor_argv, chil
     return record(child_path, child_pid);
 }
 
-return { stat_fields, start_ticks, parent_pid, descendant_of, record, read_record, argv_tokens, matches, matches_record, signal, signal_record, promote_legacy_child };
+return { stat_fields, start_ticks, parent_pid, descendant_of, record, read_record, argv_tokens, matches, matches_record, owns_module, signal, signal_record, promote_legacy_child };

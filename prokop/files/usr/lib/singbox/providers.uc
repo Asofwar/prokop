@@ -57,6 +57,8 @@
 // source (shtorm-7/sing-box-extended v1.14.6-extended-2.7.4).
 
 let fs = require("fs");
+if ((sourcepath(1) == null || sourcepath(1) == "") && ARGV[0] != null)
+    require("core.common").rust_dispatch("singbox/providers", sourcepath(), ARGV);
 let common = require("core.common");
 let durable = require("core.durable");
 let uci_core = require("core.uci");

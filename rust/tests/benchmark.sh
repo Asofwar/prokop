@@ -86,3 +86,39 @@ done
 for suffix in domains subnets u s uris prepared meta; do cmp "$tmp/off.$suffix" "$tmp/core.$suffix"; done
 [[ $(wc -l <"$tmp/core.s") == 80000 ]]
 echo 'Benchmark output checks: PASS'
+
+# A local rule set shared by routing and the autotuner. Include an unrelated
+# CIDR array and require both the paginated list and the sample to match.
+cat >"$tmp/prokop" <<'UCI'
+config section 'a'
+    option action 'zapret'
+config autotune_target 'list'
+    option rule_set 'bench'
+    option sample '8'
+UCI
+export PROKOP_AUTOTUNE_SINGBOX_CONFIG="$tmp/sing-box.json" PROKOP_CONFIG_FILE="$tmp/prokop"
+export PROKOP_AUTOTUNE_STATE_FILE="$tmp/missing" PROKOP_AUTOTUNE_APPLY_STATE="$tmp/missing"
+cat >"$tmp/sing-box.json" <<JSON
+{"route":{"rule_set":[{"type":"local","tag":"bench","format":"source","path":"$tmp/source.json"}],
+"rules":[{"action":"route","rule_set":["bench"],"outbound":"a-out"}]}}
+JSON
+awk 'BEGIN{
+   printf "{\"version\":3,\"rules\":[{\"domain_suffix\":["
+   for(i=250000;i>0;i--)printf "\"bench%d.test\"%s",i,(i>1?",":"")
+   printf "],\"ip_cidr\":["
+   for(i=250000;i>0;i--)printf "\"10.%d.%d.%d/32\"%s",int(i/65536),int(i/256)%256,i%256,(i>1?",":"")
+   print "]}]}"
+}' >"$tmp/source.json"
+wc -c "$tmp/source.json"
+for variant in off core; do
+    export PROKOP_AUTOTUNE_STATE_DIR="$tmp/run-$variant"
+    export PROKOP_RUST_CORE=off
+    if [[ $variant == core ]]; then export PROKOP_RUST_CORE="$tmp/core"; fi
+    /usr/bin/time -f "list-domains $variant %e s %M KiB" ucode -L "$lib" "$lib/autotune/manager.uc" list-domains bench \
+        | jq -ceS 'select(.total==250000 and .truncated and (.domains|length)==2000)' >"$tmp/$variant.domains.json"
+    /usr/bin/time -f "list-sample $variant %e s %M KiB" ucode -L "$lib" "$lib/autotune/manager.uc" status \
+        | jq -ceS '.targets[0].list | select(.total==250000 and (.members|length)==8)' >"$tmp/$variant.sample.json"
+done
+cmp "$tmp/off.domains.json" "$tmp/core.domains.json"
+cmp "$tmp/off.sample.json" "$tmp/core.sample.json"
+echo 'Rule list and deterministic sample: PASS'

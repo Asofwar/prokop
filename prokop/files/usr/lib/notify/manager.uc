@@ -43,6 +43,7 @@
 // very connection, or sing-box, going down (NTF-1).
 
 let fs = require("fs");
+require("core.common").rust_dispatch("notify/manager", sourcepath(), ARGV);
 let common = require("core.common");
 let uci_core = require("core.uci");
 let connections = require("config.connections");

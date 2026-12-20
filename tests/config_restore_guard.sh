@@ -5,7 +5,7 @@ set -eu
 # restore guard from a failed attempt (needs_attention) is still active must be
 # able to reuse that guard, and the guard may only disappear after a reload
 # proved a coherent runtime.
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT/tests/helpers/owned_processes.sh"
 LIB="$ROOT/prokop/files/usr/lib"
@@ -122,7 +122,9 @@ JS
 cp -R "$LIB" "$WORK/oldlib"
 sed 's/"ensure-dpi-transition-guard"/"install-dpi-transition-guard"/' "$SCRIPT" > "$WORK/oldlib/config/snapshots.uc"
 grep -q '"install-dpi-transition-guard"' "$WORK/oldlib/config/snapshots.uc"
-config bad; restore "$WORK/oldlib" valid "0"
+# The old-code control must run the patched ucode body, even if the
+# current Rust worker is installed and advertises this operation.
+config bad; PROKOP_RUST_CORE=/dev/null restore "$WORK/oldlib" valid "0"
 check '{"status":"failed","reason":"guard_unavailable","guard":"valid","config":"bad","noReload":true,"noRemove":true}'
 
 # 1. Guard absent: restore creates it, reloads and removes it.
@@ -164,7 +166,7 @@ check '{"status":"needs_attention","reason":"rollback_reload_queued","guardField
 #    any change (no pre-restore snapshot, no guard, no reload, no history).
 count="$(find "$PROKOP_SNAPSHOT_DIR" -name '*.json' | wc -l)"
 mkdir "$PROKOP_RELOAD_LOCK_DIR"
-sleep 300 >/dev/null 2>&1 </dev/null &
+sleep 300 >/dev/null 2>&1 &
 holder=$!
 echo "$holder" > "$PROKOP_RELOAD_LOCK_DIR/pid"
 restore "$LIB" valid "0"

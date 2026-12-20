@@ -12,6 +12,8 @@ lib="$PWD/prokop/files/usr/lib"
 export PATH="$tmp:$PATH"
 cat >"$tmp/worker" <<'SH'
 #!/bin/sh
+# Exercise the standalone v1 protocol of a pre-router worker.
+[ "$1" != router-v1 ] || exit 2
 "$CORE" "$@"
 rc=$?
 echo "$1:$rc" >>"$TRACE"
@@ -34,9 +36,10 @@ nft_uc() { ucode -L "$lib" "$lib/nft/apply.uc" "$@"; }
 check() {
     local variant expected=$1
     : >"$TRACE"
-    for variant in old new; do
+    for variant in old new router; do
         export PROKOP_RUST_CORE=off PROKOP_NFT_SUBNET_CACHE_DIR="$tmp/$variant.cache"
         if [[ $variant == new ]]; then export PROKOP_RUST_CORE="$tmp/worker"; fi
+            if [[ $variant == router ]]; then export PROKOP_RUST_CORE="$CORE"; fi
         NFT_LOG="$tmp/$variant.log"
         : >"$NFT_LOG"
         nft_uc split-domain-subnet-file "$tmp/input" "$tmp/$variant.d" "$tmp/$variant.s"
@@ -46,8 +49,11 @@ check() {
         nft_uc nft-add-json-ruleset-subnets-for-section-fixture "$tmp/fixture" vpn "$tmp/rules" Test T s4 p4 "$tmp/u" "$tmp/s" 2 s6 p6
     done
     cmp "$tmp/old.d" "$tmp/new.d"
+    cmp "$tmp/old.d" "$tmp/router.d"
     cmp "$tmp/old.s" "$tmp/new.s"
+    cmp "$tmp/old.s" "$tmp/router.s"
     cmp "$tmp/old.log" "$tmp/new.log"
+    cmp "$tmp/old.log" "$tmp/router.log"
     grep -qF '::2 . 8080-8081' "$tmp/new.log"
     [[ $(cat "$TRACE") == "$expected" ]] || { cat "$TRACE"; exit 1; }
 }
@@ -56,18 +62,23 @@ check $'split-v1:0\nchunks-v1:0\nchunks-v1:0\nnft-v1:0\nchunks-v1:0\nchunks-v1:0
 for kind in ips ports ip-ports ip-port-from-ip; do
     printf '192.0.2.1\n192.0.2.1\n192.0.2.1/01\n::ffff:192.0.2.1\n::1/0128\n::1 . 0443\n10.0.0.0/8 . 90-90\n::1 . 0\n127.0.0.1 . 80 . 81\n10-20\n009\nbad\n' >"$tmp/batch"
     : >"$TRACE"
-    for variant in old new; do
+    for variant in old new router; do
         export PROKOP_RUST_CORE=off
         if [[ $variant == new ]]; then export PROKOP_RUST_CORE="$tmp/worker"; fi
+            if [[ $variant == router ]]; then export PROKOP_RUST_CORE="$CORE"; fi
         nft_uc nft-prepare-chunks "$tmp/batch" "$kind" '090,80-83,0' 2 "$tmp/$variant.c" "$tmp/$variant.i"
     done
     cmp "$tmp/old.c" "$tmp/new.c"
+    cmp "$tmp/old.c" "$tmp/router.c"
     cmp "$tmp/old.i" "$tmp/new.i"
+    cmp "$tmp/old.i" "$tmp/router.i"
     [[ $(cat "$TRACE") == batch-v1:0 ]]
 done
 # A malformed answer must never get as far as the nft command.
 cat >"$tmp/worker" <<'SH'
 #!/bin/sh
+# Exercise the standalone v1 protocol of a pre-router worker.
+[ "$1" != router-v1 ] || exit 2
 echo called >>"$TRACE"
 echo '{"version":1,"kind":"chunks","format":"ips","v4":{"chunks":["1\t192.0.2.1;bad"],"invalid":[]},"v6":{"chunks":[],"invalid":[]}}'
 SH

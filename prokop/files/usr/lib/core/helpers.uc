@@ -1,5 +1,12 @@
 #!/usr/bin/env ucode
 
+let fs = require("fs");
+let rust_lib = fs.dirname(fs.dirname(fs.realpath(sourcepath())));
+if (fs.stat(rust_lib + "/core/common.uc")) {
+    unshift(REQUIRE_SEARCH_PATH, rust_lib + "/*.uc");
+    require("core.common").rust_dispatch("core/helpers", sourcepath(), ARGV);
+}
+
 // Package version comparison for the callers that run it as a command:
 // components/action.uc (sing-box candidates) and diagnostics/runtime.uc
 // (the sing-box version check). Its other modes had no caller and were

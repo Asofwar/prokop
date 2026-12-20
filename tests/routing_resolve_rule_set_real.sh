@@ -45,6 +45,12 @@ exec ucode -- "$STUB" "\$@"
 EOF
 chmod +x "$WORK/stub"
 
+# Older cores carried match state between rules. Select the known legacy
+# behavior only for those versions, then compare every line as before.
+case "$("$SING_BOX" version | head -n 1)" in
+    "sing-box version 1.1"[012].*) export RULESET_STUB_SHARED_STATE=1 ;;
+    *) export RULESET_STUB_SHARED_STATE=0 ;;
+esac
 compared=0
 for name in plain port_first address_first logical mixed keyword; do
     for value in youtube.com www.youtube.com a.test www.a.test x.test inv.test d.test p.test kw.test re12.test \

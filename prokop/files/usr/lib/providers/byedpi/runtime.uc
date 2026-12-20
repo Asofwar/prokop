@@ -1,4 +1,5 @@
 #!/usr/bin/env ucode
+require("core.common").rust_dispatch("providers/byedpi/runtime", sourcepath(), ARGV);
 
 let fs = require("fs");
 let common = require("core.common");

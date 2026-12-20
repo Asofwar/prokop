@@ -6,6 +6,7 @@
 
 let ip = require("core.ip");
 let fs = require("fs");
+require("core.common").rust_dispatch("diagnostics/connectivity", sourcepath(), ARGV);
 function value(v) { return v == null ? "" : "" + v; }
 function quote(v) { return "'" + replace(value(v), /'/g, "'\\''") + "'"; }
 function command(args) {

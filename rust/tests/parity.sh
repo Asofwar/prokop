@@ -10,6 +10,8 @@ trap 'rm -rf "$tmp"' EXIT
 export CORE="$core" TRACE="$tmp/trace"
 cat >"$tmp/worker" <<'SH'
 #!/bin/sh
+# Exercise the standalone v1 protocol of a pre-router worker.
+[ "$1" != router-v1 ] || exit 2
 "$CORE" "$@"
 rc=$?
 echo "$rc" >>"$TRACE"
@@ -23,6 +25,7 @@ rules() {
 reset() {
     rules create-source "$tmp/ref"
     cp "$tmp/ref" "$tmp/new"
+    cp "$tmp/ref" "$tmp/router"
 }
 compare() {
     local kind=$1 size=$2 expected=$3 key=domain_suffix
@@ -31,6 +34,15 @@ compare() {
     PROKOP_RUST_CORE=off rules import-plain-list "$input" "$tmp/ref" "$key" "$kind" "$size"
     PROKOP_RUST_CORE="$tmp/worker" rules import-plain-list "$input" "$tmp/new" "$key" "$kind" "$size"
     cmp "$tmp/ref" "$tmp/new"
+    if [[ $expected == 3 ]]; then
+        # An unsupported input is rejected without touching the live set.
+        cp "$tmp/router" "$tmp/before"
+        if PROKOP_RUST_CORE="$core" rules import-plain-list "$input" "$tmp/router" "$key" "$kind" "$size"; then exit 1; fi
+        cmp "$tmp/router" "$tmp/before"
+    else
+        PROKOP_RUST_CORE="$core" rules import-plain-list "$input" "$tmp/router" "$key" "$kind" "$size"
+        cmp "$tmp/ref" "$tmp/router"
+    fi
     test "$(cat "$TRACE")" = "$expected" || { echo "expected worker exit $expected, got $(cat "$TRACE")" >&2; exit 1; }
 }
 reset
@@ -72,16 +84,17 @@ compare domains 1 0
 
 # Existing nonempty source, arbitrary matcher key, block and error reports.
 printf 'x.test\n*.bad\nx.test\ny.test\n' >"$input"
-for variant in ref new; do
+: >"$TRACE"
+for variant in ref new router; do
     printf '%s\n' '{"version":3,"rules":[{"domain":["prior.test"],"port":443},{"ip_cidr":["::1","::1"]}]}' >"$tmp/$variant"
     export PROKOP_RUST_CORE=off
     if [[ $variant == new ]]; then export PROKOP_RUST_CORE="$tmp/worker"; fi
-    : >"$TRACE"
+    if [[ $variant == router ]]; then export PROKOP_RUST_CORE="$core"; fi
     rules import-plain-list "$input" "$tmp/$variant" domain domains 2 "$tmp/$variant.i" "$tmp/$variant.c"
     rules patch-source "$tmp/$variant" domain '["other.test","x.test","new.test"]'
     rules extract-ip-cidr "$tmp/$variant" "$tmp/$variant.ips"
 done
-for suffix in '' .i .c .ips; do cmp "$tmp/ref$suffix" "$tmp/new$suffix"; done
+for suffix in '' .i .c .ips; do cmp "$tmp/ref$suffix" "$tmp/new$suffix"; cmp "$tmp/ref$suffix" "$tmp/router$suffix"; done
 [[ $(cat "$TRACE") == $'0\n0\n0' ]]
 unset PROKOP_RUST_CORE
 
@@ -89,6 +102,8 @@ unset PROKOP_RUST_CORE
 printf 'x.test\n*.bad\nx.test\ny.test\n' >"$input"
 cat >"$tmp/worker" <<'SH'
 #!/bin/sh
+# Exercise the standalone v1 protocol of a pre-router worker.
+[ "$1" != router-v1 ] || exit 2
 echo called >>"$TRACE"
 echo "$REPLY_JSON"
 exit "$REPLY_STATUS"

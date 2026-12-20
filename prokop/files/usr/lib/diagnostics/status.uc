@@ -1,6 +1,7 @@
 #!/usr/bin/env ucode
 
 let fs = require("fs");
+require("core.common").rust_dispatch("diagnostics/status", sourcepath(), ARGV);
 let core_ip = require("core.ip");
 let common = require("core.common");
 

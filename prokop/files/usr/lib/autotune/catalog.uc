@@ -255,6 +255,7 @@ if (sourcepath(1) != null && sourcepath(1) != "")
     return { entries, find, validate_entry, validate_all, tier_ids, tiers, argv_prefix, binary_of, PROVIDERS,
         words: dpi_strategy.words };
 
+require("core.common").rust_dispatch("autotune/catalog", sourcepath(), ARGV);
 let mode = ARGV[0] || "";
 if (mode == "list")
     print(sprintf("%J\n", entries()));

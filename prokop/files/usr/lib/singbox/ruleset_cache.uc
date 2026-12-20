@@ -1,6 +1,7 @@
 #!/usr/bin/env ucode
 
 let fs = require("fs");
+require("core.common").rust_dispatch("singbox/ruleset_cache", sourcepath(), ARGV);
 let common = require("core.common");
 let constants = require("core.constants");
 let rulesets = require("singbox.rulesets");

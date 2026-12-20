@@ -1,6 +1,7 @@
 #!/usr/bin/env ucode
 
 let fs = require("fs");
+require("core.common").rust_dispatch("service/lifecycle", sourcepath(), ARGV);
 let constants = require("core.constants");
 let uci_core = require("core.uci");
 let common = require("core.common");

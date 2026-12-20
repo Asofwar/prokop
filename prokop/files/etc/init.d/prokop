@@ -1,5 +1,31 @@
 #!/bin/sh /etc/rc.common
-# shellcheck disable=SC2034
+# OpenWrt rc.common reads these variables and requires ash's local builtin.
+# shellcheck disable=SC2034,SC3043
+
+# Private procd entry point, invoked with /bin/sh directly. procd keeps
+# argv across respawns. Resolve the optional package at each start and
+# replace this shell so procd supervises the worker's actual PID.
+if [ -z "${initscript:-}" ] && [ "${1:-}" = --supervise ] && [ "$#" = 5 ]; then
+    shift
+    core=$1
+    lib=$2
+    script=$3
+    mode=$4
+    module=${script#"$lib"/}
+    module=${module%.uc}
+
+    case "$core" in
+        /*)
+            if [ -x "$core" ] && cap=$("$core" router-v1 supports "$module" 2>/dev/null) &&
+                [ "$cap" = "{\"kind\":\"$module\",\"version\":1}" ]; then
+                export PROKOP_RUST_CORE="$core"
+                exec "$core" router-v1 "$module" "$lib" "$mode"
+            fi
+            ;;
+    esac
+    export PROKOP_RUST_CORE=off
+    exec ucode -L "$lib" "$script" "$mode"
+fi
 
 START=99
 # Only a shutdown hook (shutdown below): a reboot runs no stop of Prokop.
@@ -9,13 +35,13 @@ EXTRA_COMMANDS="retry_start_on_wan_up handle_wan_up"
 EXTRA_HELP="        retry_start_on_wan_up Retry failed cold start after WAN comes up\n        handle_wan_up Reload or retry after monitored WAN comes up\n"
 
 script=$(readlink "$initscript")
-NAME="$(basename ${script:-$initscript})"
+NAME="$(basename "${script:-$initscript}")"
 PROKOP_LIB="/usr/lib/prokop"
 PROKOP_INITD_UC="$PROKOP_LIB/service/initd.uc"
 
 initd_ucode() {
     [ -r "$PROKOP_INITD_UC" ] || return 1
-    PROKOP_LIB="$PROKOP_LIB" \
+    env PROKOP_LIB="$PROKOP_LIB" \
         PROKOP_SERVICE_NAME="$NAME" \
         ucode -L "$PROKOP_LIB" "$PROKOP_INITD_UC" "$@"
 }
@@ -54,6 +80,7 @@ start_service() {
             PROKOP_LAST_START_STATUS=1
             return 1
         fi
+        # shellcheck disable=SC3023 # BusyBox ash closes the procd lock.
         initd_ucode start-service "$1" </dev/null >/dev/null 2>&1 1000>&- &
         PROKOP_LAST_START_STATUS=0
         return 0
@@ -152,7 +179,7 @@ stop_service() {
 # an external dashboard, for the start after the reboot (C4, LC-9).
 shutdown() {
     [ -r "$PROKOP_LIB/service/lifecycle.uc" ] || return 0
-    PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$PROKOP_LIB/service/lifecycle.uc" capture-selector-state \
+    env PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$PROKOP_LIB/service/lifecycle.uc" capture-selector-state \
         </dev/null >/dev/null 2>&1 || true
     return 0
 }
@@ -175,6 +202,7 @@ restart() {
             rc_procd true
         fi
         if [ -e "/proc/$$/fd/1000" ]; then
+            # shellcheck disable=SC3023 # BusyBox ash closes the procd lock.
             initd_ucode restart-service "$1" </dev/null >/dev/null 2>&1 1000>&- &
             return 0
         fi

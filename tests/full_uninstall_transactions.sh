@@ -87,7 +87,9 @@ fixture() {
   printf 'https://mirror.51343.ru/openwrt/releases/test\n' >"$ROOT/etc/opkg/distfeeds.conf"
   printf 'subscription secret\n' >"$ROOT/etc/config/prokop"
   touch "$ROOT/packages/prokop" "$ROOT/packages/luci-app-prokop"
+  # shellcheck disable=SC2016 # Expand in the stub, not here.
   printf '#!/bin/sh\nprintf "prokop %%s\\n" "$*" >>"$PROKOP_UNINSTALL_ROOT/calls"\n' >"$ROOT/usr/bin/prokop"
+  # shellcheck disable=SC2016 # Expand in the stub, not here.
   printf '#!/bin/sh\nprintf "init.d/prokop %%s\\n" "$1" >>"$PROKOP_UNINSTALL_ROOT/calls"\n' >"$ROOT/etc/init.d/prokop"
   cat >"$ROOT/bin/opkg" <<'SH'
 #!/bin/sh
@@ -163,6 +165,37 @@ for transaction in "config/snapshots.uc restore" "config/snapshots.uc create" \
   [ ! -e "$ROOT/packages/prokop" ] || fail "the packages were not removed"
 done
 [ ! -e "$WORK/cmdline-grep" ] || fail "the removal searched the command lines with grep"
+
+# A Rust subcommand can outlive its launcher or run without one. Use a
+# real worker, blocked at a private config FIFO while holding its own lock.
+if [[ -n ${PROKOP_RUST_CORE:-} && -x ${PROKOP_RUST_CORE:-} ]]; then
+  for form in direct adapter; do
+    fixture "waits-rust-$form"
+    TXN="$WORK/txn-$CASE"
+    mkdir -p "$ROOT/usr/libexec" "$TXN"
+    install -m755 "$PROKOP_RUST_CORE" "$ROOT/usr/libexec/prokop-core"
+    touch "$ROOT/packages/prokop-core"
+    mkfifo "$TXN/config"
+    args=("$LIB")
+    if [[ $form == adapter ]]; then
+      args=(--library "$LIB" --ucode "$(command -v ucode)" "$LIB/config/snapshots.uc")
+    fi
+    PROKOP_CONFIG_FILE="$TXN/config" PROKOP_LIB="$LIB" PROKOP_RUNTIME_STATE_DIR="$TXN/run" \
+      PROKOP_SNAPSHOT_DIR="$TXN/snapshots" PROKOP_SNAPSHOT_LOCK_DIR="$TXN/lock" PROKOP_SNAPSHOT_HASH_DIR="$TXN/hash" \
+      "$ROOT/usr/libexec/prokop-core" router-v1 config/snapshots "${args[@]}" create automatic >"$TXN/out" 2>"$TXN/log" &
+    TXN_PID=$!
+    pids+=("$TXN_PID")
+    wait_until 20 compgen -G "$TXN/lock/owner.$TXN_PID.*" >/dev/null || fail "Rust transaction did not acquire its lock"
+    start_removal
+    wait_until 30 waiting_or_settled || fail "the removal neither waited nor finished"
+    if settled || [ -s "$ROOT/calls" ]; then fail "the removal did not wait for the Rust transaction"; fi
+    printf 'config settings\n' | timeout 5 tee "$TXN/config" >/dev/null
+    wait "$TXN_PID" || fail "Rust snapshot failed"
+    wait_until 30 settled || fail "the removal did not finish after the Rust transaction"
+    [[ $status == *'"state":"complete"'* ]] || fail "the removal failed: $status"
+    if [[ -e "$ROOT/packages/prokop-core" || -e "$ROOT/usr/libexec/prokop-core" ]]; then fail "the worker survived the removal"; fi
+  done
+fi
 
 # 2. What only reads, or is no transaction of this Prokop, holds nothing up.
 fixture reads
