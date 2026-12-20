@@ -218,6 +218,7 @@ fn runtime(router: &Router, data: &Value, providers: &Value) -> Check {
     if which("nft").is_none() {
         return Err("Required nftables executable 'nft' is missing. Install package 'nftables-json' and start Prokop again. Aborted.".into());
     }
+    ip_command::resolve().check()?;
     let detected = Version::detect(c);
     let version = &detected.name;
     if version.is_empty() && (!detected.compressed || which("sing-box").is_none()) {

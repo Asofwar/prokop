@@ -54,6 +54,13 @@ with tempfile.TemporaryDirectory() as tmp:
     c = generate('native')
     assert servers(c)[-2:] == ['native-dns-ai','fakeip-server'], servers(c)
     assert c['dns']['rules'][0]['inbound']==['native-resolver']
+    # Read the initial UDP datagram before switching the direct inbound to
+    # DNS handling. Never send the return path through user DNS rules.
+    def native_actions(config):
+        return [rule['action'] for rule in config['route']['rules']
+                if 'native-resolver' in rule.get('inbound', [])]
+    assert not native_actions(old)
+    assert native_actions(scoped)[:2] == native_actions(c)[:2] == ['sniff', 'hijack-dns']
     assert any(r.get('disable_cache') and r.get('server')=='native-dns-ai' for r in c['dns']['rules'])
     ins = [i for i in c['inbounds'] if i['tag'].startswith('native-') and i['type']=='tproxy']
     assert len(ins)==2 and {i['listen'] for i in ins} == {'127.0.0.1','::1'}

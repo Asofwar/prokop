@@ -4,6 +4,7 @@ let fs = require("fs");
 require("core.common").rust_dispatch("service/package", sourcepath(), ARGV);
 let uci_core = require("core.uci");
 let constants = require("core.constants");
+let ip_command = require("core.ip_command");
 let durable = require("core.durable");
 let legacy = require("core.legacy_forkop");
 
@@ -421,7 +422,7 @@ function interception_left() {
     let lookup = constants.RT_TABLE_NAME || "prokop";
     let mark = hex(constants.NFT_FAKEIP_MARK || "0x04000000");
     for (let family in [ "4", "6" ])
-        for (let line in split(command_capture_from_args([ "ip", "-" + family, "rule", "show" ]).output, "\n")) {
+        for (let line in split(command_capture_from_args(ip_command.argv([ "-" + family, "rule", "show" ])).output, "\n")) {
             let rule = match(line, /^105:.*[ \t]lookup[ \t]+([^ \t]+)/);
             let fwmark = match(line, /[ \t]fwmark[ \t]+(0x[0-9a-fA-F]+)\/(0x[0-9a-fA-F]+)/);
             if (rule != null && (rule[1] == lookup || rule[1] == "105" ||

@@ -53,15 +53,21 @@ impl Device {
     }
 }
 fn broadcasts() -> HashSet<String> {
-    values(&parsed(&output("ip", &["-j", "-4", "addr", "show"])))
-        .iter()
-        .flat_map(|v| v.items("addr_info"))
-        .filter_map(|info| info["broadcast"].as_str().map(str::to_string))
-        .collect()
+    values(&parsed(&output(
+        ip_command::read_only(),
+        &["-j", "-4", "addr", "show"],
+    )))
+    .iter()
+    .flat_map(|v| v.items("addr_info"))
+    .filter_map(|info| info["broadcast"].as_str().map(str::to_string))
+    .collect()
 }
 fn neighbours() -> HashMap<String, String> {
     let mut entries = HashMap::new();
-    for item in values(&parsed(&output("ip", &["-j", "neigh", "show"]))) {
+    for item in values(&parsed(&output(
+        ip_command::read_only(),
+        &["-j", "neigh", "show"],
+    ))) {
         let mac = item.s("lladdr").to_ascii_lowercase();
         if mac.len() == 17
             && mac

@@ -3,6 +3,8 @@
 let fs = require("fs");
 let durable = require("core.durable");
 let native = require("config.native");
+let ip_command = require("core.ip_command");
+let shell_quote = require("core.common").shell_quote;
 let state = (getenv("PROKOP_RUNTIME_STATE_DIR") || "/var/run/prokop") + "/native-routes.json";
 
 function read() {
@@ -33,7 +35,7 @@ function families() {
 }
 
 function commands(row, family) {
-    let ip = "ip " + family + " ";
+    let ip = shell_quote(ip_command.resolve().path) + " " + family + " ";
     let table = " table " + row.table;
     return {
         ip,
@@ -55,7 +57,8 @@ function remove(row) {
 
 function rollback(before) {
     let current = read();
-    if (current == null)
+    // Never discard ownership of live routes if ip-full disappeared.
+    if (current == null || (length(current) && !ip_command.resolve().path))
         return false;
     for (let key, row in current)
         if (!before[key])
@@ -79,6 +82,8 @@ function prepare(sections) {
         wanted[key] = row;
         all[key] = row;
     }
+    if (length(all) && !ip_command.resolve().path)
+        return null;
     for (let key, row in wanted) {
         if (before[key])
             continue;

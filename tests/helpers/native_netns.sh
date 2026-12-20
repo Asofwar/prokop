@@ -58,11 +58,11 @@ if [[ -n "${NATIVE_SING_BOX:-}" ]]; then
     ip addr add 192.168.1.2/32 dev lo
     "$NATIVE_SING_BOX" run -c "$(dirname "$batch")/sing.json" &
     sb=$!
-    sleep .3
     kill -0 "$sb"
 fi
 python3 - "$port" <<'PY'
 import os,socket,struct,time,sys
+from pathlib import Path
 server = socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
 full = bool(os.getenv("NATIVE_SING_BOX"))
 server.bind(('192.0.2.1',53) if full else ('127.0.0.43',1605))
@@ -71,16 +71,38 @@ server.settimeout(3)
 client.settimeout(3)
 if full:
     client.bind(('192.168.1.2',0))
-time.sleep(.2)
-for qtype,addr in [(1,'203.0.113.23'), (28,'2001:db8::23')]:
+# Wait for the actual UDP listeners instead of guessing how fast the
+# emulated router boots. Each query below still gets exactly one attempt.
+pending = {int(sys.argv[1])}
+if full:
+    pending.update([1603, 1605])
+deadline = time.monotonic() + 10
+while pending:
+    for path in map(Path, ['/proc/net/udp', '/proc/net/udp6']):
+        if path.exists():
+            pending.difference_update(int(row.split()[1].split(':')[1], 16)
+                                      for row in path.read_text().splitlines()[1:])
+    if time.monotonic() >= deadline and pending:
+        raise TimeoutError(f'UDP listeners not ready: {pending}')
+    if pending:
+        time.sleep(.04)
+
+# Fresh names exercise the first datagram of the dnsmasq -> native-resolver
+# return path. A cache hit for one name cannot hide loss of a later query.
+pairs = [(1,'203.0.113.23'), (28,'2001:db8::23')]
+for index,(qtype,addr) in enumerate(pairs * (10 if full else 1)):
     q = b'\x07catalog\x08openclaw\x02ai\x00'+struct.pack('!HH',qtype,1)
     if full:
-        q = b'\x06listed\x04test\0'+struct.pack('!HH',qtype,1)
-    client.sendto(struct.pack('!6H',123,256,1,0,0,0)+q,('127.0.0.1',1603) if full else ('127.0.0.44',int(sys.argv[1])))
+        label = ('q%d' % (index // 2)).encode() if index >= 2 else b''
+        prefix = bytes([len(label)]) + label if label else b''
+        q = prefix+b'\x06listed\x04test\0'+struct.pack('!HH',qtype,1)
+    client.sendto(struct.pack('!6H',123+index,256,1,0,0,0)+q,('127.0.0.1',1603) if full else ('127.0.0.44',int(sys.argv[1])))
     msg,peer=server.recvfrom(4096)
     ip=socket.inet_pton(socket.AF_INET if qtype==1 else socket.AF_INET6,addr)
     server.sendto(msg[:2]+struct.pack('!5H',0x8180,1,1,0,0)+msg[12:12+len(q)]+b'\xc0\x0c'+struct.pack('!HHIH',qtype,1,60,len(ip))+ip,peer)
-    assert ip in client.recv(4096)
+    answer = client.recv(4096)
+    assert answer[:2] == struct.pack('!H',123+index) and ip in answer, (index, qtype)
+print(f'Native DNS relay: {index+1} queries passed')
 PY
 nft list set inet ProkopTable "prokop_native_${port}_4" | grep -q '203.0.113.23'
 nft list set inet ProkopTable "prokop_native_${port}_6" | grep -q '2001:db8::23'

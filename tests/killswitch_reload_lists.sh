@@ -207,6 +207,76 @@ has_event '^killswitch sync reload reload-lock-held$' || fail "a reload that reb
 [ ! -e "$LISTS_PENDING" ] || fail "a table rebuilt from the active list generation is complete"
 printf 'ok - a rebuilt table refreshes the kill-switch\n'
 
+# Native forwarding owns a guard, a device default and a policy rule per
+# family. Use the same iproute2 as TPROXY, including when removing them.
+(
+  bin="$WORK_DIR/native-bin"
+  mkdir -p "$bin" "$WORK_DIR/ipv6"
+  export PATH="$bin:$PATH" PROKOP_IP_FULL_PATH="$bin/ip-full" PROKOP_IPV6_SYSCTL_DIR="$WORK_DIR/ipv6"
+  export PROKOP_UCI_STATE_FILE="$WORK_DIR/native.state"
+  cp "$WORK_DIR/uci.state" "$PROKOP_UCI_STATE_FILE"
+  cat >>"$PROKOP_UCI_STATE_FILE" <<'EOF'
+prokop.ai=section
+prokop.ai.action=connection
+prokop.ai.dns_mode=native
+prokop.ai.interface=wgtest
+EOF
+  cat >"$bin/busybox" <<'SH'
+#!/bin/sh
+echo "busybox $*" >>"$EVENTS"
+echo 'BusyBox v1.37.0' >&2
+exit 1
+SH
+  ln -s busybox "$bin/ip"
+  cat >"$bin/ip-full" <<'SH'
+#!/bin/sh
+if [ "$1" = -V ]; then
+  echo 'ip utility, iproute2-6.11.0'
+else
+  echo "ip-full $*" >>"$EVENTS"
+fi
+SH
+  cat >"$bin/dnsmasq" <<'SH'
+#!/bin/sh
+echo 'options: no-ipset nftset dnssec'
+SH
+  cat >"$bin/ubus" <<'SH'
+#!/bin/sh
+if [ "$3" = list ]; then
+  echo '{"prokop-native-dns":{"instances":{"dns_23112":{"running":true}}}}'
+fi
+SH
+  chmod +x "$bin/"*
+  manifest="$PROKOP_RUNTIME_STATE_DIR/native-routes.json"
+  reload_with "has_work=1 needs_nft_rebuild=1" ""
+  [ -s "$manifest" ] || fail "the Native tables were not recorded"
+  ! has_event '^busybox ' || fail "BusyBox was used instead of ip-full for Native"
+  for family in 4 6; do
+    has_event "^ip-full -$family route add unreachable default metric 42760 " || fail "no IPv$family guard"
+    has_event "^ip-full -$family route add default dev wgtest " || fail "no IPv$family tunnel"
+    has_event "^ip-full -$family rule add pref 104 fwmark " || fail "no IPv$family policy"
+  done
+
+  # An interrupted upgrade may leave no suitable ip. Do not lose ownership
+  # of the old routes, so a later reload can remove them.
+  cp "$manifest" "$WORK_DIR/before.json"
+  cp "$WORK_DIR/uci.state" "$PROKOP_UCI_STATE_FILE"
+  : >"$EVENTS"
+  if env PROKOP_IP_FULL_PATH="$bin/missing" PLAN="has_work=1 needs_nft_rebuild=1" "$WORK_DIR/reload" "" >"$WORK_DIR/refusal" 2>&1; then
+    fail "reload without ip-full succeeded despite pending Native routes"
+  fi
+  cmp -s "$WORK_DIR/before.json" "$manifest" || fail "reload lost the Native manifest"
+  ! has_event '^busybox ' || fail "a rule was handed to BusyBox"
+  reload_with "has_work=1 needs_nft_rebuild=1" ""
+  [ ! -e "$manifest" ] || fail "Native manifest survived a successful cleanup"
+  for family in 4 6; do
+    has_event "^ip-full -$family rule del pref 104 fwmark " || fail "IPv$family policy was not removed"
+    has_event "^ip-full -$family route del default dev wgtest " || fail "IPv$family tunnel was not removed"
+    has_event "^ip-full -$family route del unreachable default metric 42760 " || fail "IPv$family guard was not removed"
+  done
+)
+printf 'ok - Native uses ip-full and keeps its routes recorded when ip-full disappears\n'
+
 # 5. A start without its list generation runs with empty list sets until the
 #    list update's list-content reload; one with it holds the generation.
 start_with() {

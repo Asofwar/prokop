@@ -70,6 +70,46 @@ export namespace Prokop {
     recent_activity: Array<{ kind: string; status: string; timestamp: number }>;
   }
 
+  // diagnostics/service_probe.uc (#27): one request of a service target,
+  // made by the router (diagnostics/observed_probe.uc).
+  export interface ServiceProbeRequest {
+    status: 'ok' | 'failed' | 'unavailable' | 'not_checked';
+    curl_exit?: number;
+    tcp?: boolean | null;
+    tls?: boolean;
+    http?: string;
+    version?: string;
+    chains?: string[] | null;
+    provenance?: 'observed' | 'unknown';
+    failure?: string;
+    match?: 'expected' | 'unexpected' | null;
+  }
+
+  export interface ServiceProbeTarget {
+    id: string;
+    host: string;
+    path: string;
+    method: 'GET' | 'HEAD';
+    expect: number[];
+    dns: {
+      address: string | null;
+      kind: 'FakeIP' | 'IP' | null;
+      provenance: 'observed' | 'unknown';
+    };
+    https: ServiceProbeRequest;
+    quic: ServiceProbeRequest;
+    verdict: string;
+  }
+
+  export interface ServiceProbeResult {
+    profile: string;
+    label: string;
+    origin: 'router';
+    targets: ServiceProbeTarget[];
+    verdict: 'ok' | 'unexpected_code' | 'unavailable' | 'failed';
+    error?: string;
+  }
+
   export interface RouteTraceStage {
     value?: string | null;
     address?: string | null;
@@ -741,6 +781,7 @@ export namespace Prokop {
     HISTORY_CLEAR = 'history_clear',
     HISTORY_RETENTION_SET = 'history_retention_set',
     CONNECTIVITY_TEST = 'connectivity_test',
+    SERVICE_PROBE = 'service_probe',
     VALIDATE_NFQWS_STRATEGY_JSON = 'validate_nfqws_strategy_json',
     VALIDATE_NFQWS2_STRATEGY_JSON = 'validate_nfqws2_strategy_json',
     VALIDATE_BYEDPI_STRATEGY_JSON = 'validate_byedpi_strategy_json',
@@ -1113,6 +1154,13 @@ export namespace Prokop {
       open?: number;
       soft_limit?: number;
       hard_limit?: number;
+    };
+    ip_command?: EnvironmentRow & {
+      path?: string | null;
+      source?: 'path' | 'ip_full' | null;
+      kind?: 'iproute2' | 'busybox' | 'unknown' | null;
+      version?: string | null;
+      path_ip?: string | null;
     };
   }
 

@@ -72,8 +72,13 @@ fn families() -> &'static [&'static str] {
         &["-4"]
     }
 }
-fn ip(family: &str, cmd: &str, quiet: bool) -> bool {
-    let mut c = Command::new("ip");
+fn routing_program() -> Result<&'static str> {
+    let ip = ip_command::resolve();
+    ip.path().ok_or_else(|| fatal(&ip.describe()))
+}
+
+fn change(program: &str, family: &str, cmd: &str, quiet: bool) -> bool {
+    let mut c = Command::new(program);
     c.arg(family).args(cmd.split_ascii_whitespace());
     if quiet {
         c.stderr(Stdio::null());
@@ -91,25 +96,30 @@ fn commands(row: &Value) -> [String; 3] {
 
 fn rollback(keep: &Value) -> Result<()> {
     let current = routes()?;
+    // Keep the ownership manifest if there is no way to remove the rules.
+    if current == *keep {
+        return Ok(());
+    }
+    let program = routing_program()?;
     for (key, row) in current.as_object().into_iter().flatten() {
         if !keep[key].is_null() {
             continue;
         }
         for family in families() {
             for rule in commands(row).iter().rev() {
-                ip(family, &rule.replacen(" add ", " del ", 1), true);
+                change(program, family, &rule.replacen(" add ", " del ", 1), true);
             }
         }
     }
     save(routes_path(), keep)
 }
 
-fn ensure_free(row: &Value) -> Result<()> {
+fn ensure_free(program: &str, row: &Value) -> Result<()> {
     let key = row.s("table");
     let mark = format!("fwmark {}", row.s("mark"));
     for family in families() {
-        let existing = output("ip", &[family, "route", "show", "table", &key]);
-        let rules = output("ip", &[family, "rule", "show"]);
+        let existing = output(program, &[family, "route", "show", "table", &key]);
+        let rules = capture(&mut command(program, &[family, "rule", "show"])).ok_or_else(failed)?;
         require(
             existing.trim().is_empty()
                 && !rules.contains(&mark)
@@ -122,25 +132,25 @@ fn ensure_free(row: &Value) -> Result<()> {
     }
     Ok(())
 }
-fn install(row: &Value, known: bool) -> Result<()> {
+fn install(program: &str, row: &Value, known: bool) -> Result<()> {
     let (dev, key, mark) = (row.s("dev"), row.s("table"), row.s("mark"));
     for family in families() {
         let mut present = [false; 3];
         if known {
             let text = output(
-                "ip",
+                program,
                 &[family, "route", "show", "table", &key, "proto", "241"],
             );
             present[0] = text
                 .lines()
                 .any(|s| s.starts_with("unreachable default ") && s.contains("metric 42760"));
             present[1] = text.contains(&format!("default dev {dev} "));
-            present[2] = output("ip", &[family, "rule", "show", "pref", "104"])
+            present[2] = output(program, &[family, "rule", "show", "pref", "104"])
                 .contains(&format!("fwmark {mark} lookup {key} proto 241"));
         }
         for (cmd, exists) in commands(row).iter().zip(present) {
             if !exists {
-                require(ip(family, cmd, false))?;
+                require(change(program, family, cmd, false))?;
             }
         }
     }
@@ -160,14 +170,18 @@ fn prepare_routes(sections: &[Value]) -> Result<(Value, Value)> {
         all[&key] = row.clone();
         wanted[&key] = row.clone();
     }
+    if all.as_object().is_some_and(|m| m.is_empty()) {
+        return Ok((before, wanted));
+    }
+    let program = routing_program()?;
     for (key, row) in wanted.as_object().into_iter().flatten() {
         if before[key].is_null() {
-            ensure_free(row)?;
+            ensure_free(program, row)?;
         }
     }
     save(routes_path(), &all)?;
     for (key, row) in wanted.as_object().into_iter().flatten() {
-        if let Err(err) = install(row, !before[key].is_null()) {
+        if let Err(err) = install(program, row, !before[key].is_null()) {
             let _ = rollback(&before);
             return Err(err);
         }

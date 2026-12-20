@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROKOP\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-04 16:52+0000\n"
-"PO-Revision-Date: 2026-12-04 16:52+0000\n"
+"POT-Creation-Date: 2026-12-19 17:32+0000\n"
+"PO-Revision-Date: 2026-12-19 17:32+0000\n"
 "Last-Translator: Asofwar\n"
 "Language-Team: none\n"
 "Language: ru\n"
@@ -140,8 +140,17 @@ msgstr "%s запущен"
 msgid "%s in the rule \"%t\""
 msgstr "%s в правиле «%t»"
 
+msgid "%s instead of %s"
+msgstr "%s вместо %s"
+
 msgid "%s is “%s”: sing-box and the firewall read it differently"
 msgstr "%s = «%s»: sing-box и файрвол читают это значение по-разному"
+
+msgid "%s is BusyBox and ip-full is not installed: Prokop cannot set its routing rules and does not start. Install package ip-full."
+msgstr "%s — это BusyBox, а ip-full не установлен: Prokop не может задать свои правила маршрутизации и не запускается. Установите пакет ip-full."
+
+msgid "%s is BusyBox; Prokop uses %s. Reinstall package ip-full to restore the link."
+msgstr "%s — это BusyBox; Prokop использует %s. Переустановите пакет ip-full, чтобы восстановить ссылку."
 
 msgid "%s is not applied again before %t"
 msgstr "%s не применяется повторно до %t"
@@ -154,6 +163,9 @@ msgstr "%s не установлен"
 
 msgid "%s is not installed. Install it in Components or choose another action."
 msgstr "%s не установлен. Установите его в разделе «Компоненты» или выберите другое действие."
+
+msgid "%s is not recognized as iproute2; Prokop uses it as before. If routing rules fail to apply, reinstall package ip-full."
+msgstr "%s не распознан как iproute2; Prokop использует его как раньше. Если правила маршрутизации не применяются, переустановите пакет ip-full."
 
 msgid "%s KB"
 msgstr "%s КБ"
@@ -178,6 +190,9 @@ msgstr "Серверов с закреплённым сертификатом: %
 
 msgid "%s was installed, but Prokop did not start cleanly"
 msgstr "%s установлен, но Prokop запустился с ошибками"
+
+msgid "%s, as expected"
+msgstr "%s, как ожидалось"
 
 msgid "%s: “%s” cannot be written in the current form unchanged"
 msgstr "%s: «%s» нельзя записать в текущем виде без изменения смысла"
@@ -235,6 +250,9 @@ msgstr "3–7 попыток на стратегию и цель в каждой
 
 msgid "50 connections per torrent, disconnect after 30 seconds"
 msgstr "50 соединений на торрент, отключение через 30 секунд"
+
+msgid "A changed setting was edited again. Resolve the conflict before restoring."
+msgstr "Параметр изменён после запуска сценария. Устраните конфликт перед возвратом."
 
 msgid "A check failed and the last one gave no result; one more failure rolls the change back."
 msgstr "Одна проверка не прошла, последняя не дала результата; ещё одна неудача откатит изменение."
@@ -521,6 +539,9 @@ msgstr "Добавляет все серверы, которые не попал
 msgid "All servers"
 msgstr "Все серверы"
 
+msgid "All targets must pass"
+msgstr "Успешны все проверки"
+
 msgid "All traffic from these IP addresses will be routed through the section unconditionally, ignoring all other conditions."
 msgstr "Весь трафик с этих IP-адресов будет направлен через секцию безусловно, игнорируя остальные условия."
 
@@ -575,6 +596,9 @@ msgstr "идёт другая проверка"
 msgid "Another check was running."
 msgstr "Шла другая проверка."
 
+msgid "Another enabled rule already protects this service. Choose one rule per service."
+msgstr "Этот сервис уже защищён другим включённым правилом. Выберите одно правило для каждого сервиса."
+
 msgid "Another group was changed in this run; at most one change per run."
 msgstr "В этой проверке уже изменена другая группа; не больше одного изменения за проверку."
 
@@ -599,11 +623,23 @@ msgstr "На роутере работает другой TorrServer. Пока �
 msgid "Answer of the router DNS"
 msgstr "Ответ DNS роутера"
 
+msgid "Answers as expected"
+msgstr "Отвечает как ожидалось"
+
 msgid "Any device"
 msgstr "Любое устройство"
 
+msgid "Application check failed"
+msgstr "Прикладная проверка не пройдена"
+
+msgid "Application check interval, seconds"
+msgstr "Интервал прикладных проверок, с"
+
 msgid "Application check of servers"
 msgstr "Прикладная проверка серверов"
+
+msgid "Application quarantine, seconds"
+msgstr "Карантин после отказа, с"
 
 msgid "Applied and checked, but not confirmed as the working configuration"
 msgstr "Применена и проверена, но не подтверждена как рабочая конфигурация"
@@ -626,8 +662,14 @@ msgstr "Применить %s?"
 msgid "Apply did not finish: configuration edited"
 msgstr "Применение не завершено: конфигурацию изменили"
 
+msgid "Apply pending changes or wait for tuning to finish."
+msgstr "Примените отложенные изменения или дождитесь завершения настройки."
+
 msgid "Apply recommended settings"
 msgstr "Применить рекомендуемые"
+
+msgid "Apply scenario"
+msgstr "Применить сценарий"
 
 msgid "Apply section rules only to the specified local IP addresses"
 msgstr "Применять правила секции только к указанным локальным IP-адресам"
@@ -668,6 +710,9 @@ msgstr "Готова"
 msgid "Armed: DNS currently goes through Prokop"
 msgstr "Готова: сейчас DNS идёт через Prokop"
 
+msgid "At least one target must pass"
+msgstr "Достаточно одной успешной проверки"
+
 msgid "At least one valid domain must be specified."
 msgstr "Нужно указать хотя бы один корректный домен."
 
@@ -700,6 +745,9 @@ msgstr "В автоматическом режиме изменённая стр
 
 msgid "Automatic recovery did not finish."
 msgstr "Автоматическое восстановление не завершилось."
+
+msgid "Automatic return"
+msgstr "Автоматический возврат"
 
 msgid "Automatic snapshots cleared"
 msgstr "Автоматические снимки удалены"
@@ -808,6 +856,9 @@ msgstr "Автоподбор: ручной откат %s"
 
 msgid "Autotune: the observation of %s ended without a result"
 msgstr "Автоподбор: наблюдение за %s закончилось без результата"
+
+msgid "Available fallback"
+msgstr "Доступный резерв"
 
 msgid "Available to administrators only."
 msgstr "Доступно только администратору."
@@ -1037,6 +1088,9 @@ msgstr "Проверить"
 msgid "Check 1 to 8 domains of the list."
 msgstr "Проверяйте от 1 до 8 доменов списка."
 
+msgid "Check a service"
+msgstr "Проверка сервиса"
+
 msgid "Check a site or app"
 msgstr "Проверить сайт или приложение"
 
@@ -1048,6 +1102,9 @@ msgstr "Проверить всё"
 
 msgid "Check all now"
 msgstr "Проверить все сейчас"
+
+msgid "Check at least two different sites of this rule."
+msgstr "Проверьте хотя бы два разных сайта этого правила."
 
 msgid "Check completed"
 msgstr "Проверка завершена"
@@ -1070,6 +1127,9 @@ msgstr "Проверка не пройдена, откат не завершён
 msgid "Check failed, rolled back automatically"
 msgstr "Проверка не пройдена, выполнен автоматический откат"
 
+msgid "Check HTTPS and QUIC"
+msgstr "Проверить HTTPS и QUIC"
+
 msgid "Check interval"
 msgstr "Интервал проверки"
 
@@ -1081,6 +1141,9 @@ msgstr "Проверить сейчас"
 
 msgid "Check started. Targets are measured in isolation; production traffic is not changed."
 msgstr "Проверка запущена. Цели измеряются изолированно, рабочий трафик не меняется."
+
+msgid "Check targets"
+msgstr "Проверить адреса"
 
 msgid "Check the DNS server addresses in Settings or choose another server."
 msgstr "Проверьте адреса DNS-серверов в «Настройках» или выберите другой сервер."
@@ -1160,6 +1223,9 @@ msgstr "Проверяет корректность параметров. Не �
 msgid "Choose a list of a DPI rule."
 msgstr "Выберите список DPI-правила."
 
+msgid "Choose a supported privacy profile or explicitly turn it off."
+msgstr "Выберите поддерживаемый профиль или отключите защиту для этого правила."
+
 msgid "Choose at least one domain of the list."
 msgstr "Выберите хотя бы один домен списка."
 
@@ -1178,8 +1244,14 @@ msgstr "CIDR должен быть от 0 до 32 для IPv4 или от 0 до
 msgid "Clash API secret cannot be empty"
 msgstr "Секрет Clash API не может быть пустым"
 
+msgid "Claude and Codex privacy"
+msgstr "Приватность Claude и Codex"
+
 msgid "Clear"
 msgstr "Очистить"
+
+msgid "Clear EDNS Client Subnet in DNS settings before enabling this profile."
+msgstr "Перед включением профиля очистите поле «EDNS Client Subnet» в настройках DNS."
 
 msgid "Clear history?"
 msgstr "Очистить историю?"
@@ -1192,6 +1264,9 @@ msgstr "Очистить…"
 
 msgid "Client certificate path"
 msgstr "Путь к клиентскому сертификату"
+
+msgid "Client IP (calculation only)"
+msgstr "IP клиента (только для расчёта)"
 
 msgid "Client private key path"
 msgstr "Путь к приватному ключу клиента"
@@ -1237,6 +1312,9 @@ msgstr "Закрыто соединений: %d из %d, с ошибкой: %d"
 
 msgid "Closed connections: %d"
 msgstr "Закрыто соединений: %d"
+
+msgid "Collect for 5 minutes"
+msgstr "Собирать 5 минут"
 
 msgid "Command failed"
 msgstr "Команда завершилась с ошибкой"
@@ -1285,6 +1363,9 @@ msgstr "Конфигурация"
 
 msgid "Configuration applied successfully"
 msgstr "Конфигурация успешно применена"
+
+msgid "Configuration changed. Preview again."
+msgstr "Конфигурация изменилась. Проверьте изменения ещё раз."
 
 msgid "Configuration migrated by the update"
 msgstr "Конфигурация перенесена обновлением"
@@ -1460,6 +1541,9 @@ msgstr "Не удалось сохранить снимок перед прим�
 msgid "Could not save a pre-apply configuration snapshot. Changes were not applied."
 msgstr "Не удалось сохранить снимок перед применением. Изменения не применены."
 
+msgid "Could not save all privacy domains for offline DNS protection. {detail}"
+msgstr "Не удалось сохранить все домены профиля для блокировки DNS при остановке Prokop. {detail}"
+
 msgid "could not save the block lists of excluded devices; they stay blocked through DNS while Prokop is stopped"
 msgstr "не удалось сохранить списки блокировки исключённых устройств; пока Prokop остановлен, они блокируются через DNS"
 
@@ -1483,6 +1567,9 @@ msgstr "не удалось записать {file}"
 
 msgid "Count a server as working only when a 32 KB download through it over HTTPS completes, not only when it answers. Finds servers that connect but pass no data. Each check downloads 32 KB; a server that fails is skipped for a minute."
 msgstr "Считать сервер рабочим, только когда через него по HTTPS полностью загружаются 32 КБ, а не только когда он отвечает. Так находятся серверы, которые подключаются, но не пропускают данные. Каждая проверка загружает 32 КБ; сервер, не прошедший её, пропускается на минуту."
+
+msgid "Count consecutive checks and verify the replacement before switching. The limits do not prevent failover when the server is unreachable."
+msgstr "Учитывать последовательные результаты и проверять резерв до переключения. Если сервер недоступен, ограничения не помешают перейти на резерв."
 
 msgid "Count traffic per device"
 msgstr "Считать трафик по устройствам"
@@ -1529,6 +1616,9 @@ msgstr "Дашборд сейчас недоступен"
 msgid "Debug"
 msgstr "Отладка"
 
+msgid "Default"
+msgstr "По умолчанию"
+
 msgid "Default address for checking server availability and latency. URLTest uses its own address."
 msgstr "Адрес по умолчанию для проверки доступности и задержки серверов. Для URLTest используется собственный адрес."
 
@@ -1558,6 +1648,9 @@ msgstr "Удалить"
 
 msgid "Delete automatic snapshots?"
 msgstr "Удалить автоматические снимки?"
+
+msgid "Delete scenario"
+msgstr "Удалить сценарий"
 
 msgid "Delete snapshot?"
 msgstr "Удалить снимок?"
@@ -1600,6 +1693,9 @@ msgstr "detour должен быть непустой строкой"
 
 msgid "Device"
 msgstr "Устройство"
+
+msgid "Device address"
+msgstr "Адрес устройства"
 
 msgid "Device filter"
 msgstr "Фильтр по устройствам"
@@ -1678,6 +1774,9 @@ msgstr "Выключить прямую маршрутизацию"
 
 msgid "Disable QUIC"
 msgstr "Отключить QUIC"
+
+msgid "Disable resolve_real_ip_for_routing in this rule before enabling the profile."
+msgstr "Перед включением профиля отключите параметр resolve_real_ip_for_routing у этого правила."
 
 msgid "Disable the QUIC protocol to improve compatibility or fix issues with video streaming"
 msgstr "Отключить QUIC протокол для улучшения совместимости или исправления видео стриминга"
@@ -1805,6 +1904,9 @@ msgstr "Не тестировать серверы с одним из выбра
 msgid "Do not test specified servers."
 msgstr "Не тестировать указанные серверы."
 
+msgid "Does not work"
+msgstr "Не работает"
+
 msgid "Does not work without bypass; a stable strategy was found."
 msgstr "Без обхода не работает; найдена стабильная стратегия."
 
@@ -1816,6 +1918,9 @@ msgstr "Домен"
 
 msgid "Domain added to pending changes. Save & Apply to validate routing and create a rollback snapshot."
 msgstr "Домен добавлен в ожидающие изменения. Сохраните и примените их, чтобы проверить маршрутизацию и создать снимок для отката."
+
+msgid "Domain address mode"
+msgstr "Режим адресации доменов"
 
 msgid "Domain and IP list"
 msgstr "Список доменов и IP"
@@ -1837,6 +1942,9 @@ msgstr "Домен или IP-адрес"
 
 msgid "Domain Resolver"
 msgstr "Резолвер доменов"
+
+msgid "Domain traffic · sampled sing-box connections only. Short flows may be missed. Keep this page open."
+msgstr "Трафик доменов по выборке соединений sing-box. Короткие потоки могут не попасть в выборку. Оставьте страницу открытой."
 
 msgid "Domains"
 msgstr "Домены"
@@ -1885,6 +1993,9 @@ msgstr "Скачивать компоненты через"
 
 msgid "Download components through a section"
 msgstr "Скачивать компоненты через секцию"
+
+msgid "Download limit reached"
+msgstr "Достигнут лимит загрузки"
 
 msgid "Download lists through"
 msgstr "Скачивать списки через"
@@ -2024,11 +2135,17 @@ msgstr "Включить авторизацию смешанного прокс�
 msgid "Enable mode 2"
 msgstr "Включить режим 2"
 
+msgid "Enable node probe and set observation URLs in the rule. Priority and URLTest continue using their own checks."
+msgstr "Включите проверку узла и укажите URL в правиле. Priority и URLTest продолжат использовать свои проверки."
+
 msgid "Enable notifications"
 msgstr "Включить уведомления"
 
 msgid "Enable Output Network Interface"
 msgstr "Включить выходной сетевой интерфейс"
+
+msgid "Enable the VPN kill-switch for this privacy profile."
+msgstr "Включите VPN kill-switch для этого профиля."
 
 msgid "Enable YACD"
 msgstr "Включить YACD"
@@ -2162,6 +2279,12 @@ msgstr "Исключённые устройства"
 msgid "Excluded devices resolve these names while Prokop is stopped"
 msgstr "Исключённые устройства разрешают эти имена, пока Prokop остановлен"
 
+msgid "Exit chain"
+msgstr "Цепочка выхода"
+
+msgid "Expected HTTP codes: %s"
+msgstr "Ожидаемые коды HTTP: %s"
+
 msgid "Expected HTTP status"
 msgstr "Ожидаемый HTTP-код"
 
@@ -2267,6 +2390,15 @@ msgstr "Слишком много проверок не прошло, выпол
 msgid "Failed twice in a row, rolled back"
 msgstr "Дважды подряд не прошла проверку, выполнен откат"
 
+msgid "Failures before switching"
+msgstr "Неудач подряд до переключения"
+
+msgid "Failures: %d"
+msgstr "Неудач подряд: %d"
+
+msgid "FakeIP %s"
+msgstr "FakeIP %s"
+
 msgid "FakeIP and control checks use different public IPs"
 msgstr "FakeIP и контрольная проверка используют разные публичные IP"
 
@@ -2306,6 +2438,9 @@ msgstr "выясняем, как заблокирован сайт"
 msgid "Firewall rules that send traffic to Prokop are missing or not hit, so rules may not apply."
 msgstr "Правила межсетевого экрана, которые направляют трафик в Prokop, отсутствуют или не срабатывают — правила могут не применяться."
 
+msgid "First selection"
+msgstr "Первичный выбор"
+
 msgid "Fix the highlighted fields and save again."
 msgstr "Исправьте подсвеченные поля и сохраните снова."
 
@@ -2317,6 +2452,9 @@ msgstr "Ускорение потоков (flow offloading)"
 
 msgid "Flow offloading is on in the firewall: accelerated connections bypass the counters, so the totals are lower than the real traffic."
 msgstr "В межсетевом экране включено ускорение (flow offloading): ускоренные соединения идут мимо счётчиков, поэтому итоги меньше реального трафика."
+
+msgid "Flows"
+msgstr "Потоки"
 
 msgid "Follow new"
 msgstr "Следить за новыми"
@@ -2399,6 +2537,9 @@ msgstr "Скрывать значения"
 msgid "high"
 msgstr "высокая"
 
+msgid "Higher priority"
+msgstr "Более высокий приоритет"
+
 msgid "Higher-level check interval"
 msgstr "Интервал проверки высших уровней"
 
@@ -2435,6 +2576,9 @@ msgstr "История: от %d до %d записей. Снимки: от %d д
 msgid "Host"
 msgstr "Хост"
 
+msgid "Hourly limit reached"
+msgstr "Достигнут лимит переключений в час"
+
 msgid "How often higher priority levels are checked while a lower level is active"
 msgstr "Как часто проверять верхние уровни приоритета, пока активен нижний уровень"
 
@@ -2449,6 +2593,9 @@ msgstr "Как часто проверять, восстановился ли DN
 
 msgid "How the site drops the forged ClientHello"
 msgstr "Как сайт отбросит поддельный ClientHello"
+
+msgid "HTTP answer"
+msgstr "Ответ HTTP"
 
 msgid "HTTP error"
 msgstr "Ошибка HTTP"
@@ -2566,6 +2713,9 @@ msgstr "Установка"
 
 msgid "Installing…"
 msgstr "Установка…"
+
+msgid "Insufficient data"
+msgstr "Недостаточно данных"
 
 msgid "Intercept client DNS"
 msgstr "Перехват DNS клиентов"
@@ -2885,6 +3035,15 @@ msgstr "IP-адрес DNS-сервера для разрешения вышес�
 msgid "IP addresses and subnets"
 msgstr "IP-адреса и подсети"
 
+msgid "ip command"
+msgstr "Команда ip"
+
+msgid "iproute2 %s, %s"
+msgstr "iproute2 %s, %s"
+
+msgid "iproute2, %s"
+msgstr "iproute2, %s"
+
 msgid "IPs"
 msgstr "IP-адреса"
 
@@ -2969,6 +3128,12 @@ msgstr "только что"
 msgid "KB"
 msgstr "КБ"
 
+msgid "Keep client DNS interception enabled while a Claude or Codex privacy profile is active."
+msgstr "Пока действует профиль Claude или Codex, оставьте перехват DNS клиентов включённым."
+
+msgid "Keep group"
+msgstr "Сохранить группу"
+
 msgid "Keep history records"
 msgstr "Лимит записей истории"
 
@@ -2977,6 +3142,9 @@ msgstr "Показывать Priority перед серверами, отсор�
 
 msgid "Keep snapshots"
 msgstr "Лимит снимков"
+
+msgid "Keep state"
+msgstr "Сохранить состояние"
 
 msgid "Keep URLTest before latency-sorted servers"
 msgstr "Держать URLTest перед серверами, отсортированными по задержке"
@@ -2998,6 +3166,9 @@ msgstr "Состояние kill-switch недоступно: %s"
 
 msgid "Large file of the site"
 msgstr "Большой файл сайта"
+
+msgid "Last activity"
+msgstr "Последняя активность"
 
 msgid "Last change"
 msgstr "Последнее изменение"
@@ -3059,6 +3230,9 @@ msgstr "Последняя версия:"
 msgid "Leave a dead server chosen by hand"
 msgstr "Уходить с мёртвого сервера, выбранного вручную"
 
+msgid "Leave EDNS Client Subnet empty while a Claude or Codex privacy profile is enabled."
+msgstr "Пока действует профиль Claude или Codex, оставьте поле «EDNS Client Subnet» пустым."
+
 msgid "left"
 msgstr "осталось"
 
@@ -3068,6 +3242,12 @@ msgstr "Устаревшие настройки"
 msgid "less than a minute"
 msgstr "меньше минуты"
 
+msgid "Let Prokop manage dnsmasq while a Claude or Codex privacy profile is enabled."
+msgstr "Пока действует профиль Claude или Codex, разрешите Prokop управлять dnsmasq."
+
+msgid "Let Prokop manage dnsmasq. In Settings → Network, set Intercept client DNS to When a rule has the kill-switch or Always."
+msgstr "Разрешите Prokop управлять dnsmasq. В разделе «Настройки → Сеть» для «Перехват DNS клиентов» выберите «Когда у правила включён kill-switch» или «Всегда»."
+
 msgid "Lets a check go through one chosen server of this rule while the rule keeps its own server, its connections and settings. Adds a proxy on 127.0.0.1 used only by the commands prokop node_probe_check and prokop node_probe_lease."
 msgstr "Позволяет проверить запрос через выбранный сервер правила, пока само правило остаётся на своём сервере, со своими соединениями и настройками. Добавляет прокси на 127.0.0.1, которым пользуются только команды prokop node_probe_check и prokop node_probe_lease."
 
@@ -3076,6 +3256,9 @@ msgstr "Уровень"
 
 msgid "Level name"
 msgstr "Название уровня"
+
+msgid "Limit reached"
+msgstr "Достигнут лимит"
 
 msgid "List"
 msgstr "Список"
@@ -3113,6 +3296,9 @@ msgstr "Списки: %d"
 msgid "Load compatible releases"
 msgstr "Загрузить совместимые релизы"
 
+msgid "Load nodes"
+msgstr "Загрузить узлы"
+
 msgid "Loading available versions…"
 msgstr "Загрузка доступных версий…"
 
@@ -3142,6 +3328,9 @@ msgstr "низкая"
 
 msgid "Low memory mode"
 msgstr "Режим малой памяти"
+
+msgid "Lower latency"
+msgstr "Меньшая задержка"
 
 msgid "Lower the retention limits?"
 msgstr "Уменьшить лимиты хранения?"
@@ -3176,6 +3365,9 @@ msgstr "Ручное применение доступно только в ре�
 msgid "Manual checks only measure; changes are applied only on schedule."
 msgstr "Ручная проверка только измеряет; изменения применяются только по расписанию."
 
+msgid "Manual return"
+msgstr "Ручной возврат"
+
 msgid "Manual selection"
 msgstr "Ручной выбор"
 
@@ -3190,6 +3382,12 @@ msgstr "Совпадение по IP-адресам или подсетям на
 
 msgid "Match destination ports. Use a single port or a range"
 msgstr "Совпадение по портам назначения. Используйте одиночный порт или диапазон"
+
+msgid "Maximum download per check, bytes"
+msgstr "Лимит загрузки за проверку, байт"
+
+msgid "Maximum switches per hour"
+msgstr "Максимум переключений в час"
 
 msgid "Maximum time to wait for example.com to resolve during a DNS health check."
 msgstr "Максимальное время ожидания разрешения example.com при проверке доступности DNS."
@@ -3206,11 +3404,23 @@ msgstr "средняя"
 msgid "Minimum confidence"
 msgstr "Минимальная уверенность"
 
+msgid "Minimum hold time"
+msgstr "Минимальное время удержания"
+
 msgid "Minimum latency difference in milliseconds that triggers switching to a faster server."
 msgstr "Минимальная разница задержки в миллисекундах, при которой произойдет переключение на более быстрый сервер."
 
 msgid "Minimum response size, bytes"
 msgstr "Минимальный размер ответа, байт"
+
+msgid "Minimum time on a server, seconds"
+msgstr "Минимальное время на сервере, с"
+
+msgid "Minimum transfer rate, bytes/s"
+msgstr "Минимальная скорость загрузки, байт/с"
+
+msgid "Missing or duplicate rule"
+msgstr "Правило отсутствует или указано дважды"
 
 msgid "Mixed Proxy Password"
 msgstr "Пароль смешанного прокси"
@@ -3236,11 +3446,17 @@ msgstr "Наблюдаемые интерфейсы"
 msgid "Monitoring"
 msgstr "Мониторинг"
 
+msgid "Monitoring the current strategy"
+msgstr "Наблюдаем за текущей стратегией"
+
 msgid "Monitoring view"
 msgstr "Раздел мониторинга"
 
 msgid "More details"
 msgstr "Подробнее"
+
+msgid "Move this rule above ordinary rules before enabling the profile. Save a new rule with the profile off first."
+msgstr "Переместите это правило выше обычных правил. Новое правило сначала сохраните с отключённым профилем."
 
 msgid "ms"
 msgstr "мс"
@@ -3251,11 +3467,23 @@ msgstr "Обнаружено несколько процессов sing-box ил
 msgid "Must be a number in the range of 0 - 10000"
 msgstr "Должно быть числом в диапазоне 0 - 10000"
 
+msgid "Name already used or scenario limit reached"
+msgstr "Имя занято или достигнут лимит сценариев"
+
 msgid "Name displayed on the dashboard"
 msgstr "Имя, которое отображается в дашборде"
 
 msgid "Name shown in the priority level list"
 msgstr "Имя, которое отображается в списке уровней приоритета"
+
+msgid "Native (real IP addresses)"
+msgstr "Native (реальные IP-адреса)"
+
+msgid "Native requires router DNS and cannot be combined with a privacy profile."
+msgstr "Для Native нужен DNS роутера. Режим несовместим с профилем приватности."
+
+msgid "Native uses real IPs with router DNS. Lists, device filters and VPN kill-switch are supported. Shared IPs may affect other sites. Port filters and privacy profiles require FakeIP."
+msgstr "Native возвращает реальные IP через DNS роутера. Поддерживаются списки, фильтры устройств и VPN kill-switch. Общие IP могут влиять на другие сайты. Для фильтров портов и профилей приватности нужен FakeIP."
 
 msgid "Needs attention"
 msgstr "Требуется внимание"
@@ -3277,6 +3505,9 @@ msgstr "никогда"
 
 msgid "Never"
 msgstr "Никогда"
+
+msgid "New scenario"
+msgstr "Новый сценарий"
 
 msgid "New version %s is available for %s"
 msgstr "Доступна новая версия %s для %s"
@@ -3317,6 +3548,9 @@ msgstr "Нет"
 msgid "No active connections"
 msgstr "Нет активных соединений"
 
+msgid "No answer"
+msgstr "Нет ответа"
+
 msgid "No autotune events yet"
 msgstr "Событий автоподбора пока нет"
 
@@ -3332,6 +3566,9 @@ msgstr "Менять нечего"
 msgid "No change was needed"
 msgstr "Изменение не потребовалось"
 
+msgid "No changes"
+msgstr "Нет изменений"
+
 msgid "No channel is set up: save a bot token and chat ID, or a webhook URL"
 msgstr "Канал не настроен: сохраните токен бота и ID чата или адрес webhook"
 
@@ -3346,6 +3583,9 @@ msgstr "В настроенном источнике нет совместимо
 
 msgid "No compatible releases available"
 msgstr "Нет доступных совместимых версий"
+
+msgid "No connection"
+msgstr "Нет соединения"
 
 msgid "No connections match the filters"
 msgstr "Нет соединений, подходящих под фильтры"
@@ -3386,6 +3626,12 @@ msgstr "Событий пока нет"
 msgid "No global IPv6 address"
 msgstr "Глобального IPv6-адреса нет"
 
+msgid "No ip command is found and ip-full is not installed: Prokop cannot set its routing rules and does not start. Install package ip-full."
+msgstr "Команда ip не найдена, а ip-full не установлен: Prokop не может задать свои правила маршрутизации и не запускается. Установите пакет ip-full."
+
+msgid "No ip command is found in PATH; Prokop uses %s. Reinstall package ip-full to restore the link."
+msgstr "Команда ip не найдена в PATH; Prokop использует %s. Переустановите пакет ip-full, чтобы восстановить ссылку."
+
 msgid "no longer supported: the configuration cannot be applied while the rule is enabled"
 msgstr "больше не поддерживается: пока правило включено, конфигурацию применить не удастся"
 
@@ -3397,6 +3643,9 @@ msgstr "Новых соединений пока нет. Откройте сай
 
 msgid "No other marking rules found"
 msgstr "Другие правила маркировки не найдены"
+
+msgid "No probe nodes available"
+msgstr "Нет доступных узлов для проверки"
 
 msgid "No recovery needed"
 msgstr "Восстановление не требуется"
@@ -3449,6 +3698,9 @@ msgstr "не выбрано транзитное правило"
 msgid "No usable result"
 msgstr "Нет пригодного результата"
 
+msgid "No verified replacement"
+msgstr "Нет проверенного резерва"
+
 msgid "Node"
 msgstr "Узел"
 
@@ -3488,6 +3740,9 @@ msgstr "Недоступно для проверки"
 msgid "Not available in read-only mode."
 msgstr "Недоступно в режиме только для чтения."
 
+msgid "Not available: curl on the router has no HTTP/3"
+msgstr "Недоступно: curl на роутере без HTTP/3"
+
 msgid "Not available: this firmware has no procd-ujail. Install the procd-ujail package to use it"
 msgstr "Недоступно: в прошивке нет procd-ujail. Чтобы включить, установите пакет procd-ujail"
 
@@ -3499,6 +3754,9 @@ msgstr "Не проверено"
 
 msgid "Not checked yet"
 msgstr "Ещё не проверялось"
+
+msgid "Not confirmed"
+msgstr "Не подтверждено"
 
 msgid "Not delivered"
 msgstr "Не доставлено"
@@ -3608,6 +3866,9 @@ msgstr "наблюдение после изменения: %s"
 msgid "Observation passed"
 msgstr "Наблюдение пройдено"
 
+msgid "Observation policy"
+msgstr "Условие успеха"
+
 msgid "Observation stopped"
 msgstr "Наблюдение остановлено"
 
@@ -3628,6 +3889,9 @@ msgstr "Наблюдение остановлено: проверки пройд
 
 msgid "Observation stopped: the rule or its strategy was edited"
 msgstr "Наблюдение остановлено: правило или его стратегия изменены"
+
+msgid "Observation URLs and HTTP codes"
+msgstr "URL для наблюдения и коды HTTP"
 
 msgid "Observe only"
 msgstr "Только наблюдать"
@@ -3746,6 +4010,15 @@ msgstr "Необязательные значения здесь должны з
 msgid "Optional. An IP address or subnet sent to the upstream DNS servers with every query, so services with servers in many places answer with ones near you. Useful when DNS goes through a proxy or a public resolver. Leave empty to send nothing"
 msgstr "Необязательно. IP-адрес или подсеть, которые уходят вышестоящим DNS-серверам с каждым запросом, чтобы сервисы с серверами в разных местах отвечали ближайшими к вам. Полезно, когда DNS идёт через прокси или публичный резолвер. Оставьте пустым, чтобы ничего не отправлять"
 
+msgid "Optional. Merge these values into env on your computer to disable Claude Code metrics and error reporting. Keep your other settings."
+msgstr "Чтобы отключить метрики и отчёты об ошибках Claude Code, добавьте эти значения в env на компьютере. Сохраните остальные настройки."
+
+msgid "Optional. Set this value once on your computer to disable built-in Codex analytics. Separately configured OpenTelemetry exporters stay active."
+msgstr "Чтобы отключить встроенную аналитику Codex, задайте этот параметр на компьютере один раз. Отдельно настроенные экспортёры OpenTelemetry продолжат работу."
+
+msgid "Optional. Use a public file without tokens. After three failed scheduled checks, Prokop retests the whole rule in isolation. Applying a change requires two distinct sites."
+msgstr "Необязательно. Укажите общедоступный файл без токенов. После трёх неудачных плановых проверок подряд Prokop повторит изолированный подбор для всего правила. Для применения нужны два разных сайта."
+
 msgid "Original repositories could not be restored. Removal was cancelled before deleting packages."
 msgstr "Не удалось восстановить исходные репозитории. Удаление отменено до удаления пакетов."
 
@@ -3761,6 +4034,9 @@ msgstr "ещё %d: %s"
 msgid "Other event"
 msgstr "Другое событие"
 
+msgid "Outbound"
+msgstr "Выход"
+
 msgid "Outbound chain"
 msgstr "Цепочка выходов"
 
@@ -3769,6 +4045,9 @@ msgstr "Проверки исходящих подключений"
 
 msgid "Outbound checks need access to the Prokop configuration, which this role does not have."
 msgstr "Для проверки outbound нужен доступ к конфигурации Prokop, которого у этой роли нет."
+
+msgid "Outbound not confirmed"
+msgstr "Выход не подтверждён"
 
 msgid "outbounds must be a non-empty array of strings"
 msgstr "outbounds должен быть непустым массивом строк"
@@ -3925,6 +4204,9 @@ msgstr "Подготовка изменения"
 
 msgid "preparing the isolated check"
 msgstr "подготовка изолированной проверки"
+
+msgid "Preview changes"
+msgstr "Посмотреть изменения"
 
 msgid "Priority"
 msgstr "Приоритет"
@@ -4196,6 +4478,12 @@ msgstr "Провайдер"
 msgid "Proxy"
 msgstr "Прокси"
 
+msgid "Quarantine: %d s"
+msgstr "Карантин: %d с"
+
+msgid "QUIC"
+msgstr "QUIC"
+
 msgid "RAM"
 msgstr "ОЗУ"
 
@@ -4204,6 +4492,9 @@ msgstr "Применить заново"
 
 msgid "Reachable"
 msgstr "Доступно"
+
+msgid "Reachable, but the service answered %s instead of %s"
+msgstr "Доступен, но сервис ответил %s вместо %s"
 
 msgid "Read the rows marked for attention. Prokop changes none of these settings itself."
 msgstr "Посмотрите строки, отмеченные как требующие внимания. Сам Prokop ни одну из этих настроек не меняет."
@@ -4328,6 +4619,9 @@ msgstr "Удаление пользовательских настроек…"
 msgid "Repeat the check in two minutes to confirm."
 msgstr "Для подтверждения повторите проверку через две минуты."
 
+msgid "Request"
+msgstr "Запрос"
+
 msgid "Require a username and password for the local mixed proxy"
 msgstr "Требовать логин и пароль для локального смешанного прокси"
 
@@ -4375,6 +4669,9 @@ msgstr "Перезапуск Prokop"
 
 msgid "Restore"
 msgstr "Восстановить"
+
+msgid "Restore changed options"
+msgstr "Вернуть изменённые параметры"
 
 msgid "Restore configuration snapshot?"
 msgstr "Восстановить снимок конфигурации?"
@@ -4472,6 +4769,9 @@ msgstr "Хранение"
 msgid "Retention limits saved"
 msgstr "Лимиты хранения сохранены"
 
+msgid "Retesting triggered"
+msgstr "Запущен повторный подбор"
+
 msgid "Retired rule sets"
 msgstr "Выведенные наборы правил"
 
@@ -4526,6 +4826,9 @@ msgstr "Маршрутизировать основные DNS-запросы ч�
 msgid "Route requests to this DNS server through another section."
 msgstr "Направлять запросы к этому DNS-серверу через другую секцию."
 
+msgid "Route the selected services through this proxy for all devices. Put profile rules first. Requires the VPN kill-switch and client DNS interception. Uses FakeIP and blocks UDP for these domains, including the web apps. Private DNS, other services, account details and device location can still reveal your location."
+msgstr "Выбранные сервисы на всех устройствах пойдут через этот прокси. Поместите правила с профилями в начало списка. Включите VPN kill-switch и перехват DNS клиентов. Для доменов профиля, включая веб-версии, Prokop использует FakeIP и блокирует UDP. Сторонний DNS, другие сервисы, данные аккаунта и геолокация устройства могут выдать местоположение."
+
 msgid "Router clock"
 msgstr "Часы роутера"
 
@@ -4546,6 +4849,9 @@ msgstr "Не удалось выполнить проверку FakeIP на ро
 
 msgid "Router kernel route"
 msgstr "Маршрут ядра роутера"
+
+msgid "Router probes and node checks"
+msgstr "Проверка маршрута с роутера и проверка узлов"
 
 msgid "Routing"
 msgstr "Маршрутизация"
@@ -4585,6 +4891,9 @@ msgstr "Правило не рассчитано"
 
 msgid "Rule payload"
 msgstr "Данные правила"
+
+msgid "Rule scenarios"
+msgstr "Сценарии правил"
 
 msgid "Rule set"
 msgstr "Набор правил"
@@ -4649,6 +4958,9 @@ msgstr "Сохраните и примените настройки с вклю�
 msgid "Save current configuration"
 msgstr "Сохранить текущую конфигурацию"
 
+msgid "Save scenario"
+msgstr "Сохранить сценарий"
+
 msgid "Saved, service stopped"
 msgstr "Сохранено, служба остановлена"
 
@@ -4660,6 +4972,9 @@ msgstr "Снижает нагрузку на процессор роутера �
 
 msgid "Saving URLTest settings…"
 msgstr "Сохранение настроек URLTest…"
+
+msgid "Scenario name"
+msgstr "Название сценария"
 
 msgid "Scheduled jobs update"
 msgstr "Обновление расписания заданий"
@@ -4829,6 +5144,9 @@ msgstr "Серверный outbound должен содержать непуст
 msgid "Server outbound must contain a numeric server_port from 1 to 65535"
 msgstr "Серверный outbound должен содержать числовой server_port от 1 до 65535"
 
+msgid "Server unavailable"
+msgstr "Сервер недоступен"
+
 msgid "server_port must be a number from 1 to 65535"
 msgstr "server_port должен быть числом от 1 до 65535"
 
@@ -4855,6 +5173,9 @@ msgstr "Запуск службы"
 
 msgid "set %s: %s"
 msgstr "задать %s: %s"
+
+msgid "Set a large file path and a rate from 1 to 100000000 bytes/s."
+msgstr "Укажите путь к большому файлу и скорость от 1 до 100000000 байт/с."
 
 msgid "Setting"
 msgstr "Параметр"
@@ -4930,6 +5251,9 @@ msgstr "Версия Sing-box совместима (новее 1.12.4)"
 
 msgid "Site, IP, device or rule"
 msgstr "Сайт, IP, устройство или правило"
+
+msgid "Slow transfer"
+msgstr "Низкая скорость загрузки"
 
 msgid "Smart Detect"
 msgstr "Smart Detect"
@@ -5023,6 +5347,9 @@ msgstr "Стабильность"
 
 msgid "Stable"
 msgstr "Стабильно"
+
+msgid "Stable Priority switching"
+msgstr "Устойчивое переключение Priority"
 
 msgid "Standalone ByeDPI autostart is enabled"
 msgstr "Автозапуск отдельной службы ByeDPI включен"
@@ -5177,6 +5504,9 @@ msgstr "Успешно"
 msgid "Successful"
 msgstr "Успешно"
 
+msgid "Successful checks before recovery"
+msgstr "Успешных проверок подряд для возврата"
+
 msgid "Support"
 msgstr "Поддержка"
 
@@ -5216,6 +5546,9 @@ msgstr "Цель удалена"
 msgid "Target saved"
 msgstr "Цель сохранена"
 
+msgid "Target unavailable"
+msgstr "Цель недоступна"
+
 msgid "Targets"
 msgstr "Цели"
 
@@ -5228,8 +5561,23 @@ msgstr "Цели вне DPI-правил (%d)"
 msgid "TB"
 msgstr "ТБ"
 
+msgid "TCP and TLS established"
+msgstr "TCP и TLS установлены"
+
 msgid "TCP connection"
 msgstr "Подключение для TCP"
+
+msgid "TCP connection refused"
+msgstr "TCP-соединение отклонено"
+
+msgid "TCP connection timed out"
+msgstr "Таймаут TCP-соединения"
+
+msgid "TCP established, TLS failed"
+msgstr "TCP установлено, TLS не удался"
+
+msgid "TCP established, TLS timed out"
+msgstr "TCP установлено, таймаут TLS"
 
 msgid "TCP MD5 signature"
 msgstr "Подпись TCP MD5"
@@ -5408,6 +5756,9 @@ msgstr "Clash API sing-box не вернул список прокси."
 msgid "The Clash API of sing-box is not reachable."
 msgstr "Clash API sing-box недоступен."
 
+msgid "The client IP only affects the calculation. A missing connection does not prove direct access."
+msgstr "IP клиента влияет только на расчёт. Отсутствие записи о соединении не подтверждает прямой выход."
+
 msgid "The confidence of the recommendation is below the policy minimum."
 msgstr "Уверенность рекомендации ниже минимума политики."
 
@@ -5440,6 +5791,9 @@ msgstr "Секция подключения больше не существуе
 
 msgid "The connection to the router may drop for a moment while Prokop is installed and restarted; the progress is kept and the page picks it up again."
 msgstr "Пока Prokop устанавливается и перезапускается, связь с роутером может ненадолго пропасть: ход обновления сохраняется, и страница подхватит его снова."
+
+msgid "The connections of sing-box did not single out this request. A real address alone does not prove that the request went past the proxy."
+msgstr "Среди соединений sing-box этот запрос однозначно не найден. Реальный адрес сам по себе не доказывает, что запрос прошёл мимо прокси."
 
 msgid "The current strategy is already the best."
 msgstr "Текущая стратегия уже лучшая."
@@ -5474,6 +5828,9 @@ msgstr "прямой прокси"
 msgid "The DNS answer is replaced"
 msgstr "Ответ DNS подменён"
 
+msgid "The DNS list is incomplete. Previous blocks and privacy domains are retained. {detail}"
+msgstr "Список DNS неполный. Прежние блокировки и домены профиля сохранены. {detail}"
+
 msgid "The DNS server must be an IPv4 address."
 msgstr "DNS-сервер должен быть IPv4-адресом."
 
@@ -5482,6 +5839,9 @@ msgstr "DNS-сервер вернул адрес, которого нет у п�
 
 msgid "The domain could not be resolved; the result is inconclusive."
 msgstr "Домен не удалось разрешить, результат неоднозначный."
+
+msgid "The download limit must cover the minimum response size."
+msgstr "Лимит загрузки должен быть не меньше минимального размера ответа."
 
 msgid "The downloaded TorrServer does not match its published checksum; nothing was installed"
 msgstr "Скачанный TorrServer не совпадает с опубликованной контрольной суммой; ничего не установлено"
@@ -5684,6 +6044,9 @@ msgstr "Достигнуто максимальное число целей."
 msgid "the mixed proxy of rule %s"
 msgstr "mixed proxy правила %s"
 
+msgid "The name does not resolve on the router"
+msgstr "Имя не разрешается на роутере"
+
 msgid "The name does not resolve on the router, so no rule can open it. Check the DNS results above."
 msgstr "Имя не разрешается на роутере, поэтому ни одно правило его не откроет. Посмотрите результат DNS выше."
 
@@ -5725,6 +6088,9 @@ msgstr "Предыдущее автоматическое изменение е�
 
 msgid "the previous DNS block list stays in place"
 msgstr "предыдущий список блокировки DNS остаётся"
+
+msgid "The profile applies to every device and port. Remove the device and port filters or use another rule."
+msgstr "Профиль действует для всех устройств и портов. Уберите фильтры устройств и портов или используйте отдельное правило."
 
 msgid "The profile list could not be saved; the snapshot is kept in History."
 msgstr "Не удалось сохранить список профилей; снимок сохранён в Истории."
@@ -5801,6 +6167,9 @@ msgstr "Маршрут рассчитывается по конфигураци�
 msgid "the route of an IPv6 address is not calculated"
 msgstr "маршрут для адреса IPv6 не рассчитывается"
 
+msgid "The router asks several addresses of the service, each on its own path, and checks the HTTP code against the codes that confirm the service. No key or cookie is sent and the node of a rule is not switched."
+msgstr "Роутер запрашивает несколько адресов сервиса, каждый по своему пути, и сравнивает код HTTP с кодами, которые подтверждают работу сервиса. Ключи и cookies не передаются, узел правила не переключается."
+
 msgid "The router clock is behind (earlier than the release of this version). Autotune measures, applies and judges nothing until NTP sets the time."
 msgstr "Часы роутера отстают (показывают время раньше выхода этой версии). Пока NTP не установит время, автоподбор ничего не замеряет, не применяет и не оценивает."
 
@@ -5839,6 +6208,9 @@ msgstr "Роутер не сообщает этапы этого действи�
 
 msgid "The router does not route this address through FakeIP, so Prokop cannot check a strategy change for it."
 msgstr "Роутер направляет этот адрес не через FakeIP, поэтому Prokop не может проверить для него смену стратегии."
+
+msgid "The router management service is unavailable."
+msgstr "Служба управления роутером недоступна."
 
 msgid "The router rejected this check"
 msgstr "Роутер отклонил эту проверку"
@@ -5906,6 +6278,9 @@ msgstr "Выбранное подключение нельзя проверит�
 msgid "The selected connection does not work for this domain either; no change is recommended."
 msgstr "Через выбранное подключение домен тоже недоступен, изменения не рекомендуются."
 
+msgid "The selected group is missing or permits a direct fallback."
+msgstr "Выбранная группа удалена или допускает резервный прямой выход."
+
 msgid "The selected section cannot be used here. Choose another section."
 msgstr "Выбранную секцию нельзя использовать здесь. Выберите другую секцию."
 
@@ -5926,6 +6301,12 @@ msgstr "Ответ сервера не удалось разобрать"
 
 msgid "The server's address could not be found through the bootstrap DNS servers"
 msgstr "Не удалось найти адрес сервера через Bootstrap DNS-серверы"
+
+msgid "The service check did not complete. Try again."
+msgstr "Проверка сервиса не завершилась. Попробуйте ещё раз."
+
+msgid "The service did not answer"
+msgstr "Сервис не ответил"
 
 msgid "the service is busy"
 msgstr "служба занята"
@@ -6095,6 +6476,9 @@ msgstr "Адрес использует http:// через интернет: с�
 msgid "This browser could not reach the check service, so FakeIP for devices is not proven either way."
 msgstr "Этот браузер не смог обратиться к сервису проверки, поэтому работа FakeIP для устройств не доказана ни в одну сторону."
 
+msgid "This change conflicts with a kill-switch."
+msgstr "Изменение несовместимо с kill-switch."
+
 msgid "This does not look like a bot token (123456789:ABC…)"
 msgstr "Это не похоже на токен бота (123456789:ABC…)"
 
@@ -6224,6 +6608,9 @@ msgstr "tiny"
 msgid "TLS fragmentation"
 msgstr "Фрагментация TLS"
 
+msgid "TLS handshake timed out"
+msgstr "Таймаут TLS-рукопожатия"
+
 msgid "TLS or certificate error"
 msgstr "Ошибка TLS или сертификата"
 
@@ -6317,6 +6704,12 @@ msgstr "Трафик идёт через роутер без Prokop."
 msgid "Traffic of the rules does not reach sing-box, so connections through rules fail."
 msgstr "Трафик правил не доходит до sing-box, поэтому соединения через правила не работают."
 
+msgid "Transfer interrupted"
+msgstr "Загрузка прервана"
+
+msgid "Transfer quality is unknown"
+msgstr "Качество загрузки неизвестно"
+
 msgid "Transfers are cut after the first 16-20 KB"
 msgstr "Загрузка обрывается после первых 16–20 КБ"
 
@@ -6334,6 +6727,9 @@ msgstr "TTL не может быть больше 2147483647 секунд"
 
 msgid "TTL value cannot be empty"
 msgstr "Значение TTL не может быть пустым"
+
+msgid "Turn off the privacy profile before changing the action of this rule."
+msgstr "Отключите профиль приватности перед сменой действия правила."
 
 msgid "Turn on"
 msgstr "Включить"
@@ -6368,11 +6764,17 @@ msgstr "Не удалось проверить стратегию NFQWS2 чер�
 msgid "Unavailability timeout"
 msgstr "Таймаут недоступности"
 
+msgid "Unavailable"
+msgstr "Недоступно"
+
 msgid "Unavailable: needs sing-box-extended %s or newer, the installed sing-box is %s."
 msgstr "Недоступно: нужен sing-box-extended %s или новее, установлен sing-box %s."
 
 msgid "Unavailable: TLS spoof needs sing-box %s or newer, the installed sing-box is %s."
 msgstr "Недоступно: для подмены TLS нужен sing-box %s или новее, установлен sing-box %s."
+
+msgid "Unconfirmed route"
+msgstr "Маршрут не подтверждён"
 
 msgid "Under observation: %d of %d checks passed"
 msgstr "Под наблюдением: пройдено проверок %d из %d"
@@ -6382,6 +6784,9 @@ msgstr "Неожиданный аргумент стратегии ByeDPI: %s"
 
 msgid "Unexpected failure"
 msgstr "Непредвиденная ошибка"
+
+msgid "Unexpected HTTP status"
+msgstr "Неожиданный код HTTP"
 
 msgid "Unexpected Prokop-managed ciadpi runtime is running"
 msgstr "Обнаружен лишний ciadpi Prokop"
@@ -6419,8 +6824,14 @@ msgstr "Неизвестный флаг NFQWS."
 msgid "Unknown NFQWS2 flag."
 msgstr "Неизвестный флаг NFQWS2."
 
+msgid "Unknown privacy profile"
+msgstr "Неизвестный профиль приватности"
+
 msgid "unknown reason"
 msgstr "причина неизвестна"
+
+msgid "Unknown result"
+msgstr "Неизвестный результат"
 
 msgid "Unspecified IP address is not allowed"
 msgstr "Неуказанный IP-адрес не разрешён"
@@ -6433,6 +6844,9 @@ msgstr "Без обхода нестабильно; найдена стабил�
 
 msgid "Up to 8 domains; exactly these are checked."
 msgstr "До 8 доменов; проверяются именно они."
+
+msgid "Up to five targets, e.g. https://example.org/file 200,206. Run in Diagnostics. Priority and URLTest selection stays unchanged."
+msgstr "До пяти адресов, например https://example.org/file 200,206. Запуск в разделе «Диагностика». Проверка не меняет выбор Priority и URLTest."
 
 msgid "Update"
 msgstr "Обновить"
@@ -6514,6 +6928,9 @@ msgstr "Учитывать при переключении"
 
 msgid "Use Prokop"
 msgstr "Использовать Prokop"
+
+msgid "Use remote proxy servers only. Remove network interfaces from this rule."
+msgstr "Используйте только удалённые прокси. Уберите сетевые интерфейсы из этого правила."
 
 msgid "Use sing-box duration format like 10s, 1m or 2m30s"
 msgstr "Используйте формат длительности sing-box, например 10s, 1m или 2m30s"
@@ -6677,8 +7094,14 @@ msgstr "С другим действием правило не может исп
 msgid "Working…"
 msgstr "Выполняется…"
 
+msgid "Works"
+msgstr "Работает"
+
 msgid "Works without bypass."
 msgstr "Работает без обхода."
+
+msgid "Works, HTTP %s"
+msgstr "Работает, HTTP %s"
 
 msgid "Write the header as Name: value"
 msgstr "Запишите заголовок в виде Имя: значение"
@@ -6766,315 +7189,3 @@ msgstr "sing-box outbound для Zapret2 не настроен"
 
 msgid "ZB"
 msgstr "ЗБ"
-
-msgid "Application check failed"
-msgstr "Прикладная проверка не пройдена"
-
-msgid "Application check interval, seconds"
-msgstr "Интервал прикладных проверок, с"
-
-msgid "Application quarantine, seconds"
-msgstr "Карантин после отказа, с"
-
-msgid "Available fallback"
-msgstr "Доступный резерв"
-
-msgid "Check at least two different sites of this rule."
-msgstr "Проверьте хотя бы два разных сайта этого правила."
-
-msgid "Count consecutive checks and verify the replacement before switching. The limits do not prevent failover when the server is unreachable."
-msgstr "Учитывать последовательные результаты и проверять резерв до переключения. Если сервер недоступен, ограничения не помешают перейти на резерв."
-
-msgid "Download limit reached"
-msgstr "Достигнут лимит загрузки"
-
-msgid "Failures before switching"
-msgstr "Неудач подряд до переключения"
-
-msgid "Failures: %d"
-msgstr "Неудач подряд: %d"
-
-msgid "First selection"
-msgstr "Первичный выбор"
-
-msgid "Higher priority"
-msgstr "Более высокий приоритет"
-
-msgid "Hourly limit reached"
-msgstr "Достигнут лимит переключений в час"
-
-msgid "Insufficient data"
-msgstr "Недостаточно данных"
-
-msgid "Lower latency"
-msgstr "Меньшая задержка"
-
-msgid "Maximum download per check, bytes"
-msgstr "Лимит загрузки за проверку, байт"
-
-msgid "Maximum switches per hour"
-msgstr "Максимум переключений в час"
-
-msgid "Minimum hold time"
-msgstr "Минимальное время удержания"
-
-msgid "Minimum time on a server, seconds"
-msgstr "Минимальное время на сервере, с"
-
-msgid "Minimum transfer rate, bytes/s"
-msgstr "Минимальная скорость загрузки, байт/с"
-
-msgid "Monitoring the current strategy"
-msgstr "Наблюдаем за текущей стратегией"
-
-msgid "No verified replacement"
-msgstr "Нет проверенного резерва"
-
-msgid "Optional. Use a public file without tokens. After three failed scheduled checks, Prokop retests the whole rule in isolation. Applying a change requires two distinct sites."
-msgstr "Необязательно. Укажите общедоступный файл без токенов. После трёх неудачных плановых проверок подряд Prokop повторит изолированный подбор для всего правила. Для применения нужны два разных сайта."
-
-msgid "Quarantine: %d s"
-msgstr "Карантин: %d с"
-
-msgid "Retesting triggered"
-msgstr "Запущен повторный подбор"
-
-msgid "Server unavailable"
-msgstr "Сервер недоступен"
-
-msgid "Set a large file path and a rate from 1 to 100000000 bytes/s."
-msgstr "Укажите путь к большому файлу и скорость от 1 до 100000000 байт/с."
-
-msgid "Slow transfer"
-msgstr "Низкая скорость загрузки"
-
-msgid "Stable Priority switching"
-msgstr "Устойчивое переключение Priority"
-
-msgid "Successful checks before recovery"
-msgstr "Успешных проверок подряд для возврата"
-
-msgid "Target unavailable"
-msgstr "Цель недоступна"
-
-msgid "The download limit must cover the minimum response size."
-msgstr "Лимит загрузки должен быть не меньше минимального размера ответа."
-
-msgid "Transfer interrupted"
-msgstr "Загрузка прервана"
-
-msgid "Transfer quality is unknown"
-msgstr "Качество загрузки неизвестно"
-
-msgid "Unconfirmed route"
-msgstr "Маршрут не подтверждён"
-
-msgid "Unexpected HTTP status"
-msgstr "Неожиданный код HTTP"
-
-msgid "Unknown result"
-msgstr "Неизвестный результат"
-
-msgid "Another enabled rule already protects this service. Choose one rule per service."
-msgstr "Этот сервис уже защищён другим включённым правилом. Выберите одно правило для каждого сервиса."
-
-msgid "Choose a supported privacy profile or explicitly turn it off."
-msgstr "Выберите поддерживаемый профиль или отключите защиту для этого правила."
-
-msgid "Claude and Codex privacy"
-msgstr "Приватность Claude и Codex"
-
-msgid "Clear EDNS Client Subnet in DNS settings before enabling this profile."
-msgstr "Перед включением профиля очистите поле «EDNS Client Subnet» в настройках DNS."
-
-msgid "Could not save all privacy domains for offline DNS protection. {detail}"
-msgstr "Не удалось сохранить все домены профиля для блокировки DNS при остановке Prokop. {detail}"
-
-msgid "Disable resolve_real_ip_for_routing in this rule before enabling the profile."
-msgstr "Перед включением профиля отключите параметр resolve_real_ip_for_routing у этого правила."
-
-msgid "Enable the VPN kill-switch for this privacy profile."
-msgstr "Включите VPN kill-switch для этого профиля."
-
-msgid "Keep client DNS interception enabled while a Claude or Codex privacy profile is active."
-msgstr "Пока действует профиль Claude или Codex, оставьте перехват DNS клиентов включённым."
-
-msgid "Leave EDNS Client Subnet empty while a Claude or Codex privacy profile is enabled."
-msgstr "Пока действует профиль Claude или Codex, оставьте поле «EDNS Client Subnet» пустым."
-
-msgid "Let Prokop manage dnsmasq while a Claude or Codex privacy profile is enabled."
-msgstr "Пока действует профиль Claude или Codex, разрешите Prokop управлять dnsmasq."
-
-msgid "Let Prokop manage dnsmasq. In Settings → Network, set Intercept client DNS to When a rule has the kill-switch or Always."
-msgstr "Разрешите Prokop управлять dnsmasq. В разделе «Настройки → Сеть» для «Перехват DNS клиентов» выберите «Когда у правила включён kill-switch» или «Всегда»."
-
-msgid "Move this rule above ordinary rules before enabling the profile. Save a new rule with the profile off first."
-msgstr "Переместите это правило выше обычных правил. Новое правило сначала сохраните с отключённым профилем."
-
-msgid "Optional. Merge these values into env on your computer to disable Claude Code metrics and error reporting. Keep your other settings."
-msgstr "Чтобы отключить метрики и отчёты об ошибках Claude Code, добавьте эти значения в env на компьютере. Сохраните остальные настройки."
-
-msgid "Optional. Set this value once on your computer to disable built-in Codex analytics. Separately configured OpenTelemetry exporters stay active."
-msgstr "Чтобы отключить встроенную аналитику Codex, задайте этот параметр на компьютере один раз. Отдельно настроенные экспортёры OpenTelemetry продолжат работу."
-
-msgid "Route the selected services through this proxy for all devices. Put profile rules first. Requires the VPN kill-switch and client DNS interception. Uses FakeIP and blocks UDP for these domains, including the web apps. Private DNS, other services, account details and device location can still reveal your location."
-msgstr "Выбранные сервисы на всех устройствах пойдут через этот прокси. Поместите правила с профилями в начало списка. Включите VPN kill-switch и перехват DNS клиентов. Для доменов профиля, включая веб-версии, Prokop использует FakeIP и блокирует UDP. Сторонний DNS, другие сервисы, данные аккаунта и геолокация устройства могут выдать местоположение."
-
-msgid "The DNS list is incomplete. Previous blocks and privacy domains are retained. {detail}"
-msgstr "Список DNS неполный. Прежние блокировки и домены профиля сохранены. {detail}"
-
-msgid "The profile applies to every device and port. Remove the device and port filters or use another rule."
-msgstr "Профиль действует для всех устройств и портов. Уберите фильтры устройств и портов или используйте отдельное правило."
-
-msgid "Turn off the privacy profile before changing the action of this rule."
-msgstr "Отключите профиль приватности перед сменой действия правила."
-
-msgid "Unknown privacy profile"
-msgstr "Неизвестный профиль приватности"
-
-msgid "Use remote proxy servers only. Remove network interfaces from this rule."
-msgstr "Используйте только удалённые прокси. Уберите сетевые интерфейсы из этого правила."
-
-msgid "Domain address mode"
-msgstr "Режим адресации доменов"
-
-msgid "Native (real IP addresses)"
-msgstr "Native (реальные IP-адреса)"
-
-msgid "Native uses real IPs with router DNS. Lists, device filters and VPN kill-switch are supported. Shared IPs may affect other sites. Port filters and privacy profiles require FakeIP."
-msgstr "Native возвращает реальные IP через DNS роутера. Поддерживаются списки, фильтры устройств и VPN kill-switch. Общие IP могут влиять на другие сайты. Для фильтров портов и профилей приватности нужен FakeIP."
-
-msgid "Native requires router DNS and cannot be combined with a privacy profile."
-msgstr "Для Native нужен DNS роутера. Режим несовместим с профилем приватности."
-
-msgid "All targets must pass"
-msgstr "Успешны все проверки"
-
-msgid "Apply scenario"
-msgstr "Применить сценарий"
-
-msgid "At least one target must pass"
-msgstr "Достаточно одной успешной проверки"
-
-msgid "Automatic return"
-msgstr "Автоматический возврат"
-
-msgid "Check HTTPS and QUIC"
-msgstr "Проверить HTTPS и QUIC"
-
-msgid "Check targets"
-msgstr "Проверить адреса"
-
-msgid "Client IP (calculation only)"
-msgstr "IP клиента (только для расчёта)"
-
-msgid "Delete scenario"
-msgstr "Удалить сценарий"
-
-msgid "Enable node probe and set observation URLs in the rule. Priority and URLTest continue using their own checks."
-msgstr "Включите проверку узла и укажите URL в правиле. Priority и URLTest продолжат использовать свои проверки."
-
-msgid "Keep group"
-msgstr "Сохранить группу"
-
-msgid "Keep state"
-msgstr "Сохранить состояние"
-
-msgid "Load nodes"
-msgstr "Загрузить узлы"
-
-msgid "Manual return"
-msgstr "Ручной возврат"
-
-msgid "New scenario"
-msgstr "Новый сценарий"
-
-msgid "No probe nodes available"
-msgstr "Нет доступных узлов для проверки"
-
-msgid "Observation URLs and HTTP codes"
-msgstr "URL для наблюдения и коды HTTP"
-
-msgid "Observation policy"
-msgstr "Условие успеха"
-
-msgid "Outbound not confirmed"
-msgstr "Выход не подтверждён"
-
-msgid "Preview changes"
-msgstr "Посмотреть изменения"
-
-msgid "Restore changed options"
-msgstr "Вернуть изменённые параметры"
-
-msgid "Router probes and node checks"
-msgstr "Проверка маршрута с роутера и проверка узлов"
-
-msgid "Rule scenarios"
-msgstr "Сценарии правил"
-
-msgid "Save scenario"
-msgstr "Сохранить сценарий"
-
-msgid "Scenario name"
-msgstr "Название сценария"
-
-msgid "The client IP only affects the calculation. A missing connection does not prove direct access."
-msgstr "IP клиента влияет только на расчёт. Отсутствие записи о соединении не подтверждает прямой выход."
-
-msgid "Unavailable"
-msgstr "Недоступно"
-
-msgid "Up to five targets, e.g. https://example.org/file 200,206. Run in Diagnostics. Priority and URLTest selection stays unchanged."
-msgstr "До пяти адресов, например https://example.org/file 200,206. Запуск в разделе «Диагностика». Проверка не меняет выбор Priority и URLTest."
-
-msgid "Collect for 5 minutes"
-msgstr "Собирать 5 минут"
-
-msgid "Device address"
-msgstr "Адрес устройства"
-
-msgid "Flows"
-msgstr "Потоки"
-
-msgid "Last activity"
-msgstr "Последняя активность"
-
-msgid "Limit reached"
-msgstr "Достигнут лимит"
-
-msgid "Domain traffic · sampled sing-box connections only. Short flows may be missed. Keep this page open."
-msgstr "Трафик доменов по выборке соединений sing-box. Короткие потоки могут не попасть в выборку. Оставьте страницу открытой."
-
-msgid "A changed setting was edited again. Resolve the conflict before restoring."
-msgstr "Параметр изменён после запуска сценария. Устраните конфликт перед возвратом."
-
-msgid "Configuration changed. Preview again."
-msgstr "Конфигурация изменилась. Проверьте изменения ещё раз."
-
-msgid "Apply pending changes or wait for tuning to finish."
-msgstr "Примените отложенные изменения или дождитесь завершения настройки."
-
-msgid "The selected group is missing or permits a direct fallback."
-msgstr "Выбранная группа удалена или допускает резервный прямой выход."
-
-msgid "This change conflicts with a kill-switch."
-msgstr "Изменение несовместимо с kill-switch."
-
-msgid "The router management service is unavailable."
-msgstr "Служба управления роутером недоступна."
-
-msgid "No changes"
-msgstr "Нет изменений"
-
-msgid "Missing or duplicate rule"
-msgstr "Правило отсутствует или указано дважды"
-
-msgid "Name already used or scenario limit reached"
-msgstr "Имя занято или достигнут лимит сценариев"
-
-msgid "Outbound"
-msgstr "Выход"
-
-msgid "Default"
-msgstr "По умолчанию"

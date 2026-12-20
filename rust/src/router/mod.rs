@@ -29,6 +29,7 @@ mod updates;
 mod failover;
 mod fw_watch;
 mod initd;
+mod ip_command;
 mod killswitch;
 mod lifecycle;
 mod lock;
@@ -101,6 +102,7 @@ fn handler(module: &str) -> Option<Handler> {
         "diagnostics/health" => diagnostics::health_status,
         "core/clock" => diagnostics::clock::action,
         "diagnostics/connectivity" => diagnostics::connectivity::action,
+        "diagnostics/service_probe" => diagnostics::service_probe::action,
         "diagnostics/environment" => diagnostics::environment::action,
         "diagnostics/traffic" => diagnostics::traffic::action,
         "diagnostics/alice" => diagnostics::alice::action,

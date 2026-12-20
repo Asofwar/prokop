@@ -8,15 +8,6 @@ fn valid(name: &str) -> bool {
             .next()
             .is_some_and(|label| label.len() >= 2 && label.bytes().any(|c| c.is_ascii_alphabetic()))
 }
-fn dns(name: &str) -> String {
-    for kind in ["A", "AAAA"] {
-        let raw = output("dig", &["+short", "+time=2", "+tries=1", name, kind]);
-        if !raw.is_empty() {
-            return raw;
-        }
-    }
-    String::new()
-}
 fn device(s: &str) -> Option<&str> {
     let mut words = s.split_whitespace();
     words.find(|w| *w == "dev")?;
@@ -97,7 +88,7 @@ pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     } else if mode == "fixture" {
         arg(args, 5).into()
     } else {
-        dns(name)
+        observed::resolve(name).unwrap_or_default()
     };
     let ip = resolved
         .lines()
@@ -110,7 +101,7 @@ pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
         arg(args, 6).into()
     } else {
         output(
-            "ip",
+            ip_command::read_only(),
             &[
                 if ip.contains(':') { "-6" } else { "-4" },
                 "route",
@@ -134,8 +125,8 @@ pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
             r["error"] = "dns_failed".into()
         } else {
             r["dns"]["kind"] = if t.fakeip { "FakeIP" } else { "IP" }.into();
-            r["https"] = observed::request(router, name, ip, false);
-            r["quic"] = observed::request(router, name, ip, true);
+            r["https"] = observed::request(router, name, ip, false, &observed::ROOT);
+            r["quic"] = observed::request(router, name, ip, true, &observed::ROOT);
         }
     }
     println!("{}", json_text(&r));

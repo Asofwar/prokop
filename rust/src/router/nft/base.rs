@@ -221,6 +221,14 @@ pub(super) fn build(data: &Value, mode: &str, argv: &[&str]) -> Result<()> {
             settings.on("exclude_ntp")
         },
     };
+    // A failed route check must leave the currently active nft table intact.
+    if full {
+        log("debug", "Building nftables runtime model");
+        require(route::action(
+            "ensure-tproxy-route-rule",
+            &[argv[0], p.mark],
+        ))?;
+    }
     if mode == "nft-rebuild-runtime-from-uci" {
         log("debug", "Applying nftables runtime rules");
         let staging = !env_or("PROKOP_NFT_BATCH_FILE", "").is_empty();
@@ -230,13 +238,6 @@ pub(super) fn build(data: &Value, mode: &str, argv: &[&str]) -> Result<()> {
         if staging || guard::table_present(args[0]) {
             nft.emit("delete", "table", &[])?;
         }
-    }
-    if full {
-        log("debug", "Building nftables runtime model");
-        require(route::action(
-            "ensure-tproxy-route-rule",
-            &[argv[0], p.mark],
-        ))?;
     }
     nft.base(&p, settings, &base)?;
     if full {

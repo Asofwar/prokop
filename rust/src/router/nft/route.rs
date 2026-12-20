@@ -6,6 +6,7 @@ const TABLE: &str = "105";
 const PRIORITY: &str = "105";
 
 struct Routes<'a> {
+    program: &'a str,
     table: &'a str,
     mark: &'a str,
     registry: String,
@@ -71,7 +72,7 @@ impl Routes<'_> {
         } else {
             vec!["route", "list", "table", self.table]
         };
-        output("ip", &args).lines().any(|s| {
+        output(self.program, &args).lines().any(|s| {
             let line = s.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
             if six {
                 (line.contains("local ::") || line.contains("local default"))
@@ -85,7 +86,10 @@ impl Routes<'_> {
     fn marking(&self, six: bool, foreign: bool) -> bool {
         let names = self.names();
         let expected = num(self.mark);
-        let mut cmd = command("ip", &[if six { "-6" } else { "-4" }, "rule", "list"]);
+        let mut cmd = command(
+            self.program,
+            &[if six { "-6" } else { "-4" }, "rule", "list"],
+        );
         if !foreign {
             cmd.stderr(Stdio::inherit());
         }
@@ -119,7 +123,7 @@ impl Routes<'_> {
 
     fn change_rule(&self, six: bool, op: &str) -> bool {
         run(
-            "ip",
+            self.program,
             &[
                 if six { "-6" } else { "-4" },
                 "rule",
@@ -167,7 +171,7 @@ impl Routes<'_> {
                     self.table,
                 ]
             };
-            if !run("ip", &args) && !self.route(six) {
+            if !run(self.program, &args) && !self.route(six) {
                 log(
                     "fatal",
                     &format!("Failed to add {ip} route for tproxy. Aborted."),
@@ -210,9 +214,9 @@ impl Routes<'_> {
                 continue;
             }
             ok &= if six {
-                run("ip", &["-6", "route", "flush", "table", self.table])
+                run(self.program, &["-6", "route", "flush", "table", self.table])
             } else {
-                run("ip", &["route", "flush", "table", self.table])
+                run(self.program, &["route", "flush", "table", self.table])
             };
         }
         ok
@@ -220,7 +224,21 @@ impl Routes<'_> {
 }
 
 pub(super) fn action(mode: &str, args: &[&str]) -> bool {
+    let ip = ip_command::resolve();
+    if mode == "ensure-tproxy-route-rule" {
+        if let Err(reason) = ip.check() {
+            log("fatal", &reason);
+            return false;
+        }
+    } else if mode == "remove-tproxy-route-rule" && ip.path().is_none() {
+        log(
+            "warn",
+            &format!("{} Prokop's routing rule stays in place.", ip.describe()),
+        );
+        return false;
+    }
     let r = Routes {
+        program: ip.path().unwrap_or("ip"),
         table: arg(args, 0),
         mark: arg(args, 1),
         registry: if !arg(args, 2).is_empty() {

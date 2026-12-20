@@ -311,7 +311,7 @@ fn runtime(router: &Router) -> Result<Value> {
     if !settings.on("alice_mode_enabled") {
         return Ok(Value::Null);
     }
-    let neigh = parsed(&output("ip", &["-j", "neigh", "show"]));
+    let neigh = parsed(&output(ip_command::read_only(), &["-j", "neigh", "show"]));
     let leases = fs::read_to_string(env_or("PROKOP_DHCP_LEASES_FILE", "/tmp/dhcp.leases")).ok();
     let mut dumps = Vec::new();
     let mut sections = Vec::new();

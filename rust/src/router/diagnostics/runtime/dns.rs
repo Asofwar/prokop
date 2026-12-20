@@ -11,18 +11,21 @@ fn device(router: &Router, interface: &str) -> String {
     if !address.is_empty() {
         return address;
     }
-    output("ip", &["-4", "addr", "show", "dev", interface])
-        .lines()
-        .find_map(|line| {
-            let ip = line
-                .trim()
-                .strip_prefix("inet ")?
-                .trim_start()
-                .split_once('/')?
-                .0;
-            ip.parse::<Ipv4Addr>().ok().map(|addr| addr.to_string())
-        })
-        .unwrap_or_default()
+    output(
+        ip_command::read_only(),
+        &["-4", "addr", "show", "dev", interface],
+    )
+    .lines()
+    .find_map(|line| {
+        let ip = line
+            .trim()
+            .strip_prefix("inet ")?
+            .trim_start()
+            .split_once('/')?
+            .0;
+        ip.parse::<Ipv4Addr>().ok().map(|addr| addr.to_string())
+    })
+    .unwrap_or_default()
 }
 fn available(router: &Router, cfg: &Value) -> bool {
     let responds = |ip: &str| {

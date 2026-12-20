@@ -56,7 +56,7 @@ while IFS= read -r file; do
     fi
     ((count+=1))
 done < <(grep -lrw --include='*.uc' ARGV "$PROKOP_LIB" | sort)
-((count >= 66))
+((count >= 67))
 echo "Single dispatch and exit code propagation: $count modules PASS"
 
 # Missing and incompatible workers must fall back before the operation.

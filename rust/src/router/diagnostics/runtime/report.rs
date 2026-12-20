@@ -156,6 +156,9 @@ pub(super) fn support(router: &Router) -> Result<u8> {
     section("Filesystems", "df", &["-h"]);
     section("Processes and full arguments", "ps", &["w"]);
     section("Listening sockets", "netstat", &["-lnp"]);
+    let ip = ip_command::resolve();
+    heading("ip command");
+    println!("{}", ip.describe());
     for (kind, tail) in [
         ("addresses", &["-details", "address", "show"][..]),
         ("rules", &["rule", "show"][..]),
@@ -167,7 +170,11 @@ pub(super) fn support(router: &Router) -> Result<u8> {
         for family in ["-4", "-6"] {
             let mut args = vec![family];
             args.extend_from_slice(tail);
-            section(&format!("IPv{} {kind}", &family[1..]), "ip", &args)
+            section(
+                &format!("IPv{} {kind}", &family[1..]),
+                ip_command::read_only(),
+                &args,
+            )
         }
     }
     heading("Prokop nftables summary and set sizes");

@@ -475,10 +475,6 @@ impl Generator<'_> {
         );
         if self.sections.iter().any(|s| s["dns_mode"] == "native") {
             self.push("inbounds",json!({"type":"direct","tag":"native-resolver","listen":"127.0.0.43","listen_port":1605}));
-            array(&mut self.cfg["route"]["rules"]).insert(
-                0,
-                json!({"inbound":["native-resolver"],"action":"hijack-dns"}),
-            );
             array(&mut self.cfg["dns"]["rules"]).insert(
                 0,
                 json!({"inbound":["native-resolver"],"action":"route","server":MAIN}),

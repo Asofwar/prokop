@@ -38,7 +38,7 @@ fn without_counters(v: &mut Value) {
 }
 fn lookup(ip: &str, mark: &str) -> Option<Value> {
     let routes: Value = serde_json::from_str(&output(
-        "ip",
+        ip_command::read_only(),
         &[
             "-j",
             "route",
@@ -149,7 +149,7 @@ impl Trial<'_> {
             .collect();
         let route = (!ip.is_empty()).then(|| self.route(ip));
         let state = json!({"prokop_table_hash":digest,"queues":other,"zapret_children":self.child_records(),"guards":self.guards(),
-               "ip_rules_hash":snapshots::store::hash(&output("ip",&["-j","rule"])),"route":route});
+               "ip_rules_hash":snapshots::store::hash(&output(ip_command::read_only(),&["-j","rule"])),"route":route});
         (prod.unwrap_or_default(), state)
     }
     pub(super) fn contract(&self, ip: &str, route: &Value) -> Value {
@@ -174,7 +174,7 @@ impl Trial<'_> {
                     .map(String::from),
             );
         }
-        let rules = serde_json::from_str(&output("ip", &["-j", "rule"]))
+        let rules = serde_json::from_str(&output(ip_command::read_only(), &["-j", "rule"]))
             .ok()
             .filter(Value::is_array)
             .unwrap_or_else(|| json!("unavailable"));

@@ -6,6 +6,7 @@ common.rust_dispatch("nft/apply", sourcepath(), ARGV);
 let durable = require("core.durable");
 let core_ip = require("core.ip");
 let ipv6 = require("core.ipv6");
+let ip_command = require("core.ip_command");
 let uci_core = require("core.uci");
 let rule_config = require("config.rule");
 let rule_conditions = require("routing.rule_conditions");
@@ -1862,11 +1863,11 @@ function ensure_rt_table_entry(path, table_id, table_name) {
 }
 
 function tproxy_route4_present(table) {
-    return has_local_default_route_text(command_output_quiet_from_args([ "ip", "route", "list", "table", table ]), 4);
+    return has_local_default_route_text(command_output_quiet_from_args(ip_command.argv([ "route", "list", "table", table ])), 4);
 }
 
 function tproxy_route6_present(table) {
-    return has_local_default_route_text(command_output_quiet_from_args([ "ip", "-6", "route", "list", "table", table ]), 6);
+    return has_local_default_route_text(command_output_quiet_from_args(ip_command.argv([ "-6", "route", "list", "table", table ])), 6);
 }
 
 function tproxy_route_present(table) {
@@ -1874,11 +1875,11 @@ function tproxy_route_present(table) {
 }
 
 function tproxy_marking_rule4_present(table, mark) {
-    return has_tproxy_marking_rule_text(command_output_from_args([ "ip", "-4", "rule", "list" ]), table, mark);
+    return has_tproxy_marking_rule_text(command_output_from_args(ip_command.argv([ "-4", "rule", "list" ])), table, mark);
 }
 
 function tproxy_marking_rule6_present(table, mark) {
-    return has_tproxy_marking_rule_text(command_output_from_args([ "ip", "-6", "rule", "list" ]), table, mark);
+    return has_tproxy_marking_rule_text(command_output_from_args(ip_command.argv([ "-6", "rule", "list" ])), table, mark);
 }
 
 function tproxy_marking_rule_present(table, mark) {
@@ -1893,6 +1894,16 @@ function ensure_tproxy_route_rule(table, mark, rt_tables_path) {
     rt_tables_path = as_string(rt_tables_path || RT_TABLES_FILE);
     rt_tables_path_in_use = rt_tables_path;
 
+    // Before anything changes: without iproute2 the route and the fwmark
+    // rule cannot be set, and a half-set route is worse than none (#28).
+    let ip = ip_command.resolve();
+    if (ip.path == null) {
+        log_fatal(ip_command.describe(ip) + " Aborted.");
+        return false;
+    }
+    if (ip.source != "path")
+        log_warning(ip_command.describe(ip));
+
     if (!ensure_rt_table_entry(rt_tables_path, TPROXY_RULE_TABLE_ID, table)) {
         log_fatal("Failed to update route table registry. Aborted.");
         return false;
@@ -1900,7 +1911,7 @@ function ensure_tproxy_route_rule(table, mark, rt_tables_path) {
 
     if (!tproxy_route4_present(table)) {
         log_debug("Added IPv4 TPROXY route");
-        if (!run_args([ "ip", "route", "add", "local", "0.0.0.0/0", "dev", "lo", "table", table ]) && !tproxy_route4_present(table)) {
+        if (!run_args(ip_command.argv([ "route", "add", "local", "0.0.0.0/0", "dev", "lo", "table", table ])) && !tproxy_route4_present(table)) {
             log_fatal("Failed to add IPv4 route for tproxy. Aborted.");
             return false;
         }
@@ -1915,7 +1926,7 @@ function ensure_tproxy_route_rule(table, mark, rt_tables_path) {
         log_debug("IPv6 is disabled: no IPv6 TPROXY route and rule");
     else if (!tproxy_route6_present(table)) {
         log_debug("Added IPv6 TPROXY route");
-        if (!run_args([ "ip", "-6", "route", "add", "local", "::/0", "dev", "lo", "table", table ]) && !tproxy_route6_present(table)) {
+        if (!run_args(ip_command.argv([ "-6", "route", "add", "local", "::/0", "dev", "lo", "table", table ])) && !tproxy_route6_present(table)) {
             log_fatal("Failed to add IPv6 route for tproxy. Aborted.");
             return false;
         }
@@ -1926,7 +1937,7 @@ function ensure_tproxy_route_rule(table, mark, rt_tables_path) {
 
     if (!tproxy_marking_rule4_present(table, mark)) {
         log_debug("Creating IPv4 TPROXY marking rule");
-        if (!run_args([ "ip", "-4", "rule", "add", "fwmark", as_string(mark) + "/" + as_string(mark), "table", table, "priority", TPROXY_RULE_PRIORITY ]) && !tproxy_marking_rule4_present(table, mark)) {
+        if (!run_args(ip_command.argv([ "-4", "rule", "add", "fwmark", as_string(mark) + "/" + as_string(mark), "table", table, "priority", TPROXY_RULE_PRIORITY ])) && !tproxy_marking_rule4_present(table, mark)) {
             log_fatal("Failed to create IPv4 marking rule. Aborted.");
             return false;
         }
@@ -1937,7 +1948,7 @@ function ensure_tproxy_route_rule(table, mark, rt_tables_path) {
 
     if (with_ipv6 && !tproxy_marking_rule6_present(table, mark)) {
         log_debug("Creating IPv6 TPROXY marking rule");
-        if (!run_args([ "ip", "-6", "rule", "add", "fwmark", as_string(mark) + "/" + as_string(mark), "table", table, "priority", TPROXY_RULE_PRIORITY ]) && !tproxy_marking_rule6_present(table, mark)) {
+        if (!run_args(ip_command.argv([ "-6", "rule", "add", "fwmark", as_string(mark) + "/" + as_string(mark), "table", table, "priority", TPROXY_RULE_PRIORITY ])) && !tproxy_marking_rule6_present(table, mark)) {
             log_fatal("Failed to create IPv6 marking rule. Aborted.");
             return false;
         }
@@ -1952,21 +1963,26 @@ function ensure_tproxy_route_rule(table, mark, rt_tables_path) {
 // Stop: Prokop's marking rules go; the table's route is flushed only when
 // no other program's rule looks it up (Podkop's table 105, NET-3).
 function remove_tproxy_route_rule(table, mark) {
+    let ip = ip_command.resolve();
+    if (ip.path == null) {
+        log_warning(ip_command.describe(ip) + " Prokop's routing rule stays in place.");
+        return false;
+    }
     let ok = true;
     for (let family in [ "4", "6" ]) {
         let rule_present = family == "4" ? tproxy_marking_rule4_present : tproxy_marking_rule6_present;
         if (rule_present(table, mark) &&
-            !run_args([ "ip", "-" + family, "rule", "del", "fwmark", as_string(mark) + "/" + as_string(mark), "table", table, "priority", TPROXY_RULE_PRIORITY ]))
+            !run_args(ip_command.argv([ "-" + family, "rule", "del", "fwmark", as_string(mark) + "/" + as_string(mark), "table", table, "priority", TPROXY_RULE_PRIORITY ])))
             ok = false;
 
         let route_present = family == "4" ? tproxy_route4_present : tproxy_route6_present;
         if (!route_present(table))
             continue;
-        if (has_foreign_table_rule_text(command_output_quiet_from_args([ "ip", "-" + family, "rule", "list" ]), table, mark)) {
+        if (has_foreign_table_rule_text(command_output_quiet_from_args(ip_command.argv([ "-" + family, "rule", "list" ])), table, mark)) {
             log_debug("IPv" + family + " TPROXY table " + TPROXY_RULE_TABLE_ID + " is used by another program's rule; its route stays");
             continue;
         }
-        if (!run_args(family == "4" ? [ "ip", "route", "flush", "table", table ] : [ "ip", "-6", "route", "flush", "table", table ]))
+        if (!run_args(family == "4" ? ip_command.argv([ "route", "flush", "table", table ]) : ip_command.argv([ "-6", "route", "flush", "table", table ])))
             ok = false;
     }
     return ok;
@@ -2929,6 +2945,13 @@ function nft_killswitch_render_sections(sections, settings, live_table, ks_table
 
 function nft_rebuild_runtime_from_uci(rt_table, table, localv4_set, common_set, port_set, ip_port_set, interface_set, fakeip_mark, outbound_mark, fakeip_range, tproxy_port, zapret_bin, zapret_route_mark_base, zapret_queue_base, zapret_desync_mark, zapret_desync_mark_postnat, zapret2_bin, zapret2_route_mark_base, zapret2_queue_base, zapret2_desync_mark, zapret2_desync_mark_postnat, localv6_set, common6_set, ip_port6_set, fakeip6_range, tproxy6_address) {
     log_debug("Applying nftables runtime rules");
+
+    // A direct rebuild must not remove the existing table when the
+    // routing binary is unavailable. resolve() caches this selection.
+    if (ip_command.resolve().path == null) {
+        log_fatal(ip_command.describe() + " Aborted.");
+        return false;
+    }
 
     // In a batch the table may be gone by the commit (fw4 flush, a stop
     // meanwhile): 'add' before 'delete' makes the delete always valid

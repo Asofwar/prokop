@@ -75,6 +75,11 @@ pub(super) fn base(
         inbound.push(json!({"type":"direct","tag":"devices-dns-in","listen":if ipv6 {"::"}else{"0.0.0.0"},"listen_port":1604}));
         intercept.push("devices-dns-in".into());
     }
+    // Read the first UDP packet before hijack-dns installs its handler.
+    // Otherwise a new relay flow can lose the query during that handoff.
+    if sections.iter().any(|s| s["dns_mode"] == "native") {
+        intercept.push("native-resolver".into());
+    }
     inbound.extend(health.inbounds);
     let mut sniff = TPROXY.map(String::from).to_vec();
     sniff.extend_from_slice(&intercept);

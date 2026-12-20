@@ -46,7 +46,10 @@ fn interception() -> Vec<String> {
     let lookup = env_or("RT_TABLE_NAME", "prokop");
     let mark = num(&env_or("NFT_FAKEIP_MARK", "0x04000000")).unwrap_or(0x04000000);
     for family in ["4", "6"] {
-        let rules = output("ip", &[&format!("-{family}"), "rule", "show"]);
+        let rules = output(
+            ip_command::read_only(),
+            &[&format!("-{family}"), "rule", "show"],
+        );
         if rules.lines().any(|s| owns_rule(s, &lookup, mark)) {
             found.push(format!("IPv{family} rule 105"))
         }

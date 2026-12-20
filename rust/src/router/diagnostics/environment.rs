@@ -110,7 +110,7 @@ pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
         return Ok(1);
     }
     let v = json!({"flow_offloading":offloading(router).unwrap_or_else(|_|json!({"state":"unavailable","reason":"check_failed"})),
-        "ipv6":ipv6(),"clock":clock_row(router),"sing_box_files":files()});
+        "ipv6":ipv6(),"clock":clock_row(router),"sing_box_files":files(),"ip_command":ip_command::resolve().row()});
     println!("{}", json_text(&v));
     Ok(0)
 }

@@ -88,6 +88,9 @@ for (const command of [
   RO + ' config_snapshot_list',
   RO + ' config_snapshot_diff 123',
   RO + ' connectivity_test example.org TCP 443',
+  // Service check: fixed targets per profile, no free host (#27).
+  RO + ' service_probe youtube',
+  RO + ' service_probe_list',
   // Environment diagnostics: flags, interface names, clock state only.
   RO + ' check_environment',
 ]) {

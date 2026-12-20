@@ -11,6 +11,7 @@ let netstat = require("core.netstat");
 let dpi_strategy = require("core.dpi_strategy");
 let common = require("core.common");
 let legacy_forkop = require("core.legacy_forkop");
+let ip_command = require("core.ip_command");
 let listen_address = require("singbox.listen_address");
 let selector_choices = require("core.selector_choices");
 
@@ -2506,12 +2507,14 @@ function support_report() {
     support_report_command("Filesystems", [ "df", "-h" ]);
     support_report_command("Processes and full arguments", [ "ps", "w" ]);
     support_report_command("Listening sockets", [ "netstat", "-lnp" ]);
-    support_report_command("IPv4 addresses", [ "ip", "-4", "-details", "address", "show" ]);
-    support_report_command("IPv6 addresses", [ "ip", "-6", "-details", "address", "show" ]);
-    support_report_command("IPv4 rules", [ "ip", "-4", "rule", "show" ]);
-    support_report_command("IPv6 rules", [ "ip", "-6", "rule", "show" ]);
-    support_report_command("IPv4 routes (all tables)", [ "ip", "-4", "route", "show", "table", "all" ]);
-    support_report_command("IPv6 routes (all tables)", [ "ip", "-6", "route", "show", "table", "all" ]);
+    support_report_heading("ip command");
+    print(ip_command.describe(), "\n");
+    support_report_command("IPv4 addresses", ip_command.argv([ "-4", "-details", "address", "show" ]));
+    support_report_command("IPv6 addresses", ip_command.argv([ "-6", "-details", "address", "show" ]));
+    support_report_command("IPv4 rules", ip_command.argv([ "-4", "rule", "show" ]));
+    support_report_command("IPv6 rules", ip_command.argv([ "-6", "rule", "show" ]));
+    support_report_command("IPv4 routes (all tables)", ip_command.argv([ "-4", "route", "show", "table", "all" ]));
+    support_report_command("IPv6 routes (all tables)", ip_command.argv([ "-6", "route", "show", "table", "all" ]));
 
     support_report_heading("Prokop nftables summary and set sizes");
     check_nft();

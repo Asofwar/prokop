@@ -3885,9 +3885,11 @@ function generate_config(output_path, service_address, mwan3_active, supports_xh
         runtime_generate_unsupported("no enabled sections");
 
     let source_aware_dns = source_aware_dns_sources(sections);
+    let native_dns = length(require("config.native").signature(sections)) > 0;
     let config = base_config(settings, service_address, {
         mwan3_active: cli_bool(mwan3_active),
         source_aware_dns: length(source_aware_dns) > 0,
+        native_dns,
         privacy: ai_privacy.rules(settings, sections, tproxy_inbound_matcher())
     });
     apply_sing_box_version(config, sing_box_version);
@@ -3902,12 +3904,11 @@ function generate_config(output_path, service_address, mwan3_active, supports_xh
         runtime_generate_unsupported(privacy_error);
     add_direct_proxy(config, settings, service_address);
     add_service_route_rules(config, sections);
-    if (length(require("config.native").signature(sections))) {
+    if (native_dns) {
         // Return from the per-rule dnsmasq to the configured resolver. This
         // inbound must bypass all section DNS rules, including match-all lists.
         let tag = "native-resolver";
         push(config.inbounds, { type: "direct", tag, listen: require("config.native").DNS_UPSTREAM, listen_port: 1605 });
-        unshift(config.route.rules, { inbound: [ tag ], action: "hijack-dns" });
         unshift(config.dns.rules, { inbound: [ tag ], action: "route", server: runtime_constants.DNS_SERVER_TAG });
     }
     for (let section in sections)

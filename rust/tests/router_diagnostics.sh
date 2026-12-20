@@ -116,4 +116,9 @@ trace unrelated.test | jq -e '.rule.section==null and .rule.reason=="no_rule_mat
 # Unsupported matchers must never get reported as a definitive route.
 printf '%s\n' '{"version":3,"rules":[{"domain_suffix":["example.org"],"port":[8443]}]}' >"$tmp/domains.json"
 trace www.example.org | jq -e '.rule.provenance=="unknown" and .rule.section==null' >/dev/null
+# Exercise the native profile registry directly, without a ucode fallback.
+probe_uc="$PROKOP_LIB/diagnostics/service_probe.uc"
+PROKOP_RUST_CORE=off ucode -L "$PROKOP_LIB" "$probe_uc" list | jq -S . >"$tmp/profiles-ref"
+"$PROKOP_RUST_CORE" router-v1 diagnostics/service_probe "$PROKOP_LIB" list | jq -S . >"$tmp/profiles"
+diff -u "$tmp/profiles-ref" "$tmp/profiles"
 echo "router diagnostics: OK"

@@ -262,7 +262,10 @@ fn inet4(out: &str) -> String {
     String::new()
 }
 fn device(name: &str) -> String {
-    inet4(&output("ip", &["-4", "addr", "show", "dev", name]))
+    inet4(&output(
+        ip_command::read_only(),
+        &["-4", "addr", "show", "dev", name],
+    ))
 }
 fn network(name: &str) -> String {
     let s = output(

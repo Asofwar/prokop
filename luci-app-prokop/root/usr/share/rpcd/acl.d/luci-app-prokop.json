@@ -22,6 +22,8 @@
         "/usr/libexec/prokop-ro config_snapshot_list": ["exec"],
         "/usr/libexec/prokop-ro config_snapshot_diff *": ["exec"],
         "/usr/libexec/prokop-ro connectivity_test *": ["exec"],
+        "/usr/libexec/prokop-ro service_probe *": ["exec"],
+        "/usr/libexec/prokop-ro service_probe_list": ["exec"],
         "/usr/libexec/prokop-ro get_readonly_config_sections": ["exec"],
         "/usr/libexec/prokop-ro get_dashboard_runtime_metadata": ["exec"],
         "/usr/libexec/prokop-ro show_version": ["exec"],

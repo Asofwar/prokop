@@ -12,6 +12,7 @@ let byedpi_validator_module = null;
 let constants_module = null;
 let core_url = require("core.url");
 let core_ip = require("core.ip");
+let ip_command = require("core.ip_command");
 let rule_config = require("config.rule");
 let connections = require("config.connections");
 let rule_conditions = require("routing.rule_conditions");
@@ -2437,6 +2438,14 @@ function check_runtime_requirements() {
 
     if (!command_exists("nft"))
         fail_requirement("Required nftables executable 'nft' is missing. Install package 'nftables-json' and start Prokop again. Aborted.", "error");
+
+    // The TPROXY route and fwmark rule need iproute2: refused here, before
+    // a start or a reload takes down what runs now (#28).
+    let ip = ip_command.resolve();
+    if (ip.path == null)
+        fail_requirement(ip_command.describe(ip) + " Aborted.", "error");
+    if (ip.source != "path")
+        log_message(ip_command.describe(ip), "warn");
 
     // The compressed binary unpacks 30-40 MB into RAM to answer `version`:
     // its version is the one recorded at install, and it is not run (opt. 14).

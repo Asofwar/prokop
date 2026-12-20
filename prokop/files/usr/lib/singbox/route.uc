@@ -36,6 +36,10 @@ function config(settings, runtime) {
             push(dns_inbounds, inbound);
     if ((bool_option(settings, "alice_mode_enabled", false) || bool_option(settings, "gaming_enabled", false)))
         push(dns_inbounds, runtime_constants.ALICE_DNS_INBOUND_TAG);
+    // Read the relay's initial UDP datagram before hijack-dns installs its
+    // handler, just as for the other direct DNS listeners.
+    if (runtime?.native_dns)
+        push(dns_inbounds, "native-resolver");
     let sniff_inbounds = [ ...tproxy_inbounds, ...dns_inbounds ];
     let result = {
         rules: [

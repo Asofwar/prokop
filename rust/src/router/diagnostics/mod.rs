@@ -13,6 +13,7 @@ fn state(router: &Router, args: &[&str]) -> Command {
     optional_module(router, "PROKOP_SERVICE_STATE_UC", "service/state", args)
 }
 mod observed;
+pub(super) mod service_probe;
 pub(super) mod status;
 pub(super) mod trace;
 pub(super) mod traffic;
