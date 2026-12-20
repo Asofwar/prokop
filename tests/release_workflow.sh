@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016 # Match literal GitHub expressions and shell code.
 set -eo pipefail
 
 workflow="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.github/workflows/build.yml"
@@ -32,6 +33,32 @@ if grep -Fq -e 'deploy-pages' -e 'github-pages' "$workflow"; then
 fi
 if grep -Fq -e 'fold8.ru' -e 'slayer326' "$workflow"; then
   echo 'Build workflow still points at the upstream release channel' >&2
+  exit 1
+fi
+
+# Rust previews are built independently. Never feed a dev tag to the
+# stable release action, its installer, or the Pages bundle.
+root="$(cd "$(dirname "$workflow")/../.." && pwd)"
+preview="$root/.github/workflows/rust-core.yml"
+# Only numeric tags may reach the stable release workflow.
+[[ $(sed -n '/^    tags:$/,/^  workflow_dispatch:/{ /^      - /p; }' "$workflow") == "      - '[0-9]+.[0-9]+.[0-9]+'" ]]
+grep -Fxq "    if: (github.event_name == 'push' && github.ref_type == 'tag') || (inputs.publish_release && github.ref == 'refs/heads/main')" "$workflow"
+grep -Fxq "      - '[0-9]+.[0-9]+.[0-9]+-dev.[0-9]+'" "$preview"
+if grep -Fq 'contents: write' "$preview" ||
+   grep -Fq 'prerelease: false' "$preview"; then
+  echo "Rust preview must only stage artifacts" >&2
+  exit 1
+fi
+grep -Fq 'bash rust/package.sh "$GITHUB_REF_NAME"' "$preview"
+grep -Fq 'uses: ./.github/workflows/frontend-ci.yml' "$preview"
+grep -Fq 'check_rust: true' "$preview"
+
+# Reject mismatched tags before reading any binary or downloading an SDK.
+rc=0
+bash "$root/rust/package.sh" 0.0.0-dev.0 >/dev/null 2>&1 || rc=$?
+[[ $rc == 2 ]] || { echo "wrong preview tag accepted or checked too late" >&2; exit 1; }
+if bash "$root/build.sh" --check-version 3.0.0-dev.3 >/dev/null 2>&1; then
+  echo "the stable version validator accepted a development build" >&2
   exit 1
 fi
 

@@ -4,14 +4,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' rust/Cargo.toml)
-[[ $version =~ ^([0-9]+\.[0-9]+\.[0-9]+)-dev\.([0-9]+)$ ]]
+if (( $# > 1 )) || [[ ${1-$version} != "$version" || ! $version =~ ^([0-9]+\.[0-9]+\.[0-9]+)-dev\.([1-9][0-9]*)$ ]]; then
+    echo "Expected the Rust preview tag $version" >&2
+    exit 2
+fi
 base=${BASH_REMATCH[1]}
 dev=${BASH_REMATCH[2]}
 ipk_version="$base~dev$dev-1"
 apk_version="${base}_pre$dev-r1"
 maintainer='Asofwar <7397608+Asofwar@users.noreply.github.com>'
 description='Prokop Rust backend for routing, services, diagnostics and configuration'
-dest="$PWD/rust/target/openwrt-dev$dev"
+dest="$PWD/rust/target/openwrt-$version"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 out="$tmp/packages"
@@ -78,7 +81,7 @@ x64="$PWD/rust/target/x86_64-unknown-linux-musl/release/prokop-core"
 arm="$PWD/rust/target/aarch64-unknown-linux-musl/release/prokop-core"
 check_worker "$x64" 'Advanced Micro Devices X86-64'
 check_worker "$arm" AArch64
-BUILD_DIR="$tmp/build" bash build.sh "$base" "$out"
+BUILD_DIR="$tmp/build" bash build.sh --dev "$version" "$out"
 make_companion "$x64" x86_64
 make_companion "$arm" aarch64_cortex-a53
 
@@ -88,12 +91,13 @@ cat >"$tmp/fixture.json" <<'JSON'
 {"settings":{"log_level":"error"},"section":[{".name":"example","action":"block","domain_list":["example.test"]}]}
 JSON
 mkdir "$tmp/ipk" "$tmp/apk"
-tar -xOzf "$out/prokop_$base.ipk" ./data.tar.gz | tar -xzf - -C "$tmp/ipk"
-"$apk" extract --allow-untrusted --no-chown --destination "$tmp/apk" "$out/prokop_$base.apk"
+tar -xOzf "$out/prokop_$version.ipk" ./data.tar.gz | tar -xzf - -C "$tmp/ipk"
+"$apk" extract --allow-untrusted --no-chown --destination "$tmp/apk" "$out/prokop_$version.apk"
 for type in ipk apk; do
     lib="$tmp/$type/usr/lib/prokop"
     export PROKOP_RUST_CORE="$tmp/$type/$binary"
     test ! -e "$PROKOP_RUST_CORE"
+    grep -Fq "env(\"PROKOP_VERSION\", \"$version\")" "$lib/core/constants.uc"
     install -Dm755 "$tmp/$type-x86_64/$binary" "$PROKOP_RUST_CORE"
     ucode -L "$lib" -e 'if (require("core.common").rust_result("link-v1", [], [], "socks5://127.0.0.1:1080")?.outbound?.type != "socks") exit(1);'
     ucode -L "$lib" "$lib/subscription/parser.uc" normalize-content-validated "$tmp/body" "$tmp/active"
@@ -110,8 +114,27 @@ for type in ipk apk; do
     cmp "$tmp/active" "$tmp/removed"
 done
 
-(cd "$out" && sha256sum ./*.ipk ./*.apk >SHA256SUMS)
-mkdir -p "$dest"
+# A bundle contains exactly one worker. Installing every package from an
+# extracted bundle must never try to install the other architecture.
+mkdir "$tmp/bundles"
+(
+    cd "$out"
+    for ext in ipk apk; do
+        internal=$ipk_version
+        if [[ $ext == apk ]]; then internal=$apk_version; fi
+        for arch in x86_64 aarch64_cortex-a53; do
+            files=("prokop_$version.$ext" "luci-app-prokop_$version.$ext"
+                "luci-i18n-prokop-ru_$version.$ext" "prokop-core_${internal}_$arch.$ext")
+            sha256sum "${files[@]}" >SHA256SUMS
+            tar --owner=0 --group=0 --numeric-owner -czf \
+                "$tmp/bundles/prokop-$version-$arch-$ext.tar.gz" SHA256SUMS "${files[@]}"
+        done
+    done
+    sha256sum ./*.ipk ./*.apk >SHA256SUMS
+)
+(cd "$tmp/bundles" && sha256sum ./*.tar.gz >SHA256SUMS)
+mkdir -p "$dest/bundles"
 cp "$out"/* "$dest/"
-(cd "$dest" && sha256sum -c SHA256SUMS)
+cp "$tmp/bundles"/* "$dest/bundles/"
+(cd "$dest" && sha256sum -c SHA256SUMS && cd bundles && sha256sum -c SHA256SUMS)
 echo "Verified development packages in $dest"

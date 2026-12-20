@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Use the same ucode entry point for both measurements. Include worker startup.
 set -euo pipefail
+export LC_ALL=C
 cd "$(dirname "$0")/../.."
 core=$(realpath "${1:-rust/target/release/prokop-core}")
 test -x "$core"
@@ -11,6 +12,21 @@ cp -R prokop/files/usr/lib "$tmp/lib"
 lib="$tmp/lib"
 mod="$lib/routing/rulesets.uc"
 export PROKOP_LIB="$lib"
+variants=(off core)
+if [[ ${PROKOP_BENCH_CORE_FIRST:-0} == 1 ]]; then variants=(core off); fi
+
+# GNU time rounds elapsed time to 10 ms. Read the Bash 5 clock around
+# the same invocation for both modes, even on fast subsecond operations.
+measure() {
+    local label="$1" start elapsed
+    shift
+    start=${EPOCHREALTIME/./}
+    /usr/bin/time -o "$tmp/rss" -f '%M' "$@"
+    elapsed=$(( ${EPOCHREALTIME/./} - start ))
+    ((elapsed > 0))
+    printf '%s %d.%06d s %s KiB\n' "$label" "$((elapsed / 1000000))" \
+        "$((elapsed % 1000000))" "$(<"$tmp/rss")" >&2
+}
 for kind in domains subnets; do
     if [[ $kind == domains ]]; then
         key=domain_suffix
@@ -19,12 +35,13 @@ for kind in domains subnets; do
         key=ip_cidr
         awk 'BEGIN{for (i=50000;i>0;i--) {j=i%40000; printf "10.%d.%d.0/24\n",int(j/256),j%256}}' >"$tmp/input"
     fi
-    for mode in off "$tmp/core"; do
-        export PROKOP_RUST_CORE="$mode"
+    for variant in "${variants[@]}"; do
+        export PROKOP_RUST_CORE=off
+        if [[ $variant == core ]]; then export PROKOP_RUST_CORE="$tmp/core"; fi
         ucode -L "$lib" "$mod" create-source "$tmp/out"
-        /usr/bin/time -f "$kind ${mode##*/} %e s %M KiB" ucode -L "$lib" "$mod" \
+        measure "$kind $variant" ucode -L "$lib" "$mod" \
             import-plain-list "$tmp/input" "$tmp/out" "$key" "$kind" 5000
-        if [[ $mode == off ]]; then
+        if [[ $variant == "${variants[0]}" ]]; then
             cp "$tmp/out" "$tmp/before"
         else
             cmp "$tmp/out" "$tmp/before"
@@ -70,22 +87,45 @@ let result = p.prepare_download(dir + "/uris", dir + "/headers", dir + "/previou
 if (!result.valid || !result.unchanged || !result.stored)
     die("refresh changed the applied proxies\n");
 UC
-for variant in off core; do
+for variant in "${variants[@]}"; do
     export PROKOP_RUST_CORE=off
     if [[ $variant == core ]]; then export PROKOP_RUST_CORE="$tmp/core"; fi
-    /usr/bin/time -f "mixed $variant %e s %M KiB" ucode -L "$lib" "$lib/nft/apply.uc" \
+    measure "mixed $variant" ucode -L "$lib" "$lib/nft/apply.uc" \
         split-domain-subnet-file "$tmp/mixed" "$tmp/$variant.domains" "$tmp/$variant.subnets"
-    /usr/bin/time -f "nft $variant %e s %M KiB" ucode -L "$lib" "$mod" \
+    measure "nft $variant" ucode -L "$lib" "$mod" \
         extract-ip-cidr-nft "$tmp/rules" "$tmp/$variant.u" "$tmp/$variant.s" '[]' '[]' capture
-    /usr/bin/time -f "normalize $variant %e s %M KiB" ucode -L "$lib" "$lib/subscription/parser.uc" \
+    measure "normalize $variant" ucode -L "$lib" "$lib/subscription/parser.uc" \
         normalize-content-validated "$tmp/uris" "$tmp/$variant.uris"
-    /usr/bin/time -f "prepare $variant %e s %M KiB" ucode -L "$lib" "$tmp/prepare.uc" "$tmp" "$variant"
-    /usr/bin/time -f "subscription $variant %e s %M KiB" ucode -L "$lib" "$lib/subscription/parser.uc" \
+    measure "prepare $variant" ucode -L "$lib" "$tmp/prepare.uc" "$tmp" "$variant"
+    measure "subscription $variant" ucode -L "$lib" "$lib/subscription/parser.uc" \
         runtime-outbounds-equal "$tmp/nodes0" "$tmp/nodes1" without-names
 done
 for suffix in domains subnets u s uris prepared meta; do cmp "$tmp/off.$suffix" "$tmp/core.$suffix"; done
 [[ $(wc -l <"$tmp/core.s") == 80000 ]]
 echo 'Benchmark output checks: PASS'
+
+# Verify that the fixture reaches the generated rules, even if both
+# implementations ever start ignoring the same input field.
+for count in 50 250; do
+    jq -nc --argjson count "$count" '{
+        settings:{log_level:"error"},
+        section:[range(1;$count+1) as $s | {
+            ".name":"bench\($s)", ".type":"section", enabled:"1", action:"block",
+            domain_suffix:[range(1;41) | "host\(.).s\($s).example.test"]
+        }]
+    }' >"$tmp/fixture"
+    for variant in "${variants[@]}"; do
+        export PROKOP_RUST_CORE=off
+        if [[ $variant == core ]]; then export PROKOP_RUST_CORE="$tmp/core"; fi
+        measure "generate-$count $variant" ucode -L "$lib" "$lib/singbox/generator.uc" \
+            generate-config-fixture "$tmp/fixture" "$tmp/$variant.json" 127.0.0.1 0 1 '' 1.14.1
+        jq -eSc --argjson n "$count" \
+            'select(([.. | strings | select(endswith(".example.test"))] | unique | length) == $n*40)' \
+            "$tmp/$variant.json" >"$tmp/$variant.sorted"
+    done
+    cmp "$tmp/off.sorted" "$tmp/core.sorted"
+    echo "Config generation ($count sections): PASS"
+done
 
 # A local rule set shared by routing and the autotuner. Include an unrelated
 # CIDR array and require both the paginated list and the sample to match.
@@ -110,13 +150,13 @@ awk 'BEGIN{
    print "]}]}"
 }' >"$tmp/source.json"
 wc -c "$tmp/source.json"
-for variant in off core; do
+for variant in "${variants[@]}"; do
     export PROKOP_AUTOTUNE_STATE_DIR="$tmp/run-$variant"
     export PROKOP_RUST_CORE=off
     if [[ $variant == core ]]; then export PROKOP_RUST_CORE="$tmp/core"; fi
-    /usr/bin/time -f "list-domains $variant %e s %M KiB" ucode -L "$lib" "$lib/autotune/manager.uc" list-domains bench \
+    measure "list-domains $variant" ucode -L "$lib" "$lib/autotune/manager.uc" list-domains bench \
         | jq -ceS 'select(.total==250000 and .truncated and (.domains|length)==2000)' >"$tmp/$variant.domains.json"
-    /usr/bin/time -f "list-sample $variant %e s %M KiB" ucode -L "$lib" "$lib/autotune/manager.uc" status \
+    measure "list-sample $variant" ucode -L "$lib" "$lib/autotune/manager.uc" status \
         | jq -ceS '.targets[0].list | select(.total==250000 and (.members|length)==8)' >"$tmp/$variant.sample.json"
 done
 cmp "$tmp/off.domains.json" "$tmp/core.domains.json"

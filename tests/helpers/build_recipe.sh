@@ -44,7 +44,7 @@ build_recipe_scripts() {
   fi
   (
     # shellcheck disable=SC2034 # read by the functions of build.sh
-    RELEASE_VERSION=0.0.0
+    IPK_INTERNAL_VERSION=0.0.0
     # shellcheck disable=SC2086 # a list of function names
     build_recipe_load "$script" $names || exit 1
     write_backend_ipk_control "$out/ipk" 4096 || exit 1

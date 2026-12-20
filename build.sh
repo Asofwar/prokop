@@ -6,9 +6,10 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() {
   cat <<EOF
 Usage: $(basename "$0") <version> [output-directory]
+       $(basename "$0") --dev <x.y.z-dev.N> <output-directory>
 
-Build Prokop IPK and APK packages. The version must use x.y.z: the
-updater, the installer and the release catalog accept nothing else.
+Stable versions use x.y.z. The Rust preview builder supplies --dev and
+a separate directory so the preview never replaces stable build output.
 EOF
 }
 
@@ -36,6 +37,13 @@ if [[ "${1:-}" == "--check-version" ]]; then
   exit 0
 fi
 
+dev=false
+if [[ "${1:-}" == --dev ]]; then
+  dev=true
+  shift
+  [[ $# == 2 && -n "$2" ]] || { usage >&2; exit 2; }
+fi
+
 if (( $# < 1 || $# > 2 )); then
   usage >&2
   exit 2
@@ -44,8 +52,23 @@ fi
 RELEASE_VERSION="$1"
 OUTPUT_DIR="${2:-$ROOT_DIR/dist/release-final}"
 
-validate_release_version "$RELEASE_VERSION" || exit 2
+IPK_INTERNAL_VERSION="$RELEASE_VERSION"
 APK_INTERNAL_VERSION="$RELEASE_VERSION"
+if [[ "$dev" == true ]]; then
+  if [[ ! "$RELEASE_VERSION" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-dev\.([1-9][0-9]*)$ ]]; then
+    echo "Expected preview version in the form x.y.z-dev.N" >&2
+    exit 2
+  fi
+  if [[ -e "$OUTPUT_DIR" ]]; then
+    echo "A preview requires a new output directory" >&2
+    exit 2
+  fi
+  # Both package managers must sort a preview below the final release.
+  IPK_INTERNAL_VERSION="${BASH_REMATCH[1]}~dev${BASH_REMATCH[2]}-1"
+  APK_INTERNAL_VERSION="${BASH_REMATCH[1]}_pre${BASH_REMATCH[2]}-r1"
+else
+  validate_release_version "$RELEASE_VERSION" || exit 2
+fi
 
 BUILD_DIR="${BUILD_DIR:-$ROOT_DIR/.build}"
 SDK_CACHE_BASE="${XDG_CACHE_HOME:-${HOME:-/var/cache}}"
@@ -102,7 +125,8 @@ ensure_host_deps() {
 
 download_sdk_archive() {
   local url="$1"
-  local archive_path="$SDK_CACHE_DIR/$(basename "$url")"
+  local archive_path
+  archive_path="$SDK_CACHE_DIR/$(basename "$url")"
 
   mkdir -p "$SDK_CACHE_DIR"
   if [[ ! -f "$archive_path" ]]; then
@@ -459,7 +483,7 @@ write_backend_ipk_control() {
 
   cat > "$control_dir/control" <<EOF
 Package: prokop
-Version: ${RELEASE_VERSION}
+Version: ${IPK_INTERNAL_VERSION}
 Depends: ${BACKEND_DEPENDS_IPK}
 Conflicts: ${BACKEND_CONFLICTS_IPK}
 License: GPL-2.0-or-later
@@ -510,7 +534,7 @@ write_app_ipk_control() {
 
   cat > "$control_dir/control" <<EOF
 Package: luci-app-prokop
-Version: ${RELEASE_VERSION}
+Version: ${IPK_INTERNAL_VERSION}
 Depends: ${APP_DEPENDS_IPK}
 License: GPL-2.0-or-later
 Section: luci
@@ -548,7 +572,7 @@ write_i18n_ipk_control() {
 
   cat > "$control_dir/control" <<EOF
 Package: luci-i18n-prokop-ru
-Version: ${RELEASE_VERSION}
+Version: ${IPK_INTERNAL_VERSION}
 Depends: libc, luci-app-prokop
 License: GPL-2.0-or-later
 Section: luci
@@ -594,12 +618,13 @@ build_ipk_package() {
   cp -a "$control_root/." "$package_root/CONTROL/"
 
   rm -f "$output_file"
+  # shellcheck disable=SC2016 # Arguments are expanded by the child shell.
   fakeroot sh -c '
     chown -R 0:0 "$1"
     exec "$2" "$1" "$3"
   ' sh "$package_root" "$ipkg_build_bin" "$build_dir" >/dev/null
 
-  built_file="$build_dir/${package_name}_${RELEASE_VERSION}_all.ipk"
+  built_file="$build_dir/${package_name}_${IPK_INTERNAL_VERSION}_all.ipk"
   [ -f "$built_file" ] || {
     echo "Expected IPK artifact not found: $built_file" >&2
     exit 1
@@ -767,6 +792,7 @@ build_apk_package() {
   cp -a "$files_root" "$temp_root"
   cp -a "$scripts_dir" "$temp_scripts"
 
+  # shellcheck disable=SC2016 # Arguments are expanded by the child shell.
   unshare -r sh -c '
     chown -R 0:0 "$1" "$2"
     shift 2
@@ -801,7 +827,7 @@ verify_ipk_metadata() {
   tar -xzf "$package_file" -C "$tmp_dir"
   tar -xzf "$tmp_dir/control.tar.gz" -C "$tmp_dir"
   grep -q "^Package: ${expected_package}$" "$tmp_dir/control"
-  grep -q "^Version: ${expected_version}$" "$tmp_dir/control"
+  grep -Fxq "Version: ${expected_version}" "$tmp_dir/control"
   if [[ "$expected_package" == "prokop" ]]; then
     grep -q "^Conflicts: ${BACKEND_CONFLICTS_IPK}$" "$tmp_dir/control"
   fi
@@ -818,7 +844,7 @@ verify_apk_metadata() {
   dump_file="$(mktemp)"
   "$apk_bin" adbdump "$package_file" > "$dump_file"
   grep -q "^  name: ${expected_package}$" "$dump_file"
-  grep -q "^  version: ${expected_version}$" "$dump_file"
+  grep -Fxq "  version: ${expected_version}" "$dump_file"
   if [[ "$expected_package" == "prokop" ]]; then
     for conflict in https-dns-proxy nextdns luci-app-passwall luci-app-passwall2; do
       grep -q "^[[:space:]]*- '!${conflict}'$" "$dump_file"
@@ -872,7 +898,9 @@ main() {
   fi
   output_dir="$OUTPUT_DIR"
   mkdir -p "$output_dir"
-  rm -f "$output_dir"/prokop_* "$output_dir"/luci-app-prokop_* "$output_dir"/luci-i18n-prokop-ru_*
+  if [[ "$dev" == false ]]; then
+    rm -f "$output_dir"/prokop_* "$output_dir"/luci-app-prokop_* "$output_dir"/luci-i18n-prokop-ru_*
+  fi
 
   ipk_archive="$(download_sdk_archive "$IPK_SDK_URL")"
   apk_archive="$(download_sdk_archive "$APK_SDK_URL")"
@@ -962,9 +990,9 @@ main() {
     "$output_dir/luci-i18n-prokop-ru_${RELEASE_VERSION}.apk" \
     "$MAINTAINER"
 
-  verify_ipk_metadata "$output_dir/prokop_${RELEASE_VERSION}.ipk" "prokop" "$RELEASE_VERSION"
-  verify_ipk_metadata "$output_dir/luci-app-prokop_${RELEASE_VERSION}.ipk" "luci-app-prokop" "$RELEASE_VERSION"
-  verify_ipk_metadata "$output_dir/luci-i18n-prokop-ru_${RELEASE_VERSION}.ipk" "luci-i18n-prokop-ru" "$RELEASE_VERSION"
+  verify_ipk_metadata "$output_dir/prokop_${RELEASE_VERSION}.ipk" "prokop" "$IPK_INTERNAL_VERSION"
+  verify_ipk_metadata "$output_dir/luci-app-prokop_${RELEASE_VERSION}.ipk" "luci-app-prokop" "$IPK_INTERNAL_VERSION"
+  verify_ipk_metadata "$output_dir/luci-i18n-prokop-ru_${RELEASE_VERSION}.ipk" "luci-i18n-prokop-ru" "$IPK_INTERNAL_VERSION"
   verify_apk_metadata "$apk_bin" "$output_dir/prokop_${RELEASE_VERSION}.apk" "prokop" "$APK_INTERNAL_VERSION"
   verify_apk_metadata "$apk_bin" "$output_dir/luci-app-prokop_${RELEASE_VERSION}.apk" "luci-app-prokop" "$APK_INTERNAL_VERSION"
   verify_apk_metadata "$apk_bin" "$output_dir/luci-i18n-prokop-ru_${RELEASE_VERSION}.apk" "luci-i18n-prokop-ru" "$APK_INTERNAL_VERSION"

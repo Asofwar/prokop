@@ -25,4 +25,19 @@ for version in 1.3.9-7 1.3.9-qa.urltest 1.3.9-rc1 1.3.9- 1.3 1.3.9.1; do
   }
 done
 
+# Preview builds must never clean a previous (potentially stable) output.
+mkdir "$WORK_DIR/stable"
+echo "keep" >"$WORK_DIR/stable/prokop_2.37.0.ipk"
+for version in 3.0.0 3.0.0-dev.0 3.0.0-dev.01 3.0.0-dev.3suffix; do
+  if bash "$BUILD" --dev "$version" "$WORK_DIR/stable" >/dev/null 2>"$WORK_DIR/error"; then
+    fail "invalid preview version '$version' was accepted"
+  fi
+  grep -Fq 'Expected preview version' "$WORK_DIR/error" || fail "late preview validation"
+done
+if bash "$BUILD" --dev 3.0.0-dev.3 "$WORK_DIR/stable" >/dev/null 2>"$WORK_DIR/error"; then
+  fail "existing preview destination accepted"
+fi
+grep -Fq 'new output directory' "$WORK_DIR/error" || fail "preview reached the SDK setup"
+grep -Fxq keep "$WORK_DIR/stable/prokop_2.37.0.ipk" || fail "stable output lost"
+
 printf 'build version checks passed\n'
