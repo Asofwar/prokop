@@ -18,6 +18,11 @@ if [[ ${PROKOP_BENCH_CORE_FIRST:-0} == 1 ]]; then variants=(core off); fi
 # GNU time rounds elapsed time to 10 ms. Read the Bash 5 clock around
 # the same invocation for both modes, even on fast subsecond operations.
 measure() {
+    # Keep /proc sampling out of the timing and single-process RSS runs.
+    if [[ -n ${PROKOP_BENCH_PSS:-} ]]; then
+        "$PROKOP_BENCH_PSS" "$@"
+        return
+    fi
     local label="$1" start elapsed
     shift
     start=${EPOCHREALTIME/./}

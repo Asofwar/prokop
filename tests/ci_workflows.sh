@@ -172,8 +172,13 @@ if any(s.get("name") == "Check ucode syntax" for s in shards["steps"]):
 
 build = workflows["build.yml"]
 release = build["jobs"]["release"]
-if release["if"] != "startsWith(github.ref, 'refs/tags/') || inputs.publish_release":
-    problems.append("build.yml: release must stay limited to tags and publish_release")
+if triggers(build)["push"].get("tags") != ["[0-9]+.[0-9]+.[0-9]+"]:
+    problems.append("build.yml: only numeric stable tags can trigger automatic releases")
+if release["if"] != (
+    "(github.event_name == 'push' && github.ref_type == 'tag') || "
+    "(inputs.publish_release && github.ref == 'refs/heads/main')"
+):
+    problems.append("build.yml: release requires a stable tag push or explicit publication on main")
 if sorted(release["needs"]) != ["backend-checks", "build", "frontend-checks", "preparation"]:
     problems.append("build.yml: release must wait for the build and both check workflows")
 for step in build["jobs"]["build"]["steps"]:

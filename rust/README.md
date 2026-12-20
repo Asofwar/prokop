@@ -57,7 +57,7 @@ set -euo pipefail
     cd rust
     cargo fmt --check
     cargo clippy --locked --all-targets -- -D warnings
-    cargo test --locked
+    cargo test --locked --all-targets
     cargo build --release --locked
 )
 shellcheck -x -P . rust/package.sh rust/tests/*.sh
@@ -102,7 +102,7 @@ bash rust/tests/prepare.sh "$core"
 bash rust/tests/benchmark.sh "$core"
 ```
 
-[Замеры скорости и пикового RSS](benchmarks/3.0.0-dev.3.md) включают генерацию sing-box, подписки и списки правил. Скрипту нужны Bash 5 и GNU time. Он вызывает одинаковые команды ucode, чередование порядка включается через `PROKOP_BENCH_CORE_FIRST=1`. Максимальный RSS одного процесса не показывает суммарную память всех одновременно работающих процессов.
+[Замеры скорости и памяти](benchmarks/3.0.0-dev.3.md) включают генерацию sing-box, подписки и списки правил. Скрипту нужны Bash 5 и GNU time. Он вызывает одинаковые команды ucode, чередование порядка включается через `PROKOP_BENCH_CORE_FIRST=1`. GNU time показывает пиковый RSS одного процесса. В Linux можно отдельно оценить суммарную память команды с дочерними процессами. Для этого соберите `cargo build --locked --release --manifest-path rust/Cargo.toml --example peak_pss` и передайте путь к `rust/target/release/examples/peak_pss` через `PROKOP_BENCH_PSS`. Сборщик пакетов не устанавливает эту утилиту на роутер.
 
 ## Тестовые пакеты OpenWrt
 

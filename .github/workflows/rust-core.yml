@@ -43,7 +43,7 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked
+          cargo test --locked --all-targets
           shellcheck -x -P .. package.sh tests/*.sh
       - name: Build static Linux workers
         working-directory: rust

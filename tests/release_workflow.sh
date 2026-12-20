@@ -42,7 +42,6 @@ root="$(cd "$(dirname "$workflow")/../.." && pwd)"
 preview="$root/.github/workflows/rust-core.yml"
 # Only numeric tags may reach the stable release workflow.
 [[ $(sed -n '/^    tags:$/,/^  workflow_dispatch:/{ /^      - /p; }' "$workflow") == "      - '[0-9]+.[0-9]+.[0-9]+'" ]]
-grep -Fxq "    if: (github.event_name == 'push' && github.ref_type == 'tag') || (inputs.publish_release && github.ref == 'refs/heads/main')" "$workflow"
 grep -Fxq "      - '[0-9]+.[0-9]+.[0-9]+-dev.[0-9]+'" "$preview"
 if grep -Fq 'contents: write' "$preview" ||
    grep -Fq 'prerelease: false' "$preview"; then
