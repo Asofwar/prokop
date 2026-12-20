@@ -1,5 +1,5 @@
 //! Build a full candidate, including the bootstrap forms used on first
-//! start. Inputs are immutable for a generation. Side files go to its stage.
+//! start. A generation owns its input snapshot and stages its side files.
 mod auxiliary;
 mod base;
 mod compat;
@@ -22,7 +22,6 @@ const TPROXY: [&str; 2] = ["tproxy-in", "tproxy6-in"];
 
 struct Generator<'a> {
     settings: &'a Value,
-    sections: &'a [Value],
     overrides: &'a [Value],
     cfg: Value,
     version: Version,
@@ -118,8 +117,9 @@ pub(super) fn run(router: &Router, args: &[&str]) -> Result<u8> {
     validation::policies(&snapshot).map_err(invalid)?;
     let targets = strings(&snapshot["targets"]);
     effective_sections(&mut snapshot, &deferred);
+    let mut rules = snapshot["sections"].take();
+    let sections = array(&mut rules);
     let settings = &snapshot["settings"];
-    let sections = snapshot.items("sections");
     if boot && download(settings, "lists").is_empty() {
         return Err(invalid("lists are not downloaded through a proxy"));
     }
@@ -172,7 +172,6 @@ pub(super) fn run(router: &Router, args: &[&str]) -> Result<u8> {
         !boot && hot_update(settings) && version.extended.is_some_and(|v| v >= [2, 7, 3]);
     let mut g = Generator {
         settings,
-        sections,
         cfg,
         version,
         address,
@@ -193,25 +192,29 @@ pub(super) fn run(router: &Router, args: &[&str]) -> Result<u8> {
     if !sources.is_empty() {
         g.source_dns_start(&sources);
     }
-    g.reserve();
-    for section in sections {
-        g.outbound(section)?;
+    g.reserve(sections);
+    for section in sections.iter() {
+        g.outbound(section, sections)?;
     }
     if boot {
         g.bootstrap(stage, &targets, &deferred)?;
     } else {
-        g.check_privacy()?;
+        g.check_privacy(sections)?;
         g.direct_proxy()?;
-        g.routes(&sources)?;
-        g.proxies()?;
+        g.routes(sections, &sources)?;
+        g.proxies(sections)?;
     }
+    drop(rules);
     g.version.finish(&mut g.cfg)?;
     if g.version.modern {
         base::http_clients(&mut g.cfg);
     }
     strip_internal(&mut g.cfg);
-    private_json(path, &g.cfg).map_err(|_| Failure(1, format!("failed to write {path}")))?;
-    if !boot && !fixture && !g.country.used() {
+    let offline = !boot && !fixture && !g.country.used();
+    let cfg = g.cfg;
+    drop(snapshot);
+    private_json(path, &cfg).map_err(|_| Failure(1, format!("failed to write {path}")))?;
+    if offline {
         let _ = fs::write(format!("{path}.offline"), "");
     }
     Ok(0)

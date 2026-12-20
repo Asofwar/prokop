@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-GENERATOR_UC="$ROOT_DIR/prokop/files/usr/lib/singbox/generator.uc"
+GENERATOR_UC="$ROOT_DIR/prokop/files/usr/lib/singbox/generator_ucode.uc"
 
 {
     cat <<'UCODE'

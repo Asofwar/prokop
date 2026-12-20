@@ -3,7 +3,7 @@ set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-GENERATOR_UC="$PROKOP_LIB/singbox/generator.uc"
+GENERATOR_UC="$PROKOP_LIB/singbox/generator_ucode.uc"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }

@@ -8,7 +8,7 @@ PROKOP_LIB="$PROKOP_FILES/usr/lib"
 CLI_UC="$PROKOP_BIN"
 VALIDATOR="$PROKOP_LIB/config/validator.uc"
 RULE_CONFIG="$PROKOP_LIB/config/rule.uc"
-GENERATOR="$PROKOP_LIB/singbox/generator.uc"
+GENERATOR="$PROKOP_LIB/singbox/generator_ucode.uc"
 SECTION_JS="$ROOT_DIR/luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js"
 LIFECYCLE="$PROKOP_LIB/service/lifecycle.uc"
 
@@ -62,8 +62,8 @@ if grep -n -E 'MIGRATION_UC|config[./]migration|"migrate"' "$LIFECYCLE" >/dev/nu
 fi
 grep -Fq 'mark_internal_config_guard();' "$LIFECYCLE" ||
   fail "service/lifecycle.uc must preserve the internal config trigger guard"
-grep -Fq 'VALIDATOR_UC' "$LIFECYCLE" &&
-grep -Fq '"validate-runtime"' "$LIFECYCLE" ||
+if ! grep -Fq 'VALIDATOR_UC' "$LIFECYCLE" || ! grep -Fq '"validate-runtime"' "$LIFECYCLE"; then
   fail "service/lifecycle.uc must run runtime validation directly through ucode"
+fi
 
 printf 'config validation ownership checks passed\n'

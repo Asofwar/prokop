@@ -9,6 +9,7 @@ SING_BOX_RUNTIME_SH="$PROKOP_LIB/sing_box_runtime.sh"
 LIFECYCLE_UC="$PROKOP_LIB/service/lifecycle.uc"
 SINGBOX_RUNTIME_UC="$PROKOP_LIB/singbox/runtime.uc"
 SINGBOX_GENERATOR_UC="$PROKOP_LIB/singbox/generator.uc"
+SINGBOX_GENERATOR_IMPL="$PROKOP_LIB/singbox/generator_ucode.uc"
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -45,17 +46,17 @@ grep -Fq 'mode == "service-proxy-address"' "$SINGBOX_RUNTIME_UC" ||
 if grep -Fq 'log_file_lines(runtime_log, "debug", "sing-box config generator: ");' "$SINGBOX_RUNTIME_UC"; then
   fail "singbox/runtime.uc must not duplicate generator failure output as debug log"
 fi
-if grep -Fq 'warn("unsupported: "' "$SINGBOX_GENERATOR_UC"; then
-  fail "singbox/generator.uc must emit concise generator failure reasons"
+if grep -Fq 'warn("unsupported: "' "$SINGBOX_GENERATOR_IMPL"; then
+  fail "singbox/generator_ucode.uc must emit concise generator failure reasons"
 fi
 if grep -n -E 'require\("uci"\)\.cursor|uci -q|uci", "-q"' "$SINGBOX_RUNTIME_UC" >/dev/null 2>&1; then
   fail "singbox/runtime.uc must use core.uci instead of owning direct UCI cursor or CLI calls"
 fi
-if grep -n -E 'require\("uci"\)\.cursor|uci -q|uci", "-q"' "$SINGBOX_GENERATOR_UC" >/dev/null 2>&1; then
-  fail "singbox/generator.uc must use core.uci instead of owning direct UCI cursor or CLI calls"
+if grep -n -E 'require\("uci"\)\.cursor|uci -q|uci", "-q"' "$SINGBOX_GENERATOR_IMPL" >/dev/null 2>&1; then
+  fail "singbox/generator_ucode.uc must use core.uci instead of owning direct UCI cursor or CLI calls"
 fi
-grep -Fq 'require("core.uci")' "$SINGBOX_GENERATOR_UC" ||
-  fail "singbox/generator.uc must import core.uci"
+grep -Fq 'require("core.uci")' "$SINGBOX_GENERATOR_IMPL" ||
+  fail "singbox/generator_ucode.uc must import core.uci"
 grep -Fq 'PROKOP_RULE_CONDITION_CACHE_DIR' "$LIFECYCLE_UC" ||
   fail "service/lifecycle.uc must pass rule-condition cache dir through module environment"
 if awk '
@@ -98,8 +99,8 @@ exit 1
 EOF_APK
 chmod +x "$WORK_DIR/bin/apk"
 stable_variant="$({
+  export PROKOP_LIB
   PATH="$WORK_DIR/bin:$PATH" \
-    PROKOP_LIB="$PROKOP_LIB" \
     SB_VARIANT_STATE_FILE="$WORK_DIR/sing-box-variant" \
     ucode -L "$PROKOP_LIB" "$SINGBOX_RUNTIME_UC" variant
 } 2>"$WORK_DIR/stable-variant.stderr")" ||

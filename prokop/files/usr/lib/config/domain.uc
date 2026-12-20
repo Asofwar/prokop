@@ -342,6 +342,11 @@ function label_to_ascii(value) {
     if (value == "")
         return null;
 
+    // Common host names need no per-character UTF-8 objects. A C regex
+    // may stop at an embedded NUL, so it cannot validate that case alone.
+    if (index(value, "\x00") < 0 && valid_ascii_label(value))
+        return ascii_lower(value);
+
     let codepoints = utf8_codepoints(value);
     if (codepoints == null)
         return null;

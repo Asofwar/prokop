@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Optimization 19 of the 2026-10-04 audit: unique_tag (singbox/generator.uc)
+# Optimization 19 of the 2026-10-04 audit: unique_tag (singbox/generator_ucode.uc)
 # remembers where its suffix search stopped, so 5 000 outbounds with one name
 # no longer cost a quadratic scan. The tags stay exactly those of the plain
 # search: the smallest free "<base>-<n>".
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-GEN="$ROOT_DIR/prokop/files/usr/lib/singbox/generator.uc"
+GEN="$ROOT_DIR/prokop/files/usr/lib/singbox/generator_ucode.uc"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 {

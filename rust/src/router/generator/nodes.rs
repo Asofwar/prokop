@@ -195,10 +195,10 @@ fn profile_allowed(
 }
 
 impl Generator<'_> {
-    pub(super) fn check_privacy(&self) -> Result<()> {
+    pub(super) fn check_privacy(&self, sections: &[Value]) -> Result<()> {
         let mut checked = HashMap::new();
         let mut nodes = HashMap::new();
-        for s in self.sections {
+        for s in sections {
             if s["action"] == "block" || s["__inputs"].items("privacy").is_empty() {
                 continue;
             }
@@ -215,8 +215,8 @@ impl Generator<'_> {
         Ok(())
     }
 
-    pub(super) fn reserve(&mut self) {
-        for s in self.sections {
+    pub(super) fn reserve(&mut self, sections: &[Value]) {
+        for s in sections {
             let name = s.s(".name");
             let action = s.s("action");
             if connection(&action)
@@ -450,7 +450,7 @@ impl Generator<'_> {
         Ok(())
     }
 
-    pub(super) fn outbound(&mut self, s: &Value) -> Result<()> {
+    pub(super) fn outbound(&mut self, s: &Value, sections: &[Value]) -> Result<()> {
         let action = s.s("action");
         let name = s.s(".name");
         if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
@@ -471,8 +471,7 @@ impl Generator<'_> {
         match action.as_str() {
             a if connection(a) => self.connection(s, &name)?,
             "zapret" | "zapret2" | "byedpi" => {
-                let i = self
-                    .sections
+                let i = sections
                     .iter()
                     .filter(|v| v.s("action") == action)
                     .position(|v| v[".name"] == name)

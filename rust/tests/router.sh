@@ -74,12 +74,15 @@ chmod +x "$tmp/stale"
 PROKOP_RUST_CORE="$tmp/missing" invoke core/helpers version-at-least 3 2
 PROKOP_RUST_CORE="$tmp/stale" CAP_VERSION=2 CAP_MODULE=core/helpers invoke core/helpers version-at-least 3 2
 PROKOP_RUST_CORE="$tmp/stale" CAP_VERSION=1 CAP_MODULE=core/clock invoke core/helpers version-at-least 3 2
+PROKOP_RUST_CORE="$tmp/stale" CAP_VERSION=2 CAP_MODULE=singbox/generator \
+    invoke singbox/generator generate-config-fixture "$tmp/settings.json" "$tmp/legacy" 127.0.0.1 0 1 '' 1.14.1
+cmp "$tmp/ref" "$tmp/legacy"
 [[ ! -s $DISPATCH_LOG ]]
 echo 'Old or absent worker: PASS'
 
 # Remove the legacy generator body from this private copy to ensure there
 # is no hidden dependency on it while exercising a complete generation.
-sed -i '/rust_dispatch("singbox\/generator"/q' "$PROKOP_LIB/singbox/generator.uc"
+mv "$PROKOP_LIB/singbox/generator_ucode.uc" "$tmp/fallback.uc"
 invoke singbox/generator generate-config-fixture "$tmp/settings.json" "$tmp/new" 127.0.0.1 0 1 '' 1.14.1
 jq -e --slurpfile ref "$tmp/ref" '.==$ref[0]' "$tmp/new" >/dev/null
 [[ $(stat -c %a "$tmp/new") == 600 ]]

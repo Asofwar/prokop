@@ -94,7 +94,7 @@ impl Generator<'_> {
         Ok(())
     }
 
-    pub(super) fn proxies(&mut self) -> Result<()> {
+    pub(super) fn proxies(&mut self, sections: &[Value]) -> Result<()> {
         let s = self.settings;
         for (purpose, name, port) in [
             ("lists", "service-mixed-in", 4534),
@@ -109,7 +109,7 @@ impl Generator<'_> {
                 )));
             }
         }
-        for (i, target) in subscriptions_targets(self.sections).iter().enumerate() {
+        for (i, target) in subscriptions_targets(sections).iter().enumerate() {
             self.mixed(
                 &tag(&format!("service-subscription-{target}"), "in"),
                 4536 + i as i64,
@@ -129,7 +129,7 @@ impl Generator<'_> {
         {
             self.mixed(&inbound, port, &tag);
         }
-        for section in self.sections {
+        for section in sections {
             if !section.on("mixed_proxy_enabled") {
                 continue;
             }

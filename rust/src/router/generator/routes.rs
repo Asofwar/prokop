@@ -63,35 +63,39 @@ fn exclude(rule: Value, negative: &[Source]) -> Value {
     if negative.is_empty() {
         return rule;
     }
-    let mut action = json!({});
-    let mut conditions = json!({});
-    for (k, v) in rule.as_object().into_iter().flatten() {
-        let to = if matches!(
-            k.as_str(),
-            "action" | "outbound" | "server" | "rewrite_ttl" | "strategy"
-        ) {
-            &mut action
-        } else {
-            &mut conditions
-        };
-        to[k] = v.clone();
+    // Move matchers into the logical rule. A single field can contain
+    // thousands of domains, repeated for every source variant.
+    let mut action = serde_json::Map::new();
+    let mut conditions = serde_json::Map::new();
+    if let Value::Object(fields) = rule {
+        for (k, v) in fields {
+            if matches!(
+                k.as_str(),
+                "action" | "outbound" | "server" | "rewrite_ttl" | "strategy"
+            ) {
+                action.insert(k, v);
+            } else {
+                conditions.insert(k, v);
+            }
+        }
     }
     let mut rules = Vec::new();
-    if conditions.as_object().is_some_and(|o| !o.is_empty()) {
-        rules.push(conditions);
+    if !conditions.is_empty() {
+        rules.push(Value::Object(conditions));
     }
     for src in negative {
         rules.push(json!({(src.key):single(src.addresses),"invert":true}));
     }
     if rules.len() == 1 {
-        merge(&mut action, &rules[0]);
+        if let Some(Value::Object(fields)) = rules.pop() {
+            action.extend(fields);
+        }
     } else {
-        merge(
-            &mut action,
-            &json!({"type":"logical","mode":"and","rules":rules}),
-        );
+        action.insert("type".into(), "logical".into());
+        action.insert("mode".into(), "and".into());
+        action.insert("rules".into(), Value::Array(rules));
     }
-    action
+    Value::Object(action)
 }
 
 pub(super) fn dns_sources(sections: &[Value]) -> Vec<Value> {
@@ -361,7 +365,16 @@ impl Generator<'_> {
         }
     }
 
-    fn policy(&mut self, s: &Value, ttl: i64) -> Result<()> {
+    fn policy(&mut self, s: &mut Value, ttl: i64) -> Result<()> {
+        // The last DNS rule can own the parsed lists. Route rules and
+        // earlier source variants still need their own copies.
+        let mut domains = json!({});
+        let input = &mut s["__inputs"]["domains"];
+        for key in DOMAIN_KEYS {
+            if !input.items(key).is_empty() {
+                domains[key] = input[key].take();
+            }
+        }
         let name = s.s(".name");
         let data = &s["__inputs"];
         let devices = &data["devices"];
@@ -389,13 +402,7 @@ impl Generator<'_> {
         } else {
             FAKE.into()
         };
-        let mut domains = json!({});
-        for key in DOMAIN_KEYS {
-            if !data["domains"].items(key).is_empty() {
-                domains[key] = data["domains"][key].clone();
-            }
-        }
-        let p = Policy {
+        let mut p = Policy {
             s,
             excluded: Source::variants(&devices["excluded_source_ip_cidr"]),
             domains,
@@ -440,17 +447,24 @@ impl Generator<'_> {
         if sources.is_empty() {
             sources.push(EMPTY)
         }
-        for src in sources {
+        let has_domains = p.domains != json!({});
+        let mut sources = sources.into_iter();
+        while let Some(src) = sources.next() {
             if !dns_only {
                 self.route_variant(&p, src);
             }
-            if p.domains != json!({}) {
-                self.section_dns(&p, src, p.domains.clone());
+            if has_domains {
+                let rule = if sources.len() == 0 {
+                    p.domains.take()
+                } else {
+                    p.domains.clone()
+                };
+                self.section_dns(&p, src, rule);
             }
             self.dns_sets(&p, src);
         }
         if dns_only
-            && p.domains == json!({})
+            && !has_domains
             && p.sets.query.is_empty()
             && p.sets.response.is_empty()
             && s.list("fully_routed_ips").is_empty()
@@ -462,9 +476,9 @@ impl Generator<'_> {
         Ok(())
     }
 
-    pub(super) fn routes(&mut self, sources: &[Value]) -> Result<()> {
+    pub(super) fn routes(&mut self, sections: &mut [Value], sources: &[Value]) -> Result<()> {
         let ttl = self.settings.number("dns_rewrite_ttl", 60);
-        if let Some(s) = self.sections.iter().find(|s| {
+        if let Some(s) = sections.iter().find(|s| {
             connection(&s.s("action"))
                 || matches!(s.s("action").as_str(), "byedpi" | "zapret" | "zapret2")
         }) {
@@ -473,14 +487,14 @@ impl Generator<'_> {
         self.route(
             json!({"action":"route-options","domain":"fakeip.podkop.fyi","override_port":8443}),
         );
-        if self.sections.iter().any(|s| s["dns_mode"] == "native") {
+        if sections.iter().any(|s| s["dns_mode"] == "native") {
             self.push("inbounds",json!({"type":"direct","tag":"native-resolver","listen":"127.0.0.43","listen_port":1605}));
             array(&mut self.cfg["dns"]["rules"]).insert(
                 0,
                 json!({"inbound":["native-resolver"],"action":"route","server":MAIN}),
             );
         }
-        for s in self.sections {
+        for s in sections {
             self.policy(s, ttl)?;
         }
         let (macs, ips): (Vec<_>, Vec<_>) = sources.iter().cloned().partition(|v| {

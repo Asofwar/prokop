@@ -111,24 +111,38 @@ fn double_text(value: f64) -> String {
 
 // The ucode formatter puts spaces inside arrays and objects. Their exact
 // spelling matters for generic patch-source sorting and diagnostic lines.
-fn json_text(v: &Value) -> String {
+fn write_json_text(out: &mut impl Write, v: &Value) -> io::Result<()> {
     match v {
-        Value::Number(n) if n.is_f64() => double_text(n.as_f64().unwrap()),
-        Value::Array(a) if a.is_empty() => "[ ]".into(),
-        Value::Object(o) if o.is_empty() => "{ }".into(),
-        Value::Array(a) => format!(
-            "[ {} ]",
-            a.iter().map(json_text).collect::<Vec<_>>().join(", ")
-        ),
-        Value::Object(o) => format!(
-            "{{ {} }}",
-            o.iter()
-                .map(|(k, v)| format!("{}: {}", Value::String(k.clone()), json_text(v)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        _ => v.to_string(),
+        Value::Number(n) if n.is_f64() => {
+            out.write_all(double_text(n.as_f64().unwrap()).as_bytes())?
+        }
+        Value::Array(items) => {
+            out.write_all(b"[")?;
+            for (i, item) in items.iter().enumerate() {
+                out.write_all(if i == 0 { b" " } else { b", " })?;
+                write_json_text(out, item)?;
+            }
+            out.write_all(b" ]")?;
+        }
+        Value::Object(fields) => {
+            out.write_all(b"{")?;
+            for (i, (key, item)) in fields.iter().enumerate() {
+                out.write_all(if i == 0 { b" " } else { b", " })?;
+                serde_json::to_writer(&mut *out, key)?;
+                out.write_all(b": ")?;
+                write_json_text(out, item)?;
+            }
+            out.write_all(b" }")?;
+        }
+        _ => serde_json::to_writer(out, v)?,
     }
+    Ok(())
+}
+
+fn json_text(v: &Value) -> String {
+    let mut bytes = Vec::new();
+    write_json_text(&mut bytes, v).expect("writing a JSON value to memory");
+    String::from_utf8(bytes).expect("JSON is UTF-8")
 }
 
 fn as_string(v: &Value) -> std::borrow::Cow<'_, str> {
@@ -300,5 +314,23 @@ fn main() -> ExitCode {
         Err(Error::TooLarge) => ExitCode::from(4),
         Err(Error::InvalidGzip) => ExitCode::from(5),
         Err(Error::Io) => ExitCode::FAILURE,
+    }
+}
+
+#[cfg(test)]
+mod json_tests {
+    use super::*;
+
+    #[test]
+    fn writes_ucode_json_to_a_bounded_sink() {
+        let value = serde_json::json!({"quote\"": [[], {}, null, true, 1, -0.0, 1.2345678901234567, "a\n\\б"]});
+        let expected =
+            r#"{ "quote\"": [ [ ], { }, null, true, 1, -0.0, 1.2345678901235, "a\n\\б" ] }"#;
+        let mut buf = vec![0; expected.len()];
+        write_json_text(&mut buf.as_mut_slice(), &value).unwrap();
+        assert_eq!(buf, expected.as_bytes());
+        assert_eq!(json_text(&value), expected);
+        let err = write_json_text(&mut &mut buf[..3], &value).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::WriteZero);
     }
 }

@@ -57,7 +57,7 @@ use std::{
     env,
     ffi::OsString,
     fs::{self, OpenOptions},
-    io::{self, Write},
+    io::{self, BufRead, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
@@ -290,10 +290,18 @@ fn ensure_parent(path: &Path) -> io::Result<()> {
 // A candidate can contain every proxy password. Create it private and
 // confirm its bytes before publishing it in the same directory.
 fn replace(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {
+    replace_with(path, mode, |out| out.write_all(bytes))
+}
+
+fn replace_with(
+    path: &Path,
+    mode: u32,
+    emit: impl Fn(&mut dyn Write) -> io::Result<()>,
+) -> io::Result<()> {
     ensure_parent(path)?;
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(format!(".{}.tmp", std::process::id()));
-    publish(path, Path::new(&tmp), bytes, mode, false)
+    publish_with(path, Path::new(&tmp), emit, mode, false, || Ok(()))
 }
 
 fn publish(path: &Path, tmp: &Path, bytes: &[u8], mode: u32, flush: bool) -> io::Result<()> {
@@ -303,6 +311,52 @@ fn publish_checked(
     path: &Path,
     tmp: &Path,
     bytes: &[u8],
+    mode: u32,
+    flush: bool,
+    before_rename: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    publish_with(
+        path,
+        tmp,
+        |out| out.write_all(bytes),
+        mode,
+        flush,
+        before_rename,
+    )
+}
+
+// Replay the same producer against the file. Compare all bytes and EOF
+// without allocating a second copy of the candidate.
+fn verify_output(
+    mut input: impl BufRead,
+    emit: impl FnOnce(&mut dyn Write) -> io::Result<()>,
+) -> io::Result<()> {
+    struct Compare<'a, R>(&'a mut R);
+    impl<R: BufRead> Write for Compare<'_, R> {
+        fn write(&mut self, expected: &[u8]) -> io::Result<usize> {
+            let actual = self.0.fill_buf()?;
+            let n = actual.len().min(expected.len());
+            if actual[..n] != expected[..n] {
+                return Err(io::Error::other("candidate mismatch"));
+            }
+            self.0.consume(n);
+            Ok(n)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    emit(&mut Compare(&mut input))?;
+    if !input.fill_buf()?.is_empty() {
+        return Err(io::Error::other("trailing candidate data"));
+    }
+    Ok(())
+}
+
+fn publish_with(
+    path: &Path,
+    tmp: &Path,
+    emit: impl Fn(&mut dyn Write) -> io::Result<()>,
     mode: u32,
     flush: bool,
     before_rename: impl FnOnce() -> io::Result<()>,
@@ -318,13 +372,11 @@ fn publish_checked(
         .mode(0o600)
         .open(tmp)?;
     let result = (|| {
-        file.write_all(bytes)?;
+        emit(&mut file)?;
         file.set_permissions(fs::Permissions::from_mode(mode))?;
         file.flush()?;
         drop(file);
-        if fs::read(tmp)? != bytes {
-            return Err(io::Error::other("incomplete candidate"));
-        }
+        verify_output(io::BufReader::new(fs::File::open(tmp)?), emit)?;
         if flush && !quiet("sync", &[]) {
             return Err(io::Error::other("sync failed"));
         }
@@ -342,7 +394,31 @@ fn publish_checked(
 }
 
 fn private_json(path: impl AsRef<Path>, data: &Value) -> io::Result<()> {
-    let mut bytes = json_text(data);
-    bytes.push('\n');
-    replace(path.as_ref(), bytes.as_bytes(), 0o600)
+    replace_with(path.as_ref(), 0o600, |out| {
+        let mut writer = io::BufWriter::new(out);
+        crate::write_json_text(&mut writer, data)?;
+        writer.write_all(b"\n")?;
+        writer.flush()
+    })
+}
+
+#[cfg(test)]
+mod publication_tests {
+    use super::*;
+
+    #[test]
+    fn verified_output_must_match_through_eof() {
+        let bytes = b"abcdefghijklmnopqrstuvwxyz";
+        for (actual, valid) in [
+            (&bytes[..], true),
+            (&bytes[..25], false),
+            (&b"abcdefghijklmnopqrstuvwxyz!"[..], false),
+            (&b"abcdefghijklmnopqXstuvwxyz"[..], false),
+            (&b""[..], false),
+        ] {
+            let input = io::BufReader::with_capacity(3, actual);
+            let result = verify_output(input, |out| out.write_all(bytes));
+            assert_eq!(result.is_ok(), valid);
+        }
+    }
 }

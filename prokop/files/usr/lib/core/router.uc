@@ -128,16 +128,21 @@ function subscription_inputs(request) {
 }
 
 function section_data(section, state) {
+    let sources = conditions.legacy_condition_values(section, "source_ip_cidr");
+    let excluded = conditions.legacy_condition_values(section, "excluded_source_ip_cidr");
+    // Only source-aware DNS needs this second pass over domain conditions.
+    // Validation and runtime signatures still consume the full snapshot.
+    let check_dns = state || length(sources) || length(excluded);
     let data = {
         domains: conditions.domain_conditions(section),
         devices: {},
         ports: require("config.rule").text_list_values(common.option(section, "ports_text", ""), "comma-space"),
-        source_ip_cidr: conditions.legacy_condition_values(section, "source_ip_cidr"),
-        excluded_source_ip_cidr: conditions.legacy_condition_values(section, "excluded_source_ip_cidr"),
+        source_ip_cidr: sources,
+        excluded_source_ip_cidr: excluded,
         ip_cidr: conditions.legacy_condition_values(section, "ip_cidr"),
         privacy: profiles.domains(section),
         tunnel: native.tunnel(section),
-        has_dns_matchers: connections.has_dns_matchers(section),
+        has_dns_matchers: check_dns ? connections.has_dns_matchers(section) : null,
         community: connections.community_lists(section),
         rule_sets: connections.rule_sets(section),
         subnets: connections.rule_sets_with_subnets(section),
@@ -159,6 +164,31 @@ function section_data(section, state) {
     return data;
 }
 
+// The generator reads canonical conditions from __inputs. Keep raw
+// options for validation, but never send both forms to the generator.
+function compact_section(section, data) {
+    for (let key in [ "domain", "domain_suffix", "domain_keyword", "domain_regex",
+                      "ip_cidr", "source_ip_cidr", "excluded_source_ip_cidr" ]) {
+        delete section[key];
+        delete section[key + "_text"];
+    }
+    for (let key in [ "selector_proxy_links", "outbound_json", "outbound_jsons", "subscription_urls",
+                      "interfaces", "interface", "community_lists", "rule_set", "rule_set_with_subnets" ])
+        delete section[key];
+    for (let key in keys(data.devices)) {
+        let set = data.devices[key];
+        if (!length(set.ips) && !length(set.macs) && !length(set.invalid_macs))
+            delete data.devices[key];
+    }
+    for (let obj in [ data.domains, data ]) {
+        for (let key in keys(obj)) {
+            let v = obj[key];
+            if (v == null || ((type(v) == "array" || type(v) == "object") && !length(v)))
+                delete obj[key];
+        }
+    }
+}
+
 function snapshot(request) {
     let fixture = request.fixture ? common.object_or_empty(common.read_json_file(request.fixture)) : null;
     let name = request.name || "prokop";
@@ -170,6 +200,7 @@ function snapshot(request) {
     let sections = fixture != null ? items(fixture, "section") : uci.section_objects(name, "section");
     let enabled = filter(sections, common.section_enabled);
     let selected = request.validation ? sections : enabled;
+    let targets = request.validation ? null : connections.subscription_download_targets(sections);
     let privacy = false;
     for (let section in selected) {
         let data = section_data(section, request.validation);
@@ -184,6 +215,8 @@ function snapshot(request) {
         }
         if (length(data.privacy))
             privacy = true;
+        if (!request.validation)
+            compact_section(section, data);
         section.__inputs = data;
     }
     settings.__intercept = connections.client_dns_intercept_enabled(settings, selected);
@@ -206,7 +239,7 @@ function snapshot(request) {
         supercell: constants.SRS_SUPERCELL_URL,
         github: constants.SRS_GITHUB_URL
     };
-    return { settings, sections: enabled, dnsmasq, targets: connections.subscription_download_targets(sections), overrides };
+    return { settings, sections: enabled, dnsmasq, targets, overrides };
 }
 
 // Resolve values that belong to the option schema. The worker assembles

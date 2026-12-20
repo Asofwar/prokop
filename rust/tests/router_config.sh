@@ -43,6 +43,39 @@ worker config/validator validate-runtime-fixture "$tmp/fixture"
 grep -Fq 'sing-box uses 1.' "$tmp/run/warnings"
 worker singbox/generator generate-config-fixture "$tmp/fixture" "$tmp/candidate" 127.0.0.1 0 1 '' 1.14.1
 jq -e 'any(.outbounds[]; .tag=="main-urltest-g1-out" and .tolerance==1 and .interval=="5m")' "$tmp/candidate" >/dev/null
+# Only the generator may discard raw conditions after the shared schema
+# has parsed them. Validation still needs the original options.
+cat >"$tmp/matchers" <<'JSON'
+{"settings":{"log_level":"error"},"section":[
+ {".name":"skip","enabled":"0","action":"block","domain_suffix":["disabled.test"]},
+ {".name":"ordinary","action":"block","domain_suffix":[".A-B.test","full:Exact.TEST","bad-","a\u0000bad","пример.рф"]},
+ {".name":"filtered","action":"block","domain":"example.test keyword:ABC regex:^site",
+  "ip_cidr_text":"192.0.2.0/24","source_ip_cidr":["192.0.2.5","AA:BB:CC:DD:EE:01"],
+  "excluded_source_ip_cidr":["192.0.2.8","aa-bb-cc-dd-ee-02"]}]}
+JSON
+snapshot() {
+    jq -nc --arg fixture "${2:-$tmp/matchers}" --argjson validation "$1" '{fixture:$fixture,validation:$validation}' |
+        ucode -L "$PROKOP_LIB" "$PROKOP_LIB/core/router.uc" settings
+}
+snapshot false "$tmp/fixture" | jq -e '.sections[0] |
+    (has("selector_proxy_links") | not) and (.__inputs.urls | length)==2' >/dev/null
+snapshot false | jq -e '
+    (.sections | length)==2 and
+    (.sections[0] | (has("domain_suffix")|not) and
+        .__inputs.domains=={domain:["exact.test"],domain_suffix:[".a-b.test","xn--e1afmkfd.xn--p1ai"]} and
+        (.__inputs | has("devices")|not)) and
+    (.sections[1] | (has("domain") or has("ip_cidr_text")|not) and
+        .__inputs.has_dns_matchers and .__inputs.devices.source_ip_cidr.ips==["192.0.2.5"])' >/dev/null
+snapshot true | jq -e '(.sections | length)==3 and .sections[1].domain_suffix[0]==".A-B.test" and
+    .sections[2].ip_cidr_text=="192.0.2.0/24"' >/dev/null
+generate() {
+    ucode -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/generator.uc" generate-config-fixture \
+        "$tmp/matchers" "$tmp/$1" 127.0.0.1 0 1 '' 1.14.1
+}
+PROKOP_RUST_CORE=off generate reference
+generate actual
+jq -e --slurpfile ref "$tmp/reference" '.==$ref[0]' "$tmp/actual" >/dev/null
+
 jq '.settings.dns_server=["[2001:0db8:0001:0:0:0:0:1]:53"]' "$tmp/fixture" >"$tmp/loop"
 if worker config/validator validate-runtime-fixture "$tmp/loop" >"$tmp/error"; then exit 1; fi
 grep -Fq 'queries would loop' "$tmp/error"
