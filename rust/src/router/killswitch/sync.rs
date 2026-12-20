@@ -352,9 +352,7 @@ impl Switch<'_> {
                 return Ok(0);
             }
             let mut db = self.router.cursor()?;
-            if !db.check(json!(["load", uci::package()]))?
-                || !db.exists(&format!("{}.settings", uci::package()))?
-            {
+            if !db.load(&uci::package()) || !db.exists(&format!("{}.settings", uci::package()))? {
                 self.drop_exempt("the Prokop configuration could not be read");
                 return Ok(self.error(
                     "the Prokop configuration could not be read; keeping the previous protection",

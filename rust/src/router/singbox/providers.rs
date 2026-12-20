@@ -205,7 +205,7 @@ fn derive(router: &Router, raw: &str, version: &str) -> Result<Derived> {
         if let Some((rule, _)) = tag.split_once('/') {
             if valid_rule(rule)
                 && !wanted.contains(rule)
-                && cursor.ask(json!(["get_all", uci::package(), rule]))?[".type"] == "section"
+                && cursor.section(&uci::package(), rule)[".type"] == "section"
             {
                 wanted.insert(rule.to_owned());
             }

@@ -210,7 +210,7 @@ fn multi(router: &Router, section: &str, node: &str) -> Check<Value> {
     let probe = resolve(router, section, node)?;
     let config = router
         .cursor()
-        .and_then(|mut c| c.ask(json!(["get_all", uci::package(), section])))
+        .map(|mut c| c.section(&uci::package(), section))
         .map_err(|_| "invalid_targets")?;
     let policy = config.opt("probe_policy", "all");
     let lines = match &config["probe_targets"] {

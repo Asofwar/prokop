@@ -61,7 +61,9 @@ impl Action<'_> {
         }
     }
     pub(super) fn start_wait(&self, op: &str, token: &str) -> bool {
-        if read(self.router.modules().join("service/initd.uc")).contains("\"start-and-wait\"") {
+        if self.router.standalone()
+            || read(self.router.modules().join("service/initd.uc")).contains("\"start-and-wait\"")
+        {
             let mut cmd = self.cmd(INITD, &["start-and-wait", op]);
             if !token.is_empty() {
                 cmd.env("PROKOP_START_AFTER_STOP", token);

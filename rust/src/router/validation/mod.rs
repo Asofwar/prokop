@@ -119,11 +119,7 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
             if !executable("/etc/init.d/mwan3") {
                 return Ok(1);
             }
-            mwan_active(values(&router.cursor()?.ask(json!([
-                "section_objects",
-                "mwan3",
-                "interface"
-            ]))?))
+            mwan_active(values(&router.cursor()?.sections("mwan3", "interface")))
         }
         "check-requirements" | "validate-runtime" | "validate-runtime-fixture" => {
             let fixture = mode.ends_with("-fixture");

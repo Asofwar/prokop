@@ -111,16 +111,17 @@ fn paths(value: &Value, out: &mut Vec<String>, key: &str, config: bool) {
 pub(super) fn inputs(router: &Router, args: &[String]) -> Result<String> {
     let mut db = router.cursor()?;
     let pkg = uci::package();
-    let mut uci = Vec::new();
+    let mut uci = db.rows(&pkg, None);
     let mut names = Vec::new();
     let mut files = Vec::new();
-    for name in strings(&db.ask(json!(["all_sections", pkg]))?) {
-        let section = db.ask(json!(["get_all", pkg, name]))?;
-        paths(&section, &mut names, "", false);
-        uci.push(section);
+    for section in &mut uci {
+        if let Some(o) = section.as_object_mut() {
+            o.remove(".index");
+        }
+        paths(section, &mut names, "", false);
     }
     require(!uci.is_empty())?;
-    let settings = db.ask(json!(["get_all", pkg, "settings"]))?;
+    let settings = db.section(&pkg, "settings");
     let exe = which("sing-box")
         .and_then(|p| Some(stamp(p.to_str()?, &fs::metadata(&p).ok()?)))
         .unwrap_or_default();

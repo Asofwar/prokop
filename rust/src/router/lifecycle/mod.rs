@@ -122,15 +122,7 @@ fn trigger_file() -> String {
 
 impl<'a> Lifecycle<'a> {
     fn new(router: &'a Router) -> Result<Self> {
-        let output = router
-            .binding()
-            .arg("-L")
-            .arg(&router.lib)
-            .arg(router.lib.join("core/constants.uc"))
-            .arg("json")
-            .output()?;
-        require(output.status.success())?;
-        let constants: Value = serde_json::from_slice(&output.stdout).map_err(|_| failed())?;
+        let constants = router.data("constants", json!({}))?;
         let mut vars = singbox::cache_env(router);
         for (key, name) in [
             ("PROKOP_SYSTEM_INFO_CACHE_FILE", "system-info.json"),

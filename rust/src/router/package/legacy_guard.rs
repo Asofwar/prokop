@@ -67,7 +67,7 @@ impl Package<'_> {
             changed = true
         }
         if changed {
-            ok = ok && cursor.check(json!(["commit", "firewall"]))?;
+            ok = ok && cursor.commit("firewall");
             if !ok {
                 report("warn","Could not save the firewall settings the retired VPN guard changed (flow offload, its include); the next package install tries again")
             } else if executable("/etc/init.d/firewall") {

@@ -28,16 +28,7 @@ fn secret(cursor: &mut uci::Cursor) -> Result<()> {
         return Ok(());
     }
     let token = new_secret()?;
-    let written = cursor.ask(json!([
-        "commit_option",
-        config_file(),
-        path,
-        token,
-        true,
-        env_or("PROKOP_UCI_CLI", "uci")
-    ]))?;
-    require(!text(&written).is_empty())?;
-    if written == "written" {
+    if cursor.set_if_empty(&config_file(), &path, &token)? {
         internal_change();
         log("info", "Generated the mandatory Clash API secret")
     }

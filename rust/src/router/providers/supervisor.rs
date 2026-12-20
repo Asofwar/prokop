@@ -183,12 +183,7 @@ impl Provider<'_> {
             exe.to_str().ok_or_else(failed)?,
             &["router-v1", &self.module],
         );
-        for path in &self.router.libraries {
-            cmd.arg("--library").arg(path);
-        }
-        cmd.arg("--ucode")
-            .arg(&self.router.interpreter)
-            .arg(self.script())
+        cmd.arg(self.router.modules())
             .arg("supervisor")
             .arg(name)
             .arg(number.to_string())

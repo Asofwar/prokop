@@ -84,6 +84,12 @@ MAINTAINER="Asofwar <7397608+Asofwar@users.noreply.github.com>"
 PROJECT_URL="https://github.com/Asofwar/prokop"
 BACKEND_DEPENDS_IPK="libc, ca-bundle, kmod-inet-diag, kmod-tun, curl, ucode, ucode-mod-fs, ucode-mod-uci, conntrack, kmod-nft-tproxy, bind-dig, nftables-json, kmod-nft-nat, ip-full"
 BACKEND_DEPENDS_APK="bind-dig ca-bundle curl ip-full kmod-inet-diag kmod-nft-nat kmod-nft-tproxy kmod-tun libc nftables-json ucode ucode-mod-fs ucode-mod-uci conntrack !https-dns-proxy !nextdns !luci-app-passwall !luci-app-passwall2"
+if [[ "$dev" == true ]]; then
+  # 3.x uses its matching native companion. The standalone uci utility is
+  # still used by OpenWrt shell helpers (mirror migration and removal).
+  BACKEND_DEPENDS_IPK="${BACKEND_DEPENDS_IPK/ucode, ucode-mod-fs, ucode-mod-uci/uci, prokop-core (= ${IPK_INTERNAL_VERSION})}"
+  BACKEND_DEPENDS_APK="${BACKEND_DEPENDS_APK/ucode ucode-mod-fs ucode-mod-uci/uci prokop-core=${APK_INTERNAL_VERSION}}"
+fi
 BACKEND_CONFLICTS_IPK="https-dns-proxy, nextdns, luci-app-passwall, luci-app-passwall2"
 APP_DEPENDS_IPK="libc, luci-base, prokop"
 APP_DEPENDS_APK="libc luci-base prokop"
@@ -352,12 +358,17 @@ build_backend_root() {
   install -m 0600 "$ROOT_DIR/prokop/files/etc/config/prokop" "$output_root/etc/config/prokop"
   install -m 0644 "$ROOT_DIR/prokop/files/etc/config/prokop" "$output_root/usr/share/prokop/defaults/prokop"
   install -m 0755 "$ROOT_DIR/prokop/files/usr/share/prokop/mirror-migration.sh" "$output_root/usr/share/prokop/mirror-migration.sh"
-  install -m 0755 "$ROOT_DIR/prokop/files/usr/bin/prokop" "$output_root/usr/bin/prokop"
   install -m 0755 "$ROOT_DIR/prokop/files/usr/libexec/prokop-ro" "$output_root/usr/libexec/prokop-ro"
-  cp -a "$ROOT_DIR/prokop/files/usr/lib/." "$output_root/usr/lib/prokop/"
-
-  sed -i -e "s/__COMPILED_VERSION_VARIABLE__/${RELEASE_VERSION}/g" \
-    "$output_root/usr/lib/prokop/core/constants.uc"
+  if [[ "${dev:-false}" == true ]]; then
+    install -m 0755 "$ROOT_DIR/rust/openwrt/prokop" "$output_root/usr/bin/prokop"
+    install -m 0644 "$ROOT_DIR/prokop/files/usr/lib/full-uninstall.sh" "$output_root/usr/lib/prokop/"
+    sed -i -f "$ROOT_DIR/rust/openwrt/init.sed" "$output_root/etc/init.d"/prokop*
+  else
+    install -m 0755 "$ROOT_DIR/prokop/files/usr/bin/prokop" "$output_root/usr/bin/prokop"
+    cp -a "$ROOT_DIR/prokop/files/usr/lib/." "$output_root/usr/lib/prokop/"
+    sed -i -e "s/__COMPILED_VERSION_VARIABLE__/${RELEASE_VERSION}/g" \
+      "$output_root/usr/lib/prokop/core/constants.uc"
+  fi
 
   normalize_package_root_modes "$output_root"
   chmod 0755 \
@@ -458,6 +469,10 @@ installed_size_bytes() {
 # configuration this release has migrated (fail closed). The script ends
 # with the first failure of the migration and package_postinst (UC-026).
 write_backend_postinst() {
+  if [[ "${dev:-false}" == true ]]; then
+    install -m 0755 "$ROOT_DIR/rust/openwrt/postinst" "$1"
+    return
+  fi
   cat > "$1" <<'EOF'
 #!/bin/sh
 [ -n "${IPKG_INSTROOT}" ] && exit 0
@@ -500,6 +515,10 @@ EOF
 EOF
 
   write_backend_postinst "$control_dir/postinst"
+  if [[ "${dev:-false}" == true ]]; then
+    install -m 0755 "$ROOT_DIR/rust/openwrt/prerm" "$control_dir/prerm"
+    return
+  fi
 
   cat > "$control_dir/prerm" <<'EOF'
 #!/usr/bin/ucode
@@ -638,6 +657,16 @@ write_backend_apk_scripts() {
 
   rm -rf "$scripts_dir"
   make_dir "$scripts_dir"
+
+  if [[ "${dev:-false}" == true ]]; then
+    printf '%s\n' '#!/bin/sh' 'exit 0' > "$scripts_dir/backend-pre-install.sh"
+    install -m 0755 "$ROOT_DIR/rust/openwrt/pre-deinstall" "$scripts_dir/backend-pre-deinstall.sh"
+    install -m 0755 "$ROOT_DIR/rust/openwrt/pre-upgrade" "$scripts_dir/backend-pre-upgrade.sh"
+    write_backend_postinst "$scripts_dir/backend-post-install.sh"
+    write_backend_postinst "$scripts_dir/backend-post-upgrade.sh"
+    chmod 0755 "$scripts_dir"/backend-*.sh
+    return
+  fi
 
   cat > "$scripts_dir/backend-pre-install.sh" <<'EOF'
 #!/usr/bin/ucode

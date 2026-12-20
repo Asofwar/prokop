@@ -104,9 +104,7 @@ pub(super) fn nft(router: &Router) -> Result<u8> {
     let Some(data) = capture(&mut command("nft", &["list", "table", "inet", &table])) else {
         return Ok(problem(&format!("❌ {table} not found"), false));
     };
-    let rows = router
-        .cursor()?
-        .ask(json!(["section_objects", uci::package(), "section"]))?;
+    let rows = router.cursor()?.sections(&uci::package(), "section");
     if values(&rows).iter().any(|s| {
         s.on("domain_list_enabled")
             && s.list("domain_list")

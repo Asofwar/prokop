@@ -16,7 +16,8 @@ cat >"$WORK/tune/discord.com.hook" <<SH
 : >"$WORK/measuring"
 while [ -d "$WORK" ] && [ ! -e "$WORK/release" ]; do sleep 0.05; done
 SH
-"$PROKOP_RUST_CORE" router-v1 autotune/manager "$REAL_LIB" run all >"$WORK/native" &
+"$PROKOP_RUST_CORE" router-v1 autotune/manager --ucode "$(command -v ucode)" \
+    "$REAL_LIB/autotune/manager.uc" run all >"$WORK/native" &
 pid=$!
 BG_PIDS+=("$pid")
 wait_until 20 test -f "$WORK/measuring" || fail 'no native measurement'

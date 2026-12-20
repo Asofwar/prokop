@@ -304,6 +304,10 @@ fn run(args: &[OsString]) -> Result<(), Error> {
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     #[cfg(unix)]
+    if args.first().is_some_and(|a| a == "cli") {
+        return router::cli::run(&args[1..]);
+    }
+    #[cfg(unix)]
     if args.first().is_some_and(|a| a == "router-v1") {
         return router::dispatch(&args[1..]);
     }

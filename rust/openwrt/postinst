@@ -1,0 +1,14 @@
+#!/bin/sh
+[ -n "${IPKG_INSTROOT:-}" ] && exit 0
+core=/usr/libexec/prokop-core
+lib=/usr/lib/prokop
+"$core" router-v1 service/package "$lib" restore-config &&
+    "$core" router-v1 config/migration "$lib" migrate
+migration=$?
+PROKOP_PACKAGE_POSTINST=1 /usr/share/prokop/mirror-migration.sh ||
+    logger -t prokop "[warn] Package mirror migration failed (status $?)"
+# Always restore service state, even when the migration reported an error.
+/usr/bin/prokop package_postinst
+postinst=$?
+[ "$migration" -eq 0 ] || exit "$migration"
+exit "$postinst"

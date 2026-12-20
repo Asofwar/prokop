@@ -104,7 +104,9 @@ impl Package<'_> {
             &["restore_dnsmasq"],
         );
         let dns = env_or("PROKOP_DNS_APPLY_UC", "/usr/lib/prokop/dns/apply.uc");
-        if exists(&dns) {
+        if self.router.standalone() {
+            self.call("dns/apply", &["failsafe-restore"]);
+        } else if exists(&dns) {
             self.call(&dns, &["failsafe-restore"]);
         }
     }
@@ -162,7 +164,9 @@ impl Package<'_> {
         }
         let intercepting = (removal || !stopped) && !interception().is_empty();
         let apk = action == "upgrade" && which("apk").is_some();
-        if release_killswitch(action, version, apk) && exists(&self.kill) && !(intercepting && apk)
+        if release_killswitch(action, version, apk)
+            && (self.router.standalone() || exists(&self.kill))
+            && !(intercepting && apk)
         {
             let reason = if removal {
                 "package removal".to_owned()

@@ -2,8 +2,8 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-UPDATES_UC="$PROKOP_LIB/components/updates.uc"
+REAL_LIB="$ROOT_DIR/prokop/files/usr/lib"
+UPDATES_UC="$REAL_LIB/components/updates.uc"
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -87,13 +87,18 @@ exit(0);
 UCODE
 
 updates_ucode() {
+  # The native UCI reader cannot see the old module stand-in.
+  mkdir -p "$WORK_DIR/config"
+  printf "config settings 'settings'\n option component_update_check_enabled '%s'\n option component_update_check_interval '%s'\n" \
+    "${TEST_COMPONENT_UPDATE_CHECK_ENABLED:-1}" "${TEST_COMPONENT_UPDATE_CHECK_INTERVAL:-1d}" >"$WORK_DIR/config/prokop"
+  PROKOP_UCI_CONFIG_DIR="$WORK_DIR/config" \
   TEST_COMPONENT_UPDATE_CHECK_ENABLED="${TEST_COMPONENT_UPDATE_CHECK_ENABLED:-1}" \
     TEST_COMPONENT_UPDATE_CHECK_INTERVAL="${TEST_COMPONENT_UPDATE_CHECK_INTERVAL:-1d}" \
     PROKOP_LIB="$fake_lib" \
     PROKOP_COMPONENT_UPDATE_CHECK_CACHE_DIR="$cache_dir" \
     PROKOP_COMPONENT_UPDATE_CHECK_STATE_FILE="$timestamp_file" \
     UPDATES_JOB_DIR="$job_dir" \
-    ucode -L "$fake_lib" -L "$PROKOP_LIB" "$UPDATES_UC" "$@"
+    ucode -L "$fake_lib" -L "$REAL_LIB" "$UPDATES_UC" "$@"
 }
 
 updates_ucode component-action-worker "$state_file" "$output_file" zapret check_update

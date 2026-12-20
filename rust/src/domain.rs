@@ -1,5 +1,5 @@
 //! Match config/domain.uc, including its non-transitional case folding.
-include!(concat!(env!("OUT_DIR"), "/fold.rs"));
+include!("fold.rs");
 
 fn fold(c: char) -> u32 {
     if c.is_ascii() {

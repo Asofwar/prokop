@@ -35,14 +35,14 @@ pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     let (mode, rule, tag) = (arg(args, 0), arg(args, 1), arg(args, 2));
     let package = uci::package();
     let mut store = router.cursor()?;
-    let overrides = store.ask(json!(["section_objects", package, "urltest_override"]))?;
+    let overrides = store.sections(&package, "urltest_override");
     let previous = values(&overrides)
         .iter()
         .find(|s| s["rule"] == rule && s["tag"] == tag)
         .map(|s| format!("{package}.{}", s.s(".name")));
     if mode == "reset" {
         if let Some(path) = previous {
-            require(store.delete(&path)? && store.check(json!(["commit", package]))?)?
+            require(store.delete(&path)? && store.commit(&package))?
         }
         return Ok(0);
     }
@@ -59,7 +59,7 @@ pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     let tolerance = decimal(arg(args, 5))
         .filter(|n| *n <= 65535)
         .ok_or_else(failed)?;
-    let sources = store.ask(json!(["section_objects", package, "urltest"]))?;
+    let sources = store.sections(&package, "urltest");
     let source = values(&sources).iter().find(|s| {
         s["section"] == rule && !s.s(".name").is_empty() && group(rule, &s.s(".name")) == tag
     });
@@ -70,7 +70,7 @@ pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
         let path = if let Some(path) = &previous {
             path.clone()
         } else {
-            let id = text(&store.ask(json!(["add", package, "urltest_override"]))?);
+            let id = store.add(&package, "urltest_override")?;
             require(!id.is_empty())?;
             format!("{package}.{id}")
         };
@@ -91,6 +91,6 @@ pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     if let Some(path) = previous.filter(|_| source.is_some()) {
         require(store.delete(&path)?)?
     }
-    require(store.check(json!(["commit", package]))?)?;
+    require(store.commit(&package))?;
     Ok(0)
 }

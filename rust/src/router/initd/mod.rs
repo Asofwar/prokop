@@ -67,14 +67,14 @@ impl Init<'_> {
             .is_ok_and(|v| v.on("running"))
     }
     fn restore(&self) -> u8 {
-        if self.router.modules().join("dns/apply.uc").is_file() {
+        if self.router.has_module("dns/apply") {
             execute(&mut self.router.module("dns/apply", &["failsafe-restore"]))
         } else {
             0
         }
     }
     fn ui(&self) -> bool {
-        self.router.modules().join("service/ui.uc").is_file()
+        self.router.has_module("service/ui")
     }
     fn job(&self, args: &[&str]) -> String {
         if !self.ui() {

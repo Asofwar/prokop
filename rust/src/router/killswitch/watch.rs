@@ -281,17 +281,15 @@ impl Switch<'_> {
     fn detach(&self, db: &mut uci::Cursor) -> Result<bool> {
         let key = "dhcp.@dnsmasq[0].serversfile";
         let file = env_or("PROKOP_DNSMASQ_CONFIG_FILE", "/etc/config/dhcp");
-        let cli = env_or("PROKOP_UCI_CLI", "uci");
         for _ in 0..5 {
-            require(db.check(json!(["open", "dhcp", file, cli]))?)?;
+            require(db.open("dhcp", &file))?;
             if db.get(key)? != self.servers.to_string_lossy() {
                 return Ok(false);
             }
-            if db.delete(key)? && db.check(json!(["save"]))? {
+            if db.delete(key)? && db.save() {
                 return Ok(true);
             }
-            require(db.check(json!(["conflict"]))?)?;
-            db.ask(json!(["close"]))?;
+            require(db.conflict)?;
         }
         Err(failed())
     }
@@ -334,8 +332,14 @@ impl Switch<'_> {
     }
     pub(super) fn watch(&self) -> Result<()> {
         let mut db = self.router.cursor()?;
-        db.ask(json!(["refresh", "dhcp"]))?;
-        let owner = self.router.lib.join("killswitch/runtime.uc");
+        db.refresh("dhcp");
+        let owner = if self.router.standalone() {
+            // The mandatory companion can outlive an uninstall. Only the
+            // CLI belongs to the package whose policy the watcher protects.
+            PathBuf::from(prokop_bin())
+        } else {
+            self.router.lib.join("killswitch/runtime.uc")
+        };
         let mut health = Health {
             standby: self.chain().is_some_and(|s| standby(&s)),
             ..Health::default()
@@ -366,7 +370,7 @@ impl Switch<'_> {
                 thread::sleep(Duration::from_millis(quiet));
                 continue;
             }
-            db.ask(json!(["refresh", "dhcp"]))?;
+            db.refresh("dhcp");
             let forwarding = resolver::forwarding(&mut db);
             let mut idle = health.probe(self, forwarding);
             if let Some(listed) = self.chain() {

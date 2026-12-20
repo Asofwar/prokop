@@ -4,11 +4,11 @@ use super::*;
 type Reply = std::result::Result<Value, &'static str>;
 fn inventory(db: &mut uci::Cursor) -> Result<Value> {
     let pkg = uci::package();
-    let mut rows = |kind: &str| db.ask(json!(["section_objects", pkg, kind]));
-    let sections = rows("section")?;
-    let tests = rows("urltest")?;
-    let priorities = rows("priority_group")?;
-    let levels = rows("priority_level")?;
+    let mut rows = |kind: &str| db.sections(&pkg, kind);
+    let sections = rows("section");
+    let tests = rows("urltest");
+    let priorities = rows("priority_group");
+    let levels = rows("priority_level");
     let guarded = values(&sections).iter().any(|row| row.on("kill_switch"));
     let mut result = json!({});
     for row in values(&sections) {
@@ -100,32 +100,21 @@ fn plan(rules: &Value, entries: &Value, undo: bool) -> Reply {
     }
     Ok(Value::Array(changes))
 }
-fn cli() -> String {
-    env_or("PROKOP_UCI_BIN", "uci")
-}
 fn commit(router: &Router, hash: &str, changes: &Value, journal: Option<Value>) -> Reply {
     let tmp = TempDir::new("/tmp/prokop-scenario").map_err(|_| "storage_error")?;
     let file = tmp.0.join("scenario");
-    let save = tmp.0.join("save");
     let path = file.to_string_lossy();
-    if cache::private_dir(&save).is_err()
-        || fs::copy(config_file(), &file).is_err()
-        || sha256(&path) != hash
-    {
+    // Work on the previewed bytes, never on global UCI deltas. Keep
+    // the rollback journal out of process arguments and shell commands.
+    let input = snapshots::store::config().ok_or("config_changed")?;
+    if snapshots::store::hash(&input) != hash {
         return Err("config_changed");
     }
-    let invoke = |args: &[&str]| {
-        silent(
-            command(&cli(), &["-c"])
-                .arg(&tmp.0)
-                .arg("-t")
-                .arg(&save)
-                .args(args),
-        )
-    };
-    let put = |key: &str, value: Option<&str>| match value {
-        Some(v) => invoke(&["set", &format!("scenario.{key}={v}")]),
-        None => invoke(&["delete", &format!("scenario.{key}")]),
+    let mut package =
+        prokop_uci::Package::parse("scenario", input.as_bytes()).ok_or("uci_failed")?;
+    let mut put = |key: &str, value: Option<&str>| match value {
+        Some(v) => package.set(key, v),
+        None => package.get(key).is_none() || package.remove(key),
     };
     for row in values(changes) {
         for (key, value) in row["after"].as_object().into_iter().flatten() {
@@ -137,10 +126,11 @@ fn commit(router: &Router, hash: &str, changes: &Value, journal: Option<Value>) 
     if !put(
         "settings.scenario_active",
         journal.as_ref().map(json_text).as_deref(),
-    ) || !invoke(&["commit", "scenario"])
-    {
+    ) {
         return Err("uci_failed");
     }
+    let candidate = package.export().ok_or("uci_failed")?;
+    replace(&file, &candidate, 0o600).map_err(|_| "storage_error")?;
     let r = router
         .module("config/snapshots", &["apply", &path, hash])
         .output()
@@ -228,10 +218,7 @@ fn work(router: &Router, args: &[&str]) -> Reply {
     if hash.is_empty() || sha256(&config_file()) != hash {
         return Err("config_changed");
     }
-    if !capture(&mut command(&cli(), &["changes", &uci::package()]))
-        .is_some_and(|s| s.trim().is_empty())
-        || autotune::guard::held(router)
-    {
+    if uci::pending(&uci::package(), "PROKOP_UCI_SAVEDIR") || autotune::guard::held(router) {
         return Err("pending_changes");
     }
     if !undo {

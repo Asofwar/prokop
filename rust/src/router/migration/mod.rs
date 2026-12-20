@@ -30,7 +30,7 @@ pub(super) const IDS: &[&str] = &[
 ];
 
 fn commit(cursor: &mut uci::Cursor) -> Result<()> {
-    require(cursor.check(json!(["commit", uci::package()]))?)?;
+    require(cursor.commit(&uci::package()))?;
     internal_change();
     Ok(())
 }
@@ -44,7 +44,7 @@ fn write(cursor: &mut uci::Cursor, operations: &[Value]) -> Result<()> {
         let path = format!("{row}.{}", op.s("option"));
         require(match op.s("op").as_str() {
             "create" => {
-                let real = text(&cursor.ask(json!(["add", package, op["type"]]))?);
+                let real = cursor.add(&package, &op.s("type"))?;
                 require(!real.is_empty())?;
                 names.insert(section, real);
                 true
@@ -52,8 +52,8 @@ fn write(cursor: &mut uci::Cursor, operations: &[Value]) -> Result<()> {
             "set" => cursor.set(&path, op["value"].clone())?,
             "delete" => cursor.delete(&path)?,
             "add_list" | "set_list" => cursor.set(&path, op["values"].clone())?,
-            "set_type" => cursor.check(json!(["set_section", row, op["type"]]))?,
-            "rename" => cursor.check(json!(["rename", row, op["name"]]))?,
+            "set_type" => cursor.set(&row, op.s("type"))?,
+            "rename" => cursor.rename(&row, &op.s("name"))?,
             _ => false,
         })?
     }
@@ -135,12 +135,12 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
         remove_file(state_dir().join("server-country-cache.json"))
     }
     let package = uci::package();
-    let loaded = db.check(json!(["load", package]))?;
+    let loaded = db.load(&package);
     if mode == "migrated" {
-        require(loaded && db.ask(json!(["get_all", package, "settings"]))?.is_object())?
+        require(loaded && db.section(&package, "settings").is_object())?
     }
-    let rows = db.ask(json!(["rows", package]))?;
-    let mut m = Model::with_rows(router, values(&rows).to_vec(), false)?;
+    let rows = db.rows(&package, None);
+    let mut m = Model::with_rows(router, rows, false)?;
     m.apply(if mode == "migrate-podkop" {
         "podkop"
     } else {

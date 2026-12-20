@@ -225,18 +225,34 @@ impl Router {
     }
     pub fn module(&self, name: &str, args: &[&str]) -> Command {
         let root = self.modules();
-        let path = if name.ends_with(".uc") {
-            root.join(name)
-        } else {
-            root.join(format!("{name}.uc"))
-        };
-        let mut cmd = Command::new("ucode");
-        cmd.arg("-L").arg(&root).arg(path).args(args);
+        #[cfg(feature = "legacy-tests")]
+        if !self.standalone() {
+            let path = root.join(name).with_extension("uc");
+            let mut cmd = Command::new("ucode");
+            cmd.arg("-L").arg(&root).arg(path).args(args);
+            return cmd;
+        }
+        let path = Path::new(name);
+        let short = path
+            .strip_prefix(&root)
+            .or_else(|_| path.strip_prefix("/usr/lib/prokop"))
+            .unwrap_or(path);
+        let module = short.to_str().unwrap_or("").trim_end_matches(".uc");
+        let mut cmd = Command::new(
+            env::current_exe().unwrap_or_else(|_| PathBuf::from("/usr/libexec/prokop-core")),
+        );
+        cmd.args(["router-v1", module]).arg(&root).args(args);
         cmd
     }
+    pub fn has_module(&self, module: &str) -> bool {
+        if self.standalone() {
+            supported(module)
+        } else {
+            self.modules().join(format!("{module}.uc")).is_file()
+        }
+    }
     pub fn settings(&self) -> Result<Value> {
-        self.cursor()?
-            .ask(json!(["get_all", uci::package(), "settings"]))
+        Ok(self.cursor()?.section(&uci::package(), "settings"))
     }
 }
 
@@ -400,6 +416,9 @@ impl Router {
             && self.local_modules()
     }
     pub fn local_modules(&self) -> bool {
+        if self.standalone() {
+            return true;
+        }
         self.lib
             .canonicalize()
             .ok()
@@ -484,7 +503,7 @@ pub(super) use updates::list_running;
 // module trees or command wrappers still own their own protocol.
 impl Router {
     pub fn subcommand(&self, module: &str, args: &[&str], local: bool) -> Command {
-        if local && supported(module) {
+        if !self.standalone() && local && supported(module) {
             if let Ok(worker) = env::current_exe() {
                 let mut cmd = Command::new(worker);
                 cmd.args(["router-v1", module, "--ucode"])

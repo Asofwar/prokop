@@ -13,7 +13,7 @@ fn sections(router: &Router, package: &str, file: &str) -> Result<Vec<Value>> {
         if kind.is_empty() || !types.insert(kind) {
             continue;
         }
-        let mut rows = cursor.ask(json!(["section_objects", package, kind]))?;
+        let mut rows = cursor.sections(package, kind);
         for row in array(&mut rows).drain(..) {
             result.push(row)
         }

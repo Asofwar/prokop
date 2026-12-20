@@ -36,8 +36,7 @@ fn tool(cmd: &mut Command) -> Value {
         .unwrap_or_default()
 }
 fn uncommitted() -> bool {
-    fs::metadata(Path::new(&env_or("PROKOP_AUTOTUNE_UCI_SAVEDIR", "/tmp/.uci")).join("prokop"))
-        .is_ok_and(|m| m.len() > 0)
+    uci::pending(&uci::package(), "PROKOP_AUTOTUNE_UCI_SAVEDIR")
 }
 fn at() -> u64 {
     now().as_secs()

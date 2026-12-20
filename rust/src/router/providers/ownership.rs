@@ -144,7 +144,32 @@ impl Provider<'_> {
                 continue;
             }
             let rule = self.command_line(&name, &id, false).ok_or_else(failed)?;
-            data.push(json!({"name":name,"args":["ucode","-L",self.router.modules(),self.script(),"supervisor",name,rule.number.to_string(),rule.options,self.child(&name)]}));
+            let args = if self.router.standalone() {
+                json!([
+                    env::current_exe()?,
+                    "router-v1",
+                    self.module,
+                    self.router.modules(),
+                    "supervisor",
+                    name,
+                    rule.number.to_string(),
+                    rule.options,
+                    self.child(&name)
+                ])
+            } else {
+                json!([
+                    "ucode",
+                    "-L",
+                    self.router.modules(),
+                    self.script(),
+                    "supervisor",
+                    name,
+                    rule.number.to_string(),
+                    rule.options,
+                    self.child(&name)
+                ])
+            };
+            data.push(json!({"name":name,"args":args}));
         }
         private_json(file, &Value::Array(data))?;
         Ok(())
@@ -167,11 +192,18 @@ impl Provider<'_> {
                         .all(|v| v.as_str().is_some_and(|s| !s.contains('\0'))),
             )?;
             let args = strings(&entry["args"]);
+            // A rollback may straddle an upgrade. Accept the old identity
+            // as data only. Neither form is ever used as an executable argv.
+            let native = args[1] == "router-v1"
+                && args[2] == self.module
+                && Path::new(&args[3]) == self.router.modules()
+                && Path::new(&args[0]) == env::current_exe()?;
+            let legacy = process::base(&args[0]) == "ucode"
+                && args[1] == "-L"
+                && Path::new(&args[2]) == self.router.modules()
+                && args[3] == self.script();
             require(
-                process::base(&args[0]) == "ucode"
-                    && args[1] == "-L"
-                    && Path::new(&args[2]) == self.router.modules()
-                    && args[3] == self.script()
+                (native || legacy)
                     && args[4] == "supervisor"
                     && args[5] == name
                     && Path::new(&args[8]) == self.child(name),

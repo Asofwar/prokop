@@ -41,10 +41,14 @@ impl<'a> Package<'a> {
                 "PROKOP_PACKAGE_UPGRADE_STATE",
                 "/tmp/prokop-package-was-running",
             ),
-            kill: env_or(
-                "PROKOP_KILLSWITCH_UC",
-                "/usr/lib/prokop/killswitch/runtime.uc",
-            ),
+            kill: if router.standalone() {
+                "killswitch/runtime".into()
+            } else {
+                env_or(
+                    "PROKOP_KILLSWITCH_UC",
+                    "/usr/lib/prokop/killswitch/runtime.uc",
+                )
+            },
             direct: env_or(
                 "PROKOP_TORRSERVER_DIRECT_INIT",
                 "/etc/init.d/prokop-torrserver-direct",
@@ -93,14 +97,17 @@ impl<'a> Package<'a> {
         self.strip_tables(false) && cleaned
     }
     fn luci(&self) -> Result<bool> {
-        let mut cursor = self.router.cursor()?;
         let patterns = env_or(
             "PROKOP_LUCI_CACHE_GLOBS",
             "/var/luci-indexcache* /tmp/luci-indexcache*",
         );
         for pattern in patterns.split_ascii_whitespace() {
-            for path in strings(&cursor.ask(json!(["glob", pattern]))?) {
-                remove_file(path)
+            if let Some(base) = pattern.strip_suffix('*') {
+                for path in children_with_prefix(Path::new(base), "") {
+                    remove_file(path)
+                }
+            } else {
+                remove_file(pattern)
             }
         }
         if !self.test {

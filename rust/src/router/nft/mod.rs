@@ -6,7 +6,7 @@ mod input;
 mod killswitch;
 pub(super) use killswitch::protection;
 mod policy;
-pub(super) use input::{ports, prefixed, tokens};
+pub(super) use input::{combined_domain, domain_value, ports, prefixed, tokens};
 pub(super) use policy::{condition, signature_body, valid_iface};
 mod route;
 mod sets;

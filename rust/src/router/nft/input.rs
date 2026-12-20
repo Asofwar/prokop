@@ -86,14 +86,35 @@ fn regex_labels(s: &str) -> Option<String> {
     Some(out)
 }
 
-pub(in crate::router) fn prefixed(value: &str, key: &str) -> Option<String> {
+pub(in crate::router) fn domain_value(body: &str, key: &str) -> Option<String> {
+    let body = if key == "domain_regex" {
+        body
+    } else {
+        body.trim_ascii()
+    };
+    if body.bytes().any(|b| b == b',' || b.is_ascii_whitespace()) {
+        return None;
+    }
+    match key {
+        "domain" | "domain_suffix" => domain::suffix(body),
+        "domain_keyword" if body.is_empty() => None,
+        "domain_keyword" if body.is_ascii() => Some(body.to_ascii_lowercase()),
+        "domain_keyword" if !body.starts_with('.') => domain::suffix(body),
+        "domain_regex" => regex_labels(body),
+        _ => None,
+    }
+}
+
+pub(in crate::router) fn combined_domain(value: &str) -> Option<(&'static str, String)> {
     let value = value.trim_ascii();
     let Some((prefix, mut body)) = value.split_once(':') else {
-        return if key == "domain_suffix" {
-            domain::suffix(value)
-        } else {
-            None
-        };
+        return domain::suffix(value).map(|v| ("domain_suffix", v));
+    };
+    let key = match prefix.to_ascii_lowercase().as_str() {
+        "full" => "domain",
+        "keyword" => "domain_keyword",
+        "regex" => "domain_regex",
+        _ => return None,
     };
     body = body.trim_ascii();
     while let Some((next, rest)) = body.split_once(':') {
@@ -102,16 +123,14 @@ pub(in crate::router) fn prefixed(value: &str, key: &str) -> Option<String> {
         }
         body = rest.trim_ascii();
     }
-    if body.is_empty() || body.bytes().any(|b| b == b',' || b.is_ascii_whitespace()) {
+    if body.is_empty() {
         return None;
     }
-    match (prefix.to_ascii_lowercase().as_str(), key) {
-        ("full", "domain") => domain::suffix(body),
-        ("keyword", "domain_keyword") if body.is_ascii() => Some(body.to_ascii_lowercase()),
-        ("keyword", "domain_keyword") if !body.starts_with('.') => domain::suffix(body),
-        ("regex", "domain_regex") => regex_labels(body),
-        _ => None,
-    }
+    domain_value(body, key).map(|s| (key, s))
+}
+
+pub(in crate::router) fn prefixed(value: &str, key: &str) -> Option<String> {
+    combined_domain(value).and_then(|(k, s)| (k == key).then_some(s))
 }
 
 fn combined(s: &str, key: &str, text: bool) -> String {

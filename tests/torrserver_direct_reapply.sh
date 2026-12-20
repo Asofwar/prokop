@@ -39,6 +39,8 @@ export PATH="$WORK/bin:$PATH" TMPDIR="$WORK/tmp" NFT_LOG="$WORK/nft.log" NFT_STA
 export PROKOP_PROC_DIR="$WORK/proc" PROKOP_CGROUP_DIR="$WORK/cgroup" STUB_STATE="$WORK/uci.json"
 export SLEEP_COUNT="$WORK/sleep.count" POLL_LOG="$WORK/poll.log" POLL_DONE="$WORK/poll.done" REAL_SLEEP
 unset PROKOP_UCI_STATE_FILE
+export PROKOP_UCI_CONFIG_DIR="$WORK/config"
+mkdir "$PROKOP_UCI_CONFIG_DIR"
 
 # A TorrServer in a cgroup of its own.
 printf '/usr/bin/torrserver\0--port\08090\0' >"$WORK/proc/4242/cmdline"
@@ -88,6 +90,7 @@ case "$count" in
   *) echo $$ >"$POLL_DONE"; exec "$REAL_SLEEP" 60 ;;
 esac
 printf '{"prokop":{"settings":{".name":"settings",".type":"settings","torrserver_direct_enabled":"%s"}}}' "$value" >"$STUB_STATE"
+printf "config settings 'settings'\n option torrserver_direct_enabled '%s'\n" "$value" >"$PROKOP_UCI_CONFIG_DIR/prokop"
 SH
 chmod +x "$WORK/bin/nft" "$WORK/bin/sleep"
 
@@ -118,6 +121,7 @@ UC
 
 set_enabled() {
   printf '{"prokop":{"settings":{".name":"settings",".type":"settings","torrserver_direct_enabled":"%s"}}}' "$1" >"$STUB_STATE"
+  printf "config settings 'settings'\n option torrserver_direct_enabled '%s'\n" "$1" >"$PROKOP_UCI_CONFIG_DIR/prokop"
 }
 direct() { ucode -L "$WORK/modules" -L "$LIB" "$DIRECT_UC" "$@"; }
 reset() { : >"$NFT_LOG"; rm -f "$NFT_STATE" "$SLEEP_COUNT" "$POLL_LOG" "$POLL_DONE"; }

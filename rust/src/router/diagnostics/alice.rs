@@ -323,11 +323,7 @@ fn runtime(router: &Router) -> Result<Value> {
                 if !nft::valid_iface(dev) || !seen.insert((kind, dev.to_owned())) {
                     continue;
                 }
-                let items = cursor.ask(json!([
-                    "section_objects",
-                    "network",
-                    format!("{kind}_{dev}")
-                ]))?;
+                let items = cursor.sections("network", &format!("{kind}_{dev}"));
                 sections.extend(values(&items).iter().cloned())
             }
             dumps.push(dump)

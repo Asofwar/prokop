@@ -129,15 +129,23 @@ dependencies = [
 
 [[package]]
 name = "prokop-core"
-version = "3.0.0-dev.4"
+version = "3.0.0-dev.5"
 dependencies = [
  "base64",
  "flate2",
+ "prokop-uci",
  "regex-lite",
  "rustix",
  "serde",
  "serde_json",
  "signal-hook",
+]
+
+[[package]]
+name = "prokop-uci"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

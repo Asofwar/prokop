@@ -1,0 +1,115 @@
+Available commands:
+    start                   Start Prokop service
+    stop                    Stop Prokop service
+    reload                  Reload Prokop configuration
+    restart                 Restart Prokop service
+    enable                  Enable Prokop autostart
+    disable                 Disable Prokop autostart
+    uninstall               Alias of full_uninstall
+    full_uninstall          Remove Prokop and sing-box and restore original repositories
+    main                    Compatibility alias of start
+    list_update             Update remote lists
+    list_update_if_due      Update remote lists only when the configured interval has elapsed
+    list_update_async       Start a remote lists update in the background
+    get_list_update_status  Show whether a lists update runs and how the last one ended
+    subscription_update [rule] [source_index]
+                            Update all subscription proxies, one rule, or one source in a rule
+    subscription_update_async [rule] [source_index]
+                            Start forced subscription update in the background
+    subscription_update_status [job_id]
+                            Get background subscription update status
+    subscription_update_if_due
+                            Update subscription proxies only when per-rule intervals have elapsed
+    check_proxy             Check proxy connectivity
+    check_nft               Check NFT rules
+    check_nft_rules         Check NFT rules status
+    check_sing_box          Check sing-box installation and status
+    check_logs              Show Prokop logs from system journal
+    check_sing_box_logs     Show sing-box logs
+    check_fakeip            Test sing-box FakeIP DNS
+    check_environment       Check flow offloading, IPv6 and the clock (read-only)
+    check_zapret_runtime    Check external zapret provider state
+    check_zapret2_runtime   Check external zapret2 provider state
+    check_byedpi_runtime    Check external ByeDPI provider state
+    neutralize_zapret_defaults
+                            Compatibility no-op; Prokop does not manage standalone zapret
+    clash_api               Clash API interface for managing proxies and groups
+    show_config             Display current Prokop configuration
+    show_version            Show Prokop version
+    show_sing_box_config    Show sing-box configuration
+    show_sing_box_version   Show sing-box version
+    get_status              Get Prokop service status
+    get_outbound_metadata   Get generated outbound display names and countries
+    get_subscription_metadata
+                            Get UI-only metadata for a subscription rule
+    get_sing_box_status     Get sing-box service status
+    get_zapret_status       Get zapret provider and Prokop-managed nfqws status
+    get_zapret2_status      Get zapret2 provider and Prokop-managed nfqws2 status
+    get_byedpi_status       Get ByeDPI provider and Prokop-managed ciadpi status
+    get_system_info         Get system information in JSON format
+    get_ui_capabilities     Get lightweight UI capabilities in JSON format
+    get_ui_state            Get lightweight UI service/action state in JSON format
+    get_health_status       Get sanitized service and recovery health in JSON format
+    route_probe <host> [source]   Observe HTTPS and QUIC from this router
+    node_probe_multi <rule> <node>   Check observation URLs
+    scenario <action> [name] [json]   Manage named rule scenarios
+    route_trace             Trace safe observed router routing stages
+    node_probe_list [rule]  List the rules with a node probe and the nodes of each
+    node_probe_check <rule> <node> [url] [expect] [min_bytes] [max_time]
+                            Check one node of a rule without moving its traffic
+    node_probe_lease <rule> <node> [seconds]
+                            Route the node probe of a rule through one node for a while
+    node_probe_release <rule> [lease]
+                            End a node probe lease and close its connections
+    device_traffic          Get per-device traffic counters in JSON format
+    config_snapshot_create Create a manual configuration snapshot
+    config_snapshot_list   List snapshot metadata
+    config_snapshot_diff   Show masked changes since a snapshot
+    config_snapshot_restore Restore a snapshot with reload and rollback
+    config_snapshot_delete Delete a snapshot
+    config_snapshot_clear  Delete automatic snapshots that nothing protects
+    history_clear          Clear the history journal
+    history_retention_set  Set how many history records and snapshots are kept
+    connectivity_test      Run a router-originated DNS/TCP probe
+    service_probe <profile> Check the ready targets of a service from this router
+    service_probe_list     List the service check profiles
+    autotune_status         Get autotune policy, targets and cached results
+    autotune_target         Get the last full autotune result of a target
+    autotune_groups         Classify autotune targets into DPI groups
+    autotune_policy_set     Set an autotune policy option
+    autotune_target_set     Add or change an autotune target
+    autotune_target_remove  Remove an autotune target
+    autotune_list_domains   Domains of a DPI rule list, for choosing autotune targets
+    autotune_run            Tune the targets of all groups or one group now
+    autotune_run_async      Start an autotune run as a background job
+    autotune_run_status     Get the state and result of an autotune job
+    autotune_apply          Apply the confirmed recommendation of a group now
+    autotune_apply_async    Start a manual apply of a group as a background job
+    autotune_rollback       Roll back the last autotune apply to the configuration before it
+    autotune_if_due         Run the scheduled autotune when it is enabled and due
+    service_action_async    Start a service action in the background
+    service_action_status   Get background service action status
+    latency_test_async      Start a dashboard latency test in the background
+    latency_test_status     Get background latency test status
+    ui_action_ack           Acknowledge a finished UI action state
+    component_action        Manage Prokop, sing-box, zapret, zapret2, and ByeDPI components
+    component_action_async  Start a component action in the background
+    component_action_status Get background component action status
+    prokop_releases         List mirrored Prokop releases available for installation
+    component_updates_if_due Check installed components for updates when due
+    component_update_check_cache Get cached component update check results
+    check_dns_available     Check DNS server availability
+    global_check            Run global system check
+    support_report          Create a complete unmasked support report
+    validate_nfqws_strategy_json
+                            Validate an NFQWS strategy and print JSON result
+    validate_nfqws2_strategy_json
+                            Validate an NFQWS2 strategy and print JSON result
+    killswitch_status       Show the VPN kill-switch state in JSON format
+    killswitch_sync         Re-apply the VPN kill-switch from the running Prokop policy
+    killswitch_disable      Remove the VPN kill-switch until the next successful start or reload
+    notify_test             Send a test notification to the configured channels
+    notify_status           Show the notification settings (no secrets) and the last delivery
+    notify_tick             Send queued notifications and run the due checks (cron)
+    validate_byedpi_strategy_json
+                            Validate a ByeDPI ciadpi strategy and print JSON result

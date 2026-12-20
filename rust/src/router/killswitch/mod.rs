@@ -234,15 +234,7 @@ impl<'a> Switch<'a> {
         1
     }
     fn sections(&self) -> Result<Vec<Value>> {
-        let list =
-            self.router
-                .cursor()?
-                .ask(json!(["section_objects", uci::package(), "section"]))?;
-        Ok(if let Value::Array(items) = list {
-            items
-        } else {
-            vec![]
-        })
+        Ok(self.router.cursor()?.rows(&uci::package(), Some("section")))
     }
     fn dns_status(&self) -> Value {
         let raw = capture(&mut self.router.module("dns/apply", &["killswitch-status"]))

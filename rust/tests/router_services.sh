@@ -3,16 +3,18 @@
 # network, service manager or installed provider is required.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-export PROKOP_RUST_CORE PROKOP_LIB="$PWD/prokop/files/usr/lib"
+export PROKOP_RUST_CORE PROKOP_LIB
 PROKOP_RUST_CORE=$(realpath "${1:-rust/target/release/prokop-core}")
 tmp=$(mktemp -d)
+PROKOP_LIB="$tmp/native"
+mkdir "$PROKOP_LIB"
 export PROKOP_UCI_STATE_FILE="$tmp/state" PROKOP_RUNTIME_STATE_DIR="$tmp/run"
 export BYEDPI_STATE_DIR="$tmp/byedpi" BYEDPI_SERVICE_INIT="$tmp/not-installed"
 export BYEDPI_BIN="$tmp/bin/ciadpi" BYEDPI_PORT_BASE=15550 BYEDPI_LISTEN_ADDRESS=127.0.0.8
 mkdir -p "$tmp/bin" "$tmp/run"
 export PATH="$tmp/bin:$PATH" POSIXLY_CORRECT=1
 provider() {
-    ucode -L "$PROKOP_LIB" "$PROKOP_LIB/providers/byedpi/runtime.uc" "$@"
+    "$PROKOP_RUST_CORE" router-v1 providers/byedpi/runtime "$PROKOP_LIB" "$@"
 }
 cleanup() {
     provider stop-runtime >/dev/null 2>&1 || :
@@ -43,7 +45,7 @@ EOF
 cat >"$tmp/in.json" <<'JSON'
 {"settings":{"log_level":"error"},"section":[{".name":"first","action":"byedpi","domain_list":["example.test"]}]}
 JSON
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/generator.uc" generate-config-fixture \
+"$PROKOP_RUST_CORE" router-v1 singbox/generator "$PROKOP_LIB" generate-config-fixture \
     "$tmp/in.json" "$tmp/config.json" 127.0.0.1 0 1 '' 1.14.1
 jq -e 'any(.outbounds[]; .tag=="first-out" and .server=="127.0.0.8" and .server_port==15550)' "$tmp/config.json" >/dev/null
 provider start-runtime
@@ -54,7 +56,14 @@ read -r child <"$tmp/byedpi/child-pid/first.pid"
 provider status | jq -e '.ready and .outbounds_configured and .routes_configured and .running_process_count==1' >/dev/null
 provider snapshot-runtime "$tmp/snapshot"
 provider preflight-runtime "$tmp/snapshot"
-jq -e 'length==1 and .[0].args[:2]==["ucode","-L"] and .[0].args[4:7]==["supervisor","first","15550"]' "$tmp/snapshot" >/dev/null
+jq -e --arg core "$PROKOP_RUST_CORE" --arg lib "$PROKOP_LIB" \
+    'length==1 and .[0].args[:4]==[$core,"router-v1","providers/byedpi/runtime",$lib] and
+        .[0].args[4:7]==["supervisor","first","15550"]' "$tmp/snapshot" >/dev/null
+jq --arg lib "$PROKOP_LIB" '.[0].args[:4]=["ucode","-L",$lib,($lib+"/providers/byedpi/runtime.uc")]' \
+    "$tmp/snapshot" >"$tmp/legacy"
+provider preflight-runtime "$tmp/legacy"
+jq '.[0].args[0]="/wrong/core"' "$tmp/snapshot" >"$tmp/invalid"
+if provider preflight-runtime "$tmp/invalid"; then exit 1; fi
 jq '.[0].args[8]="/wrong/child.pid"' "$tmp/snapshot" >"$tmp/invalid"
 if provider restore-runtime "$tmp/invalid"; then exit 1; fi
 # An invalid later section must leave the existing supervisor alone.
@@ -70,6 +79,8 @@ provider restore-runtime "$tmp/snapshot"
 read -r restored <"$tmp/byedpi/pid/first.pid"
 [[ "$restored" != "$original" ]]
 kill -0 "$restored"
+provider stop-owned-runtime
+provider restore-runtime "$tmp/legacy"
 provider stop-owned-runtime
 echo 'Provider lifecycle and rollback: PASS'
 
@@ -125,7 +136,7 @@ export PROKOP_RT_TABLES="$tmp/rt_tables" PROKOP_LEGACY_FORKOP_ROOT="$tmp/root"
 printf '105 prokop-office\n105 forkop-lan\n205 prokop\n' >"$tmp/kept"
 cp "$tmp/kept" "$PROKOP_RT_TABLES"
 printf '105 prokop\n105\tforkop\n' >>"$PROKOP_RT_TABLES"
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/service/package.uc" remove-rt-tables-entry
+"$PROKOP_RUST_CORE" router-v1 service/package "$PROKOP_LIB" remove-rt-tables-entry
 cmp "$PROKOP_RT_TABLES" "$tmp/kept"
 echo 'Exact routing table ownership: PASS'
 
@@ -141,7 +152,7 @@ cat >"$PROKOP_SERVICE_INIT" <<'SH'
 exit 1
 SH
 chmod +x "$PROKOP_SERVICE_INIT"
-ui() { ucode -L "$PROKOP_LIB" "$PROKOP_LIB/service/ui.uc" "$@"; }
+ui() { "$PROKOP_RUST_CORE" router-v1 service/ui "$PROKOP_LIB" "$@"; }
 (
     exec 1000>"$tmp/procd.lock"
     flock 1000

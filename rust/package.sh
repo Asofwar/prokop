@@ -88,31 +88,50 @@ make_companion "$arm" aarch64_cortex-a53
 # Exercise both extracted backends, without running install hooks or touching /usr.
 echo 'socks5://127.0.0.1:1080#Example' >"$tmp/body"
 cat >"$tmp/fixture.json" <<'JSON'
-{"settings":{"log_level":"error"},"section":[{".name":"example","action":"block","domain_list":["example.test"]}]}
+{"settings":{"log_level":"error"},"section":[{".name":"example","action":"block","domain":["example.test"]}]}
 JSON
-mkdir "$tmp/ipk" "$tmp/apk"
+mkdir "$tmp/ipk" "$tmp/apk" "$tmp/control-files"
+tar -xOzf "$out/prokop_$version.ipk" ./control.tar.gz | tar -xzf - -C "$tmp/control-files"
 tar -xOzf "$out/prokop_$version.ipk" ./data.tar.gz | tar -xzf - -C "$tmp/ipk"
+"$apk" adbdump "$out/prokop_$version.apk" >"$tmp/apk-info"
 "$apk" extract --allow-untrusted --no-chown --destination "$tmp/apk" "$out/prokop_$version.apk"
+grep -Fq "prokop-core (= $ipk_version)" "$tmp/control-files/control"
+grep -Fq "prokop-core=$apk_version" "$tmp/apk-info"
+if grep -En 'ucode|\.uc\b' "$tmp/control-files"/* "$tmp/apk-info"; then
+    echo 'Unexpected interpreter dependency or package hook' >&2
+    exit 1
+fi
 for type in ipk apk; do
-    lib="$tmp/$type/usr/lib/prokop"
-    export PROKOP_RUST_CORE="$tmp/$type/$binary"
-    test ! -e "$PROKOP_RUST_CORE"
-    grep -Fq "env(\"PROKOP_VERSION\", \"$version\")" "$lib/core/constants.uc"
-    install -Dm755 "$tmp/$type-x86_64/$binary" "$PROKOP_RUST_CORE"
-    ucode -L "$lib" -e 'if (require("core.common").rust_result("link-v1", [], [], "socks5://127.0.0.1:1080")?.outbound?.type != "socks") exit(1);'
-    ucode -L "$lib" "$lib/subscription/parser.uc" normalize-content-validated "$tmp/body" "$tmp/active"
-    "$PROKOP_RUST_CORE" router-v1 supports singbox/generator |
-        jq -e '.kind=="singbox/generator" and .version==1' >/dev/null
-    ucode -L "$lib" "$lib/singbox/generator.uc" generate-config-fixture \
-        "$tmp/fixture.json" "$tmp/native.json" 127.0.0.1 0 1 '' 1.14.1
-    test "$(stat -c %a "$tmp/native.json")" = 600
-    rm "$PROKOP_RUST_CORE"
-    ucode -L "$lib" "$lib/singbox/generator.uc" generate-config-fixture \
-        "$tmp/fixture.json" "$tmp/compat.json" 127.0.0.1 0 1 '' 1.14.1
-    jq -e --slurpfile native "$tmp/native.json" '.==$native[0]' "$tmp/compat.json" >/dev/null
-    ucode -L "$lib" "$lib/subscription/parser.uc" normalize-content-validated "$tmp/body" "$tmp/removed"
-    cmp "$tmp/active" "$tmp/removed"
+    root="$tmp/$type"
+    lib="$root/usr/lib/prokop"
+    worker="$root/$binary"
+    test ! -e "$worker"
+    test -f "$lib/full-uninstall.sh"
+    test -z "$(find "$root" -name '*.uc' -print -quit)"
+    test "$(stat -c %a "$root/etc/config/prokop")" = 600
+    cmp rust/openwrt/prokop "$root/usr/bin/prokop"
+    if grep -En 'ucode|\.uc\b|--supervise|_UC\b' "$root"/etc/init.d/prokop* "$root/usr/bin/prokop"; then
+        echo 'Unexpected legacy entry point' >&2
+        exit 1
+    fi
+    for hook in "$root"/etc/init.d/prokop*; do
+        test -x "$hook"
+        sh -n "$hook"
+        grep -Fq ' router-v1 ' "$hook"
+    done
+    install -Dm755 "$tmp/$type-x86_64/$binary" "$worker"
+    export PROKOP_LIB="$lib"
+    "$worker" cli show_version | grep -Fxq "$version"
+    "$worker" router-v1 subscription/parser "$lib" normalize-content-validated "$tmp/body" "$tmp/$type-active"
+    test -s "$tmp/$type-active"
+    "$worker" router-v1 singbox/generator "$lib" generate-config-fixture \
+        "$tmp/fixture.json" "$tmp/$type.json" 127.0.0.1 0 1 '' 1.14.1
+    test "$(stat -c %a "$tmp/$type.json")" = 600
+    jq -e '.route.rules | length > 0' "$tmp/$type.json" >/dev/null
+    bash rust/tests/native.sh "$worker"
 done
+cmp "$tmp/ipk-active" "$tmp/apk-active"
+cmp "$tmp/ipk.json" "$tmp/apk.json"
 
 # A bundle contains exactly one worker. Installing every package from an
 # extracted bundle must never try to install the other architecture.

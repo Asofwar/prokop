@@ -24,15 +24,7 @@ fn commit(router: &Router, package: &str, changes: &[Change<'_>], rollback: bool
         format!("/etc/config/{package}")
     };
     let mut db = router.cursor()?;
-    // An explicit UCI binding can provide an in-memory package without
-    // a backing file. A failed file-backed open must never degrade to a
-    // global commit that could publish unrelated edits in /tmp/.uci.
-    let binding_only = !router.libraries.is_empty()
-        && !exists(&path)
-        && env::var_os("PROKOP_UCI_STATE_FILE").is_none();
-    if !binding_only {
-        require(db.check(json!(["open", package, path]))?)?;
-    }
+    require(db.open(package, &path))?;
     for &(key, old, new) in changes {
         require(db.get(key)? == if rollback { new } else { old })?;
     }
@@ -47,11 +39,7 @@ fn commit(router: &Router, package: &str, changes: &[Change<'_>], rollback: bool
             db.set(key, next)?
         })?;
     }
-    require(db.check(if binding_only {
-        json!(["commit", package])
-    } else {
-        json!(["save"])
-    })?)
+    require(db.save())
 }
 
 enum Reload {

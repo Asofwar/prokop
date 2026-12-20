@@ -1,0 +1,7 @@
+#!/bin/sh
+[ -n "${IPKG_INSTROOT:-}" ] && exit 0
+# apk invokes this incoming script with <new> <old> while the old CLI
+# is still installed. Abort an upgrade when the old CLI cannot prepare.
+version=${1:-}
+case "$version" in *[!A-Za-z0-9.~+_-]*) version= ;; esac
+exec /usr/bin/prokop package_prerm upgrade "$version" >/dev/null 2>&1

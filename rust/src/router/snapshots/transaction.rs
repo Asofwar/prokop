@@ -283,8 +283,7 @@ pub(super) fn restore(router: &Router, id: &str, expected: &str) -> Value {
     {
         return json!({"status":"needs_attention","reason":"config_changed_during_transaction","saved_snapshot":concurrent(router,&[id])});
     }
-    let staged = PathBuf::from(env_or("PROKOP_UCI_SAVEDIR", "/tmp/.uci")).join(uci::package());
-    if fs::metadata(staged).is_ok_and(|m| m.len() > 0) {
+    if uci::pending(&uci::package(), "PROKOP_UCI_SAVEDIR") {
         return failure("uncommitted_uci_changes");
     }
     if busy(router) {

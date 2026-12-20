@@ -25,15 +25,15 @@ pub(super) fn normalize(raw: &str) -> String {
 fn safe_name(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
 }
-pub(super) fn build(
+#[cfg(feature = "legacy-tests")]
+// The 2.x harness uses a blocking fake command for signal and failure tests.
+fn injected_candidate(
+    cli: &str,
     raw: &str,
     name: &str,
     opt: &str,
-) -> std::result::Result<Candidate, &'static str> {
+) -> std::result::Result<(String, String), &'static str> {
     const PACKAGE: &str = "prokop_autotune";
-    if !safe_name(name) {
-        return Err("mutation_not_exact");
-    }
     let dir = TempDir::new(&tmp_prefix("uci")).map_err(|_| "tempdir_unavailable")?;
     let file = dir.0.join(PACKAGE);
     let save = dir.0.join("save");
@@ -42,7 +42,7 @@ pub(super) fn build(
     let key = format!("{PACKAGE}.{name}.nfqws_opt");
     let uci = |op: &str, value: &str| {
         command(
-            &env_or("PROKOP_AUTOTUNE_UCI", "uci"),
+            cli,
             &[
                 "-c",
                 &dir.0.to_string_lossy(),
@@ -58,6 +58,41 @@ pub(super) fn build(
     }
     let actual = capture(&mut uci("get", &key)).ok_or("uci_value_mismatch")?;
     let content = store::read_text(file).ok_or("uci_value_mismatch")?;
+    Ok((content, actual))
+}
+fn candidate(
+    raw: &str,
+    name: &str,
+    opt: &str,
+) -> std::result::Result<(String, String), &'static str> {
+    #[cfg(feature = "legacy-tests")]
+    if let Ok(cli) = env::var("PROKOP_AUTOTUNE_UCI") {
+        return injected_candidate(&cli, raw, name, opt);
+    }
+    const PACKAGE: &str = "prokop_autotune";
+    let key = format!("{name}.nfqws_opt");
+    let mut data = prokop_uci::Package::parse(PACKAGE, raw.as_bytes()).ok_or("uci_failed")?;
+    if !data.set(&key, opt) {
+        return Err("uci_failed");
+    }
+    let bytes = data.export().ok_or("uci_failed")?;
+    drop(data);
+    // Validate the serialized value that will be applied, including quoting.
+    let actual = prokop_uci::Package::parse(PACKAGE, &bytes)
+        .and_then(|mut p| p.get(&key))
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .ok_or("uci_value_mismatch")?;
+    Ok((String::from_utf8(bytes).map_err(|_| "uci_failed")?, actual))
+}
+pub(super) fn build(
+    raw: &str,
+    name: &str,
+    opt: &str,
+) -> std::result::Result<Candidate, &'static str> {
+    if !safe_name(name) {
+        return Err("mutation_not_exact");
+    }
+    let (content, actual) = candidate(raw, name, opt)?;
     if normalize(actual.trim()) != normalize(opt) {
         return Err("uci_value_mismatch");
     }

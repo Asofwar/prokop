@@ -117,7 +117,7 @@ impl Ui<'_> {
     }
     fn run_pending(&self, action: &str, success: bool) {
         if !matches!(action, "start" | "restart" | "reload")
-            || !self.router.modules().join("service/state.uc").exists()
+            || !self.router.has_module("service/state")
         {
             return;
         }

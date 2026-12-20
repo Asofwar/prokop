@@ -228,7 +228,7 @@ impl<'a> Action<'a> {
             .subcommand(module, args, self.router.installed())
     }
     fn has(&self, module: &str) -> bool {
-        self.router.modules().join(format!("{module}.uc")).is_file()
+        self.router.has_module(module)
     }
     fn out(&self, module: &str, args: &[&str]) -> String {
         capture(&mut self.cmd(module, args))

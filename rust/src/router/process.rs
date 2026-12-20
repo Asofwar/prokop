@@ -167,7 +167,11 @@ impl Identity {
                 }
                 // One side can have the bare command name, the other
                 // /proc/self/exe. Require the same resolved interpreter.
-                let expected = router.interpreter.to_string_lossy();
+                let expected = if router.standalone() {
+                    "ucode".into()
+                } else {
+                    router.interpreter.to_string_lossy()
+                };
                 if *interpreter != expected {
                     let resolve = |name: &str| which(name).and_then(|p| p.canonicalize().ok());
                     if !resolve(interpreter).is_some_and(|v| resolve(&expected) == Some(v)) {
@@ -204,6 +208,9 @@ pub(super) fn signal_pid(pid: &str, signal: &str) -> bool {
 // the launcher. Direct invocations have no such parent.
 pub(super) fn foreground_pid(router: &Router, module: &str) -> u32 {
     let own = std::process::id();
+    if router.standalone() {
+        return own;
+    }
     let Some(pid) = stat_field(&own.to_string(), 1) else {
         return own;
     };
@@ -280,34 +287,15 @@ impl<'a> Worker<'a> {
     pub fn start_with(&self, action: &str, args: &[&str]) -> Result<()> {
         fs::create_dir_all(state_dir())?;
         let lib = self.router.modules();
-        let native = self.router.lib.join(format!("{}.uc", self.module));
-        let same = native
-            .canonicalize()
-            .ok()
-            .is_some_and(|path| Some(path) == fs::canonicalize(&self.source).ok());
-        let mut child = if same {
-            let exe = env::current_exe()?;
-            detached(
-                exe.to_str().ok_or_else(failed)?,
-                &[
-                    "router-v1",
-                    self.module,
-                    "--ucode",
-                    &self.router.interpreter.to_string_lossy(),
-                    &self.source,
-                    action,
-                ],
-            )
-            .args(args)
-            .spawn()?
-        } else {
-            detached(
-                "ucode",
-                &["-L", &lib.to_string_lossy(), &self.source, action],
-            )
-            .args(args)
-            .spawn()?
-        };
+        let exe = env::current_exe()?;
+        let mut child = detached(
+            exe.to_str().ok_or_else(failed)?,
+            &["router-v1", self.module],
+        )
+        .arg(lib)
+        .arg(action)
+        .args(args)
+        .spawn()?;
         if let Err(err) = Identity::record(&self.pidfile, child.id()) {
             let _ = child.kill();
             let _ = child.wait();

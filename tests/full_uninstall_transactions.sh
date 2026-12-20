@@ -169,7 +169,14 @@ done
 # A Rust subcommand can outlive its launcher or run without one. Use a
 # real worker, blocked at a private config FIFO while holding its own lock.
 if [[ -n ${PROKOP_RUST_CORE:-} && -x ${PROKOP_RUST_CORE:-} ]]; then
-  for form in direct adapter; do
+  waiting_for_config() {
+    local fd
+    for fd in /proc/"$TXN_PID"/fd/*; do
+      if [[ "$fd" -ef "$TXN/prokop" ]]; then return 0; fi
+    done
+    return 1
+  }
+  for form in direct adapter urltest; do
     fixture "waits-rust-$form"
     TXN="$WORK/txn-$CASE"
     mkdir -p "$ROOT/usr/libexec" "$TXN"
@@ -180,17 +187,34 @@ if [[ -n ${PROKOP_RUST_CORE:-} && -x ${PROKOP_RUST_CORE:-} ]]; then
     if [[ $form == adapter ]]; then
       args=(--library "$LIB" --ucode "$(command -v ucode)" "$LIB/config/snapshots.uc")
     fi
-    PROKOP_CONFIG_FILE="$TXN/config" PROKOP_LIB="$LIB" PROKOP_RUNTIME_STATE_DIR="$TXN/run" \
+    txn_args=(router-v1 config/snapshots "${args[@]}" create automatic)
+    if [[ $form == urltest ]]; then
+      # Hold the first libuci read. The public CLI must identify this
+      # write in /proc before it can acquire the lock.
+      printf 'config settings\n' >"$TXN/prokop"
+      exec 9<"$TXN/prokop"
+      flock -x 9
+      txn_args=(cli urltest_override_save demo demo-urltest https://check.example/ 3m 50 30m 1)
+    fi
+    PROKOP_UCI_CONFIG_DIR="$TXN" PROKOP_UCI_STATE_FILE='' PROKOP_CONFIG_FILE="$TXN/config" PROKOP_LIB="$LIB" PROKOP_RUNTIME_STATE_DIR="$TXN/run" \
       PROKOP_SNAPSHOT_DIR="$TXN/snapshots" PROKOP_SNAPSHOT_LOCK_DIR="$TXN/lock" PROKOP_SNAPSHOT_HASH_DIR="$TXN/hash" \
-      "$ROOT/usr/libexec/prokop-core" router-v1 config/snapshots "${args[@]}" create automatic >"$TXN/out" 2>"$TXN/log" &
+      "$ROOT/usr/libexec/prokop-core" "${txn_args[@]}" 9<&- >"$TXN/out" 2>"$TXN/log" &
     TXN_PID=$!
     pids+=("$TXN_PID")
-    wait_until 20 compgen -G "$TXN/lock/owner.$TXN_PID.*" >/dev/null || fail "Rust transaction did not acquire its lock"
-    start_removal
+    if [[ $form == urltest ]]; then
+      wait_until 10 waiting_for_config || fail "Rust URLTest did not open the config"
+    else
+      wait_until 20 compgen -G "$TXN/lock/owner.$TXN_PID.*" >/dev/null || fail "Rust transaction did not acquire its lock"
+    fi
+    start_removal 9<&-
     wait_until 30 waiting_or_settled || fail "the removal neither waited nor finished"
     if settled || [ -s "$ROOT/calls" ]; then fail "the removal did not wait for the Rust transaction"; fi
-    printf 'config settings\n' | timeout 5 tee "$TXN/config" >/dev/null
-    wait "$TXN_PID" || fail "Rust snapshot failed"
+    if [[ $form == urltest ]]; then
+      exec 9<&-
+    else
+      printf 'config settings\n' | timeout 5 tee "$TXN/config" >/dev/null
+    fi
+    wait "$TXN_PID" || fail "Rust transaction failed"
     wait_until 30 settled || fail "the removal did not finish after the Rust transaction"
     [[ $status == *'"state":"complete"'* ]] || fail "the removal failed: $status"
     if [[ -e "$ROOT/packages/prokop-core" || -e "$ROOT/usr/libexec/prokop-core" ]]; then fail "the worker survived the removal"; fi

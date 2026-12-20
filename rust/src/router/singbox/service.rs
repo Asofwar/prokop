@@ -122,7 +122,7 @@ impl<'a> Binary<'a> {
 
     fn configure(&self) -> Result<()> {
         let mut db = self.router.cursor()?;
-        let settings = db.ask(json!(["get_all", uci::package(), "settings"]))?;
+        let settings = db.section(&uci::package(), "settings");
         if read(variant_path()).trim() == COMPRESSED && install(self.router).is_err() {
             return Err(fatal(
                 "Failed to install managed sing-box service for compressed binary. Aborted.",
@@ -159,7 +159,7 @@ impl<'a> Binary<'a> {
             &format!("sing-box service config path set to {config}"),
         )?;
         if changed {
-            require(db.check(json!(["commit", "sing-box"]))?)?;
+            require(db.commit("sing-box"))?;
         }
         if path_changed
             && config == &provider
@@ -188,10 +188,7 @@ pub(in crate::router) fn parse_version(s: &str) -> &str {
         .unwrap_or_default()
 }
 fn ensure_main(db: &mut uci::Cursor) -> Result<()> {
-    require(
-        db.exists("sing-box.main")?
-            || db.check(json!(["set_section", "sing-box.main", "sing-box"]))?,
-    )
+    require(db.exists("sing-box.main")? || db.set("sing-box.main", "sing-box")?)
 }
 pub(in crate::router) fn installed() -> bool {
     let data = read(INIT);
@@ -231,9 +228,9 @@ pub(in crate::router) fn disable(router: &Router, remove: bool) -> Result<()> {
         }
     } else {
         let mut db = router.cursor()?;
-        if db.check(json!(["available"]))? && ensure_main(&mut db).is_ok() {
+        if ensure_main(&mut db).is_ok() {
             db.set("sing-box.main.enabled", "0")?;
-            db.check(json!(["commit", "sing-box"]))?;
+            db.commit("sing-box");
         }
     }
     if exists(INIT) {

@@ -57,13 +57,12 @@ fn forget(s: &mut Value, id: &str) {
         rows.retain(|name, _| name != id && !name.starts_with(&prefix));
     }
 }
-type Ops = Vec<(&'static str, String)>;
+// One transaction for all target fields, including a complete pin list.
+type Ops = Vec<(String, Value)>;
 impl Manager<'_> {
     fn edit(&self, ops: Ops, before: &[Value]) -> Value {
         let package = package();
-        let saved =
-            PathBuf::from(env_or("PROKOP_AUTOTUNE_UCI_SAVEDIR", "/tmp/.uci")).join(&package);
-        let pending = || fs::metadata(&saved).is_ok_and(|m| m.len() > 0);
+        let pending = || uci::pending(&package, "PROKOP_AUTOTUNE_UCI_SAVEDIR");
         if pending() {
             return result("refused", "uncommitted_uci_changes");
         }
@@ -73,26 +72,17 @@ impl Manager<'_> {
         {
             return result("refused", "apply_in_progress");
         }
-        let Ok(dir) = TempDir::new(&tmp_prefix("policy")) else {
-            return error("tempdir_unavailable");
-        };
-        let file = PathBuf::from(config_file());
-        let root = file.parent().unwrap_or_else(|| Path::new("."));
-        let call = |op: &str, arg: &str| {
-            quiet(
-                &env_or("PROKOP_AUTOTUNE_UCI", "uci"),
-                &[
-                    "-c",
-                    &root.to_string_lossy(),
-                    "-t",
-                    &dir.0.to_string_lossy(),
-                    op,
-                    arg,
-                ],
-            )
-        };
-        for (op, arg) in ops {
-            if !call(op, &arg) {
+        let mut db = uci::Cursor::default();
+        if !db.open(&package, &config_file()) {
+            return error("uci_failed");
+        }
+        for (key, value) in ops {
+            let result = if value.is_null() {
+                db.delete(&key)
+            } else {
+                db.set(&key, value)
+            };
+            if !matches!(result, Ok(true)) {
                 return error("uci_failed");
             }
         }
@@ -102,8 +92,10 @@ impl Manager<'_> {
         if sections().as_deref() != Some(before) {
             return result("refused", "config_changed");
         }
-        if call("commit", &package) {
+        if db.save() {
             json!({"status":"ok"})
+        } else if db.conflict {
+            result("refused", "config_changed")
         } else {
             error("uci_failed")
         }
@@ -120,11 +112,11 @@ impl Manager<'_> {
         let package = package();
         let mut ops = vec![];
         match rows.iter().find(|s| s["name"] == "autotune") {
-            None => ops.push(("set", format!("{package}.autotune=autotune"))),
+            None => ops.push((format!("{package}.autotune"), json!("autotune"))),
             Some(s) if s["type"] != "autotune" => return error("id_in_use"),
             _ => {}
         }
-        ops.push(("set", format!("{package}.autotune.{key}={}", text(&value))));
+        ops.push((format!("{package}.autotune.{key}"), json!(text(&value))));
         let r = self.edit(ops, &rows);
         if r["status"] != "ok" {
             return r;
@@ -221,8 +213,8 @@ impl Manager<'_> {
         let old = existing.map_or(&Value::Null, |s| &s["options"]);
         let key = format!("{}.{id}", package());
         let mut ops = vec![
-            ("set", format!("{key}=autotune_target")),
-            ("set", format!("{key}.enabled={enabled}")),
+            (key.clone(), json!("autotune_target")),
+            (format!("{key}.enabled"), json!(enabled)),
         ];
         let size = if bytes.is_empty() {
             String::new()
@@ -231,7 +223,6 @@ impl Manager<'_> {
         };
         for (k, v) in [
             ("resolver", dns),
-            ("pin", ""),
             ("watch_min_bps", bps),
             ("large_path", path),
             ("large_bytes", &size),
@@ -240,14 +231,12 @@ impl Manager<'_> {
             ("host", &host),
         ] {
             if !v.is_empty() {
-                ops.push(("set", format!("{key}.{k}={v}")));
+                ops.push((format!("{key}.{k}"), json!(v)));
             } else if !old[k].is_null() {
-                ops.push(("delete", format!("{key}.{k}")));
+                ops.push((format!("{key}.{k}"), Value::Null));
             }
         }
-        for p in &pins {
-            ops.push(("add_list", format!("{key}.pin={p}")));
-        }
+        ops.push((format!("{key}.pin"), json!(pins)));
         let r = self.edit(ops, &rows);
         if r["status"] != "ok" {
             return r;
@@ -287,7 +276,7 @@ impl Manager<'_> {
         {
             return error("unknown_target");
         }
-        let result = self.edit(vec![("delete", format!("{}.{id}", package()))], &rows);
+        let result = self.edit(vec![(format!("{}.{id}", package()), Value::Null)], &rows);
         if result["status"] != "ok" {
             return result;
         }

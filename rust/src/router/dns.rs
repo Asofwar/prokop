@@ -156,8 +156,8 @@ impl Dns {
     }
 
     fn save(&mut self, restart: bool) -> Result<bool> {
-        if !self.db.check(json!(["save"]))? {
-            if self.db.check(json!(["conflict"]))? {
+        if !self.db.save() {
+            if self.db.conflict {
                 log(
                     "info",
                     &format!(
@@ -176,11 +176,7 @@ impl Dns {
         Ok(!restart || run(&env_or("DNSMASQ_INIT", "/etc/init.d/dnsmasq"), &["restart"]))
     }
     fn status(&mut self) -> Result<bool> {
-        let current = if self.db.check(json!(["available"]))? {
-            self.db.get(&key("serversfile"))?
-        } else {
-            String::new()
-        };
+        let current = self.db.get(&key("serversfile"))?;
         let attached = current == self.servers;
         let legacy = current == self.legacy_servers();
         let result = json!({"armed":Path::new(&self.blocked).exists(),"managed":!self.disabled()?,
@@ -358,9 +354,6 @@ impl Dns {
             "configure"|"restore"|"failsafe-restore"|"killswitch-refresh"=>(),
             _=>return Err(Failure(1,"Usage: dns/apply.uc <configure|restore|failsafe-restore|has-prokop-dns|has-managed-state|default-config-complete|killswitch-refresh [release-legacy]|killswitch-status>".into()))
         }
-        if !self.db.check(json!(["available"]))? && !Path::new(&self.file).exists() {
-            return Ok(true);
-        }
         let configure = mode == "configure";
         let failsafe = mode == "failsafe-restore";
         let refresh = mode == "killswitch-refresh";
@@ -375,12 +368,7 @@ impl Dns {
             );
             return Ok(true);
         }
-        self.edit = self.db.check(json!([
-            "open",
-            "dhcp",
-            self.file,
-            env_or("PROKOP_UCI_CLI", "uci")
-        ]))?;
+        self.edit = self.db.open("dhcp", &self.file);
         if !self.edit {
             if !configure && !Path::new(&self.file).exists() {
                 return Ok(true);
@@ -478,7 +466,7 @@ impl Dns {
             self.restore()?;
         }
         let changed = self.switch(!configure, false)?;
-        let restart = !failsafe || changed || self.db.check(json!(["changed"]))?;
+        let restart = !failsafe || changed || self.db.changed();
         self.save(restart)
     }
 }
@@ -489,7 +477,7 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     for attempt in 1..=5 {
         let mut dns = Dns::new(router)?;
         let ok = dns.operation(arg(args, 0), arg(args, 1))?;
-        if !dns.edit || !dns.db.check(json!(["conflict"]))? {
+        if !dns.edit || !dns.db.conflict {
             return Ok(u8::from(!ok));
         }
         if attempt == 5 {

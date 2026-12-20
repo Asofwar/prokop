@@ -15,6 +15,8 @@ mod validation;
 
 mod torrserver;
 
+pub(super) mod cli;
+mod commands;
 mod core;
 
 mod node_probe;
@@ -45,6 +47,7 @@ mod ui;
 mod dns;
 mod nft;
 mod process;
+mod schema;
 mod singbox;
 mod system;
 mod uci;
@@ -121,6 +124,7 @@ fn handler(module: &str) -> Option<Handler> {
         "autotune/isolation" => autotune::isolation::action,
         "autotune/apply" => autotune::apply::action,
         "autotune/manager" => autotune::manager::action,
+        "components/uninstall" => cli::uninstall,
         "components/action" => components::action::action,
         "components/updater" => components::updater,
         "components/updates" => updates::action,
@@ -191,7 +195,7 @@ pub(super) fn dispatch(args: &[OsString]) -> ExitCode {
             };
             (root, PathBuf::from(interpreter), rest)
         }
-        [lib, rest @ ..] => (Path::new(lib), PathBuf::from("ucode"), rest),
+        [lib, rest @ ..] => (Path::new(lib), PathBuf::new(), rest),
         _ => return ExitCode::from(2),
     };
     let Some(argv) = rest.iter().map(|s| s.to_str()).collect::<Option<Vec<_>>>() else {
@@ -202,10 +206,13 @@ pub(super) fn dispatch(args: &[OsString]) -> ExitCode {
         libraries,
         interpreter,
     };
-    let Some(run) = mode.to_str().and_then(handler) else {
+    execute_handler(&router, mode.to_str().unwrap_or_default(), &argv)
+}
+fn execute_handler(router: &Router, mode: &str, argv: &[&str]) -> ExitCode {
+    let Some(run) = handler(mode) else {
         return ExitCode::from(2);
     };
-    let status = run(&router, &argv);
+    let status = run(router, argv);
     match status {
         Ok(code) => ExitCode::from(code),
         Err(Failure(code, message)) => {
@@ -218,6 +225,17 @@ pub(super) fn dispatch(args: &[OsString]) -> ExitCode {
 }
 
 impl Router {
+    fn native(root: &str) -> Self {
+        Self {
+            lib: root.into(),
+            interpreter: PathBuf::new(),
+            libraries: vec![],
+        }
+    }
+    fn standalone(&self) -> bool {
+        !cfg!(feature = "legacy-tests") || self.interpreter.as_os_str().is_empty()
+    }
+    #[cfg(feature = "legacy-tests")]
     fn binding(&self) -> Command {
         let mut cmd = Command::new(&self.interpreter);
         for path in &self.libraries {
@@ -226,37 +244,10 @@ impl Router {
         cmd
     }
 
-    // The UCI binding and the shared option schema have one owner. The
-    // snapshot is passed in private pipes, never on the command line.
     fn data(&self, operation: &str, input: Value) -> Result<Value> {
-        let mut cmd = self.binding();
-        cmd.arg("-L")
-            .arg(&self.lib)
-            .arg(self.lib.join("core/router.uc"))
-            .arg(operation);
-        let bytes = json_text(&input);
-        let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
-        let sent = child
-            .stdin
-            .take()
-            .ok_or_else(|| io::Error::other("missing adapter pipe"))?
-            .write_all(bytes.as_bytes());
-        let output = child.wait_with_output()?;
-        sent?;
-        if !output.status.success() {
-            return Err(Failure(
-                output.status.code().unwrap_or(1) as u8,
-                String::new(),
-            ));
-        }
-        let mut data = serde_json::from_slice(&output.stdout).map_err(|_| {
-            Failure(
-                1,
-                format!("invalid {operation} response from the OpenWrt adapter"),
-            )
-        })?;
+        let mut data = schema::data(self, operation, &input)?;
         if operation == "network" {
-            providers::queue::annotate(&mut data);
+            providers::queue::annotate(&mut data)
         }
         Ok(data)
     }

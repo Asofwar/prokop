@@ -19,7 +19,7 @@ UNINSTALL_LIB="$ROOT/usr/lib/prokop"
 # pid file names runs (/usr/bin/prokop full_uninstall_running, CFG-3).
 LOCK="$ROOT/var/run/prokop/full-uninstall.lock"
 COMPONENT_LOCK="$ROOT/var/run/prokop/component-action.lock"
-PACKAGES="luci-i18n-prokop-ru luci-app-prokop prokop-core prokop sing-box sing-box-tiny sing-box-extended"
+PACKAGES="luci-i18n-prokop-ru luci-app-prokop prokop prokop-core sing-box sing-box-tiny sing-box-extended"
 PHASE=preflight
 # Live router state (nft, UCI, procd, cron) is changed only on the router
 # itself; the isolated regression tests opt in with stubbed commands.

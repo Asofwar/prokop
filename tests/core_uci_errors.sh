@@ -18,6 +18,12 @@ fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 ok() { printf 'OK: %s\n' "$1"; }
 
 unset PROKOP_UCI_STATE_FILE PROKOP_UCI_LOG_FILE
+# The stand-in below replaces a 2.x binding. Check the same operations on
+# disk for the native backend, then exercise all individual binding errors.
+if [[ -x ${PROKOP_RUST_CORE:-} ]]; then
+  bash "$ROOT_DIR/rust/tests/native_uci.sh" "$PROKOP_RUST_CORE"
+  export PROKOP_RUST_CORE=off
+fi
 
 # A stand-in for the libuci ucode module with the binding's return values:
 # true on success, null on an error. The packages come from STUB_STATE

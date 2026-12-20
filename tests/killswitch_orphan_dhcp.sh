@@ -138,8 +138,12 @@ protected
 orphaned_watcher
 
 [ -z "$(uci_get 'dhcp.@dnsmasq[0].serversfile')" ] || fail "the watcher did not detach the block list from dnsmasq"
-grep -E -- ' -c [^ ]+ -t [^ ]+ delete ' "$WORK_DIR/uci.calls" | grep -Fqv -- "-c $WORK_DIR/etc/config " ||
+if [ -x "${PROKOP_RUST_CORE:-}" ]; then
+  [ ! -s "$WORK_DIR/uci.calls" ] || fail "the native watcher invoked the uci command"
+else
+  grep -E -- ' -c [^ ]+ -t [^ ]+ delete ' "$WORK_DIR/uci.calls" | grep -Fqv -- "-c $WORK_DIR/etc/config " ||
   fail "the watcher did not edit dhcp through the uci CLI on a private copy: $(cat "$WORK_DIR/uci.calls")"
+fi
 [ "$(uci_get 'dhcp.@dnsmasq[0].domain')" = lan ] || fail "the watcher changed more of dhcp than the block list"
 [ "$(uci_get 'dhcp.lan.leasetime')" = 12h ] ||
   fail "the watcher committed a change someone else had staged for dhcp: leasetime $(uci_get 'dhcp.lan.leasetime')"
@@ -154,7 +158,12 @@ printf 'ok - the orphaned watcher detaches the block list through the session\n'
 # The detach fails: dhcp keeps naming the block list.
 protected
 : >"$WORK_DIR/uci-delete-fails"
-orphaned_watcher
+if [ -x "${PROKOP_RUST_CORE:-}" ]; then
+  # Refuse the private edit without modifying the live DHCP file.
+  PROKOP_DNSMASQ_CONFIG_FILE="$WORK_DIR/etc/missing" orphaned_watcher
+else
+  orphaned_watcher
+fi
 rm -f "$WORK_DIR/uci-delete-fails"
 [ "$(uci_get 'dhcp.@dnsmasq[0].serversfile')" = "$SERVERS" ] || fail "the failing uci CLI still detached the block list"
 grep -F '[error]' "$WORK_DIR/logger.log" | grep -F "$SERVERS" | grep -Fq serversfile ||

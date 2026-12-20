@@ -1,8 +1,19 @@
 [package]
 name = "prokop-core"
-version = "3.0.0-dev.4"
+version = "3.0.0-dev.5"
 edition = "2021"
 publish = false
+
+[features]
+# Only the 2.x differential suite may inject external module doubles.
+# Neither release packages nor standalone Rust tests enable this feature.
+legacy-tests = []
+
+[workspace]
+members = ["libuci"]
+
+[target.'cfg(unix)'.dependencies]
+prokop-uci = { path = "libuci" }
 
 [dependencies]
 base64 = "0.22"

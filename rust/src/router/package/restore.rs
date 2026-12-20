@@ -111,10 +111,10 @@ impl Package<'_> {
             "/var/run/prokop/component-update-check.timestamp",
         ));
         self.legacy_cleanup();
-        if exists(&self.kill) {
+        if self.router.standalone() || exists(&self.kill) {
             self.call(&self.kill, &["postinst"]);
         }
-        if self.router.modules().join("components/action.uc").exists()
+        if self.router.has_module("components/action")
             && !self.call("components/action", &["reconcile-zapret-manager-launchers"])
         {
             eprintln!(
@@ -125,7 +125,7 @@ impl Package<'_> {
             return Ok(false);
         }
         let mut cursor = self.router.cursor()?;
-        if !cursor.check(json!(["load", uci::package()]))?
+        if !cursor.load(&uci::package())
             || !cursor.exists(&format!("{}.settings", uci::package()))?
         {
             eprintln!("Prokop configuration is invalid or unavailable to UCI.");

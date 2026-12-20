@@ -99,7 +99,7 @@ jobs:
         if: inputs.check_rust
         uses: actions/download-artifact@v8.0.1
         with:
-          name: prokop-core-linux-musl
+          name: prokop-core-legacy-tests
           path: ${{ runner.temp }}/prokop-core
 
       - name: Run backend tests
@@ -111,7 +111,7 @@ jobs:
         run: |
           node --version
           if [[ "$CHECK_RUST" == true ]]; then
-            worker="$RUNNER_TEMP/prokop-core/x86_64-unknown-linux-musl/release/prokop-core"
+            worker="$RUNNER_TEMP/prokop-core/prokop-core"
             chmod +x "$worker"
             "$worker" plain-v1 domains 1 /dev/null
           fi

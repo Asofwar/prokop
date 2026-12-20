@@ -1,0 +1,3 @@
+#!/bin/sh
+[ -n "${IPKG_INSTROOT:-}" ] && exit 0
+/usr/bin/prokop package_prerm remove >/dev/null 2>&1 || true

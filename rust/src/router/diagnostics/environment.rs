@@ -1,12 +1,12 @@
 use super::*;
 fn offloading(router: &Router) -> Result<Value> {
     let mut cursor = router.cursor()?;
-    if !cursor.check(json!(["available"]))? || !cursor.check(json!(["load", "firewall"]))? {
+    if !cursor.load("firewall") {
         return Ok(
             json!({"state":"unavailable","provenance":"configured","reason":"firewall_config_unreadable"}),
         );
     }
-    let data = cursor.ask(json!(["section_objects", "firewall", "defaults"]))?;
+    let data = cursor.sections("firewall", "defaults");
     let flag = |key: &str| {
         let v = data[0].s(key);
         yes(v.trim()) || v.trim().eq_ignore_ascii_case("enabled")
@@ -38,14 +38,22 @@ fn ipv6() -> Value {
     json!({"state":if !names.is_empty()&&!handled{"warning"}else{"ok"},"provenance":"observed","prokop_ipv6":handled,"global_interfaces":names})
 }
 fn clock_row(router: &Router) -> Value {
+    #[cfg(not(feature = "legacy-tests"))]
+    let status = {
+        let _ = router;
+        clock::status()
+    };
+    #[cfg(feature = "legacy-tests")]
     let unavailable =
         |reason: &str| json!({"state":"unavailable","provenance":"observed","reason":reason});
     // Honor an optional external clock provider passed with -L.
-    let status = if router
-        .libraries
-        .iter()
-        .any(|dir| dir.join("core/clock.uc").is_file())
-        || !router.lib.join("core/clock.uc").is_file()
+    #[cfg(feature = "legacy-tests")]
+    let status = if !router.standalone()
+        && (router
+            .libraries
+            .iter()
+            .any(|dir| dir.join("core/clock.uc").is_file())
+            || !router.lib.join("core/clock.uc").is_file())
     {
         let mut cmd = router.binding();
         cmd.arg("-L").arg(&router.lib).args(["-e",r#"let c;try {c=require("core.clock");} catch(e) {exit(0);} print(sprintf("%J",c.status()));"#]);
