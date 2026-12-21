@@ -19,7 +19,8 @@ v2=$(realpath -m "${V2_PACKAGES:-$repo/dist/2.37.0}")
 export SDK_DIR="${SDK_DIR:-$HOME/prokop/openwrt-sdk/extracted}"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-cd "$tmp"
+# Match the physical directory in /proc even when TMPDIR is a symlink.
+cd -P "$tmp"
 tmp=$PWD
 debugfs -R 'dump /etc/openwrt_release os' "$image/base.img" 2>/dev/null
 arch=$(sed -n "s/^DISTRIB_ARCH='\\([^']*\\)'$/\\1/p" os)
