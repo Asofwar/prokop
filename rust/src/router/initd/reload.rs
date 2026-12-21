@@ -100,11 +100,8 @@ impl Init<'_> {
                 "Prokop was not started since boot; only a start starts it"
             };
             log("info", &format!("Reload '{source}' skipped: {why}"));
-            silent(
-                &mut self
-                    .router
-                    .module("killswitch/runtime", &["follow-stopped-config", source]),
-            );
+            self.router
+                .check("killswitch/runtime", &["follow-stopped-config", source]);
             return Plan::Stopped;
         }
         // Reading the job also retires stale UI owners, even on a busy lock.

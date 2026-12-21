@@ -139,16 +139,8 @@ fn installed(router: &Router, name: &str) -> bool {
     match name {
         "prokop" => true,
         "sing_box" => exists("/usr/bin/sing-box"),
-        "torrserver" => silent(&mut module(
-            router,
-            "torrserver/manager",
-            &["managed-quick"],
-        )),
-        _ => silent(&mut module(
-            router,
-            &format!("providers/{name}/runtime"),
-            &["installed"],
-        )),
+        "torrserver" => router.check("torrserver/manager", &["managed-quick"]),
+        _ => router.check(&format!("providers/{name}/runtime"), &["installed"]),
     }
 }
 pub(super) fn scheduled(router: &Router) -> Result<u8> {

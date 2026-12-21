@@ -190,7 +190,7 @@ impl Client {
         let count = tags.len();
         let progress = |done: usize, failed: usize| {
             if !file.is_empty() {
-                silent(&mut router.module(
+                router.check(
                     "service/ui",
                     &[
                         "latency-progress-state",
@@ -199,7 +199,7 @@ impl Client {
                         &count.to_string(),
                         &failed.to_string(),
                     ],
-                ));
+                );
             }
         };
         progress(0, 0);
@@ -324,16 +324,19 @@ impl Client {
         }
     }
 }
+pub(in crate::router) fn query(router: &Router, args: &[&str]) -> Reply<Value> {
+    Client::new(router)
+        .map_err(|_| error("clash_api_auth_unavailable", ""))
+        .and_then(|c| c.request(router, args))
+}
 pub(super) fn action(router: &Router, args: &[&str]) -> u8 {
-    let client = Client::new(router);
     if arg(args, 0) == "clash-api-ready" {
         return u8::from(
-            !client.is_ok_and(|c| c.get("version").is_ok_and(|v| !v["version"].is_null())),
+            !Client::new(router)
+                .is_ok_and(|c| c.get("version").is_ok_and(|v| !v["version"].is_null())),
         );
     }
-    let result = client
-        .map_err(|_| error("clash_api_auth_unavailable", ""))
-        .and_then(|c| c.request(router, &args[1..]));
+    let result = query(router, &args[1..]);
     let rc = u8::from(result.is_err());
     println!("{}", json_text(&result.unwrap_or_else(|v| v)));
     rc

@@ -1,6 +1,6 @@
 # Prokop 3.0 на Rust
 
-Ветка `prokop-3.0-rust` продолжает Prokop 2.37.0. В `3.0.0-dev.6` вся прикладная логика роутера выполняется на Rust. 124 команды CLI и интерфейс LuCI используют общий бэкенд. Отдельный сервер управления и дополнительный порт не нужны.
+Ветка `prokop-3.0-rust` продолжает Prokop 2.37.0. В `3.0.0-dev.7` вся прикладная логика роутера выполняется на Rust. 124 команды CLI и интерфейс LuCI используют общий бэкенд. Отдельный сервер управления и дополнительный порт не нужны.
 
 ## Что выполняет Rust
 
@@ -40,13 +40,15 @@
 | Обновление | [выбор архива](src/router/components/bundle.rs), [проверка и восстановление](src/router/components/action/upgrade/recovery.rs) |
 | Команды и службы | [CLI](src/router/cli.rs), [обработчики](src/router/mod.rs), [procd](src/router/initd/rc.rs), [удаление](src/router/uninstall/mod.rs) |
 
-Пакет `prokop` требует `prokop-core` с точной версией. Архив содержит также `luci-app-prokop` и `luci-i18n-prokop-ru`. Установщик выбирает перевод по настройкам и сохраняет уже установленный русский язык. Внутренние номера для `3.0.0-dev.6` равны `3.0.0~dev6-1` в opkg и `3.0.0_pre6-r1` в apk. Для стабильной `3.0.0` это `3.0.0-1` и `3.0.0-r1`.
+Пакет `prokop` требует `prokop-core` с точной версией. Архив содержит также `luci-app-prokop` и `luci-i18n-prokop-ru`. Установщик выбирает перевод по настройкам и сохраняет уже установленный русский язык. Внутренние номера для `3.0.0-dev.7` равны `3.0.0~dev7-1` в opkg и `3.0.0_pre7-r1` в apk. Для стабильной `3.0.0` это `3.0.0-1` и `3.0.0-r1`.
 
 В пакетах Prokop нет интерпретируемых модулей `.uc`. Установщику, бэкенду и тестам Prokop не требуется ucode. У OpenWrt и LuCI могут быть собственные зависимости. Удалять системный интерпретатор с роутера не нужно.
 
+Опрос состояния LuCI, чтение метаданных и проверка версий используют функции уже запущенного ядра. В отдельном процессе остаются задания с собственным PID, блокировками, окружением, перенаправлением вывода или отменой по сигналу. Для интеграции с OpenWrt сохранены rc.common, procd и системные функции создания пользователей. Сигналы и ограничения ресурсов вынесены в [prokop-process](process/src/lib.rs).
+
 ## Сборка и проверка
 
-На Linux или в WSL нужны Rust stable с rustfmt и Clippy, GCC, Clang, binutils, Make, Bash, curl и jq. Для сценариев нужны Node.js 22 или новее, Python 3.11+, uv и ShellCheck. Для сборки пакетов нужны fakeroot, zstd, tar, unzip и возможность запуска `unshare -r`. Команды ниже выполняются из корня репозитория на файловой системе Linux.
+На Linux или в WSL нужны Rust stable с rustfmt и Clippy, GCC, Clang, binutils, Make, Bash, curl и jq. Для сценариев нужны Node.js 22 или новее, Python 3.11+, uv, strace и ShellCheck. Для сборки пакетов нужны fakeroot, zstd, tar, unzip и возможность запуска `unshare -r`. Команды ниже выполняются из корня репозитория на файловой системе Linux.
 
 [prepare-uci.sh](prepare-uci.sh) проверяет SHA-256 и собирает статическую библиотеку из [OpenWrt UCI](https://github.com/openwrt/uci/tree/74f6277aabffc943d026f406df57c22595134c42). Для локальных тестов достаточно `--host-only`. Кэш архивов можно задать в `PROKOP_UCI_CACHE`.
 
@@ -96,7 +98,7 @@ bash build.sh "$version" "$PWD/rust/target/openwrt-$version"
 set -eu
 cd /tmp/prokop-new
 . /etc/openwrt_release
-version=3.0.0-dev.6
+version=3.0.0-dev.7
 ext=ipk
 if command -v apk >/dev/null 2>&1; then ext=apk; fi
 core="prokop-core-$version-$DISTRIB_ARCH"
@@ -113,11 +115,11 @@ chmod 700 "$core"
 "./$core" install --bundle "$PWD/$archive" --sha256 "$(hash . "$archive")" --lang ru
 ```
 
-Для обновления с `3.0.0-dev.5` на роутере с уже установленными зависимостями используйте оба архива.
+Для обновления с `3.0.0-dev.6` на роутере с уже установленными зависимостями используйте оба архива.
 
 ```sh
 old=/tmp/prokop-previous
-previous="prokop-3.0.0-dev.5-$DISTRIB_ARCH-$ext.tar.gz"
+previous="prokop-3.0.0-dev.6-$DISTRIB_ARCH-$ext.tar.gz"
 "./$core" install --offline --bundle "$PWD/$archive" --sha256 "$(hash . "$archive")" \
   --previous "$old/$previous" --previous-sha256 "$(hash "$old" "$previous")"
 prokop show_version
@@ -129,6 +131,8 @@ prokop get_status
 При переходе с 2.x сохраняется конфигурация в `/etc/prokop-backups/configuration.tar.gz`. Для возврата к 2.x понадобится прежний комплект и резервная копия. Автоматический откат пакетов охватывает обновления внутри 3.x.
 
 ### Производительность
+
+[Сравнение dev.7 и dev.6](benchmarks/3.0.0-dev.7.md) включает время команд, процессорное время, пик памяти и исходные данные парных запусков.
 
 Скрипт `bash rust/tests/benchmark.sh rust/target/release/prokop-core` выполняет локальный замер. Для сравнения передайте вторым аргументом путь к другому Rust-бинарнику с тем же протоколом. [Результаты dev.4](benchmarks/3.0.0-dev.4.md) и [dev.3](benchmarks/3.0.0-dev.3.md) относятся к соответствующим сборкам.
 

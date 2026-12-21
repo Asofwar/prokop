@@ -324,6 +324,10 @@ fn signature(data: &Value, key: &str) -> Result<String> {
     })
 }
 
+pub(in crate::router) fn list_signature(router: &Router) -> Result<String> {
+    hash_data(&lists(load(router, None)?.items("sections")))
+}
+
 pub(super) fn snapshot(router: &Router, fixture: Option<&str>, format: &str) -> Result<Value> {
     let data = load(router, fixture)?;
     let mut result = json!({"format":format});

@@ -55,12 +55,10 @@ impl Lifecycle<'_> {
         let job = if env_or("PROKOP_UI_ACTION_TRACKED", "0") == "1" {
             String::new()
         } else {
-            self.out(
-                UI,
+            ui::job_result(
+                self.router,
                 &["service-action-begin-if-idle", "reload", "runtime_reload"],
             )
-            .trim()
-            .to_string()
         };
         if !job.is_empty() {
             self.ok(UI, &["service-action-update-pid", &job, &my_pid()]);
@@ -124,11 +122,11 @@ impl Lifecycle<'_> {
                     ],
                 ),
         ];
-        if self.local {
-            return Plan::files(&self.state, current, context);
-        }
         let mut args = vec!["plan-state-files", self.state.as_str(), current];
         args.extend(context.map(bit));
+        if self.router.fixture("service/reload", &args).is_none() {
+            return Plan::files(&self.state, current, context);
+        }
         let (status, result) = self.cap("service/reload", &args);
         if status != 0 {
             return Err(Failure(status, String::new()));

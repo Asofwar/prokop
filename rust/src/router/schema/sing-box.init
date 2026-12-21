@@ -1,22 +1,21 @@
 #!/bin/sh /etc/rc.common
 # @MARKER@
+# shellcheck disable=SC2034,SC3043
 
 USE_PROCD=1
 START=99
 PROG="/usr/bin/sing-box"
 
 start_service() {
-    config_load "sing-box"
-    local enabled config_file working_directory
-    local log_stderr
-
-    config_get_bool enabled "main" "enabled" "0"
-    [ "$enabled" -eq "1" ] || return 0
-
-    config_get config_file "main" "conffile" "/etc/sing-box/config.json"
-    config_get working_directory "main" "workdir" "/usr/share/sing-box"
-    config_get_bool log_stderr "main" "log_stderr" "1"
-
+    local plan config_file working_directory log_stderr sb_user
+    plan="$(/usr/libexec/prokop-core router-v1 singbox/runtime /usr/lib/prokop service-plan)" || return 1
+    [ -n "$plan" ] || return 0
+    {
+        IFS= read -r config_file && IFS= read -r working_directory &&
+            IFS= read -r log_stderr && IFS= read -r sb_user
+    } <<EOF || return 1
+$plan
+EOF
     procd_open_instance
     procd_set_param command "$PROG" run -c "$config_file" -D "$working_directory"
     procd_set_param stderr "$log_stderr"
@@ -24,12 +23,7 @@ start_service() {
     procd_set_param limits nofile="1000000 1000000"
     procd_set_param respawn
     procd_set_param term_timeout 10
-    # Prokop's decision for this configuration:
-    # its own user with network capabilities only; root otherwise.
-    local sb_user=""
-    [ -s /var/run/prokop/sing-box-user ] && read -r sb_user </var/run/prokop/sing-box-user
-    if [ -n "$sb_user" ] && [ "$sb_user" != root ] && grep -q "^$sb_user:" /etc/passwd &&
-        [ -s /etc/capabilities/prokop-sing-box.json ] && [ -x /sbin/ujail ]; then
+    if [ "$sb_user" != root ]; then
         procd_set_param user "$sb_user"
         procd_set_param group "$sb_user"
         procd_set_param capabilities /etc/capabilities/prokop-sing-box.json

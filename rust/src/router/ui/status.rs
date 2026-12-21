@@ -113,20 +113,8 @@ impl Ui<'_> {
             yes(&cursor.get(&format!("{}.settings.dont_touch_dhcp", uci::package()))?),
         ))
     }
-    fn runtime_command(&self, op: &str) -> Command {
-        self.module(
-            STATE,
-            &[
-                op,
-                &env_or("RT_TABLE_NAME", "prokop"),
-                &env_or("NFT_TABLE_NAME", "ProkopTable"),
-                &env_or("NFT_FAKEIP_MARK", "0x04000000"),
-                &env_or("PROKOP_RUNTIME_STABLE_MIN_AGE", "2"),
-            ],
-        )
-    }
     pub(super) fn running(&self) -> bool {
-        execute(&mut self.runtime_command("prokop-stably-running")) == 0
+        state::running(self.router)
     }
     pub(super) fn current(&self) -> Value {
         let actions = self.scan();
@@ -136,8 +124,11 @@ impl Ui<'_> {
                 .iter()
                 .any(|v| v["running"] == true && v["component"] == "sing_box"),
         );
-        let data = capture(&mut self.runtime_command("ui-runtime-state")).unwrap_or_default();
-        let runtime: Value = serde_json::from_str(&data).unwrap_or_default();
+        let runtime = state::poll("ui-runtime-state", |args| {
+            self.router.query(STATE, args, || {
+                state::ui_state(self.router, args).unwrap_or_default()
+            })
+        });
         let running = runtime["prokop_running"] == true;
         let auto = enabled();
         let sb_running = running || runtime["sing_box_running"] == true;

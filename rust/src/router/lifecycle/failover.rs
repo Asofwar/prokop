@@ -2,9 +2,8 @@ use super::*;
 
 impl Lifecycle<'_> {
     pub(super) fn sb_pid(&self) -> String {
-        self.out(STATE, &["sing-box-service-runtime-pid"])
-            .trim()
-            .to_owned()
+        self.router
+            .text(STATE, &["sing-box-service-runtime-pid"], state::service_pid)
     }
     fn verify_dns(&self, candidate: &str) -> bool {
         for attempt in 0..8 {

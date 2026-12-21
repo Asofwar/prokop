@@ -8,7 +8,6 @@ pub(super) const DPI: [&str; 3] = [
     "ProkopConfigRestoreDpiGuard",
     "ProkopTraffic",
 ];
-pub(super) const FORMER: [&str; 3] = ["forkop", "forkop-killswitch", "forkop-torrserver-direct"];
 
 fn own_rule(line: &str) -> bool {
     let mut parts = line.split_whitespace();
@@ -97,12 +96,12 @@ impl Removal<'_> {
         Ok(())
     }
     pub(super) fn stop(&mut self) -> Result<()> {
-        self.disable(FORMER[0], false)?;
-        self.service("usr/bin/forkop", "killswitch_disable");
-        for name in &FORMER[1..] {
+        self.disable(compat::SERVICES[0], false)?;
+        self.service(compat::CLI, "killswitch_disable");
+        for name in &compat::SERVICES[1..] {
             self.disable(name, false)?;
         }
-        self.service("usr/bin/forkop", "dnsmasq_restore");
+        self.service(compat::CLI, "dnsmasq_restore");
         let stopped = self.service("etc/init.d/prokop", "stop");
         self.leftovers(false)?;
         if !stopped || !self.service("etc/init.d/prokop", "disable") {

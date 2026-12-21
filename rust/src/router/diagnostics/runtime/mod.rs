@@ -36,8 +36,11 @@ fn payload(cmd: &mut Command) -> String {
         })
         .unwrap_or_default()
 }
-fn module(router: &Router, id: &str, args: &[&str]) -> String {
-    payload(&mut router.module(id, args))
+const SB: &str = "singbox/runtime";
+fn version(router: &Router) -> String {
+    router.text(SB, &["version"], || {
+        singbox::service::Binary::new(router).version()
+    })
 }
 fn constants(router: &Router) -> Result<Value> {
     router.data("constants", json!({}))
@@ -64,59 +67,25 @@ fn show(router: &Router, sb: bool, visibility: &str, inline: bool) -> Result<u8>
     }
     Ok(0)
 }
-fn metadata(router: &Router, section: &str, outbound: bool) {
-    let cache = |args: &[&str]| router.module("subscription/cache", args);
-    silent(&mut cache(&["ensure-runtime-dirs"]));
-    let (kind, op) = if outbound {
-        ("outbound-metadata-path", "get-outbound-metadata")
-    } else {
-        ("subscription-metadata-path", "get-subscription-metadata")
-    };
-    let valid = !section.is_empty() && !section.contains('/') && !section.contains("..");
-    let data = valid
-        .then(|| payload(&mut cache(&[kind, section])))
-        .filter(|s| !s.is_empty())
-        .and_then(|file| {
-            capture(&mut cache(&[
-                op,
-                &runtime_file("PROKOP_SECTION_CACHE_DIR", "section-cache"),
-                section,
-                &file,
-            ]))
-        });
-    let content = data.filter(|s| !s.is_empty()).unwrap_or_else(|| {
-        if outbound {
-            capture(&mut cache(&["empty-outbound-metadata"])).unwrap_or_default()
-        } else {
-            "{}\n".into()
-        }
-    });
-    print!("{content}")
-}
 fn service(router: &Router, sb: bool) -> Value {
-    let age = env_or("PROKOP_RUNTIME_STABLE_MIN_AGE", "2");
-    let mut cmd = if sb {
-        state(router, &["sing-box-service-stable", &age])
-    } else {
-        state(
-            router,
+    let running = if sb {
+        router.check(
+            "service/state",
             &[
-                "prokop-stably-running",
-                &env_or("RT_TABLE_NAME", "prokop"),
-                &env_or("NFT_TABLE_NAME", "ProkopTable"),
-                &env_or("NFT_FAKEIP_MARK", "0x04000000"),
-                &age,
+                "sing-box-service-stable",
+                &env_or("PROKOP_RUNTIME_STABLE_MIN_AGE", "2"),
             ],
         )
+    } else {
+        state::running(router)
     };
-    let running = silent(&mut cmd);
     let name = if sb {
         "sing-box".to_string()
     } else {
         env_or("PROKOP_SERVICE_NAME", "prokop")
     };
     let enabled = executable(format!("/etc/rc.d/S99{name}"));
-    let configured = silent(&mut router.module("dns/apply", &["has-prokop-dns"]));
+    let configured = router.check("dns/apply", &["has-prokop-dns"]);
     let label = match (running, enabled) {
         (true, true) => "running & enabled",
         (true, false) => "running but disabled",
@@ -174,15 +143,14 @@ pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
             return Ok(0);
         }
         "show-sing-box-version" => {
-            println!("{}", module(router, "singbox/runtime", &["version"]));
+            println!("{}", version(router));
             return Ok(0);
         }
         "get-readonly-config-sections" => sections::readonly(router)?,
         "get-dashboard-runtime-metadata" => sections::dashboard(router)?,
         "get-status" | "get-sing-box-status" => service(router, mode == "get-sing-box-status"),
         "get-outbound-metadata" | "get-subscription-metadata" => {
-            metadata(router, a, mode == "get-outbound-metadata");
-            return Ok(0);
+            subscriptions::current_metadata(a, mode == "get-outbound-metadata")
         }
         "get-system-info" => info::get(router)?,
         "check-logs" | "check-sing-box-logs" => return Ok(logs(mode == "check-sing-box-logs")),
@@ -208,9 +176,7 @@ pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
             } else {
                 "check"
             };
-            return Ok(execute(
-                &mut router.module(&format!("providers/{provider}/runtime"), &[op]),
-            ));
+            return Ok(router.invoke(&format!("providers/{provider}/runtime"), &[op]));
         }
         "neutralize-zapret-defaults" => {
             log("info","Standalone zapret is not neutralized automatically; Prokop uses /opt/zapret/nfq/nfqws as an external provider and manages only its own NFQUEUE range.");

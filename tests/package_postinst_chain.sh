@@ -5,6 +5,8 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LIB="$ROOT_DIR/rust/src/router"
+SDK_MAKEFILE="$ROOT_DIR/prokop/Makefile"
+MIGRATED_HELPER="$ROOT_DIR/tests/helpers/migrated_config.sh"
 BUILD_SCRIPT="$ROOT_DIR/build.sh"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR:?}"' EXIT
@@ -12,7 +14,7 @@ trap 'exit 1' HUP INT TERM
 # shellcheck source=tests/helpers/build_recipe.sh
 . "$ROOT_DIR/tests/helpers/build_recipe.sh"
 # shellcheck source=tests/helpers/migrated_config.sh
-. "$ROOT_DIR/tests/helpers/migrated_config.sh"
+. "$MIGRATED_HELPER"
 
 EVENTS="$WORK_DIR/events"
 fail() {
@@ -56,18 +58,15 @@ export PROKOP_MIGRATION_CURL_BIN="$WORK_DIR/bin/curl"
 export PROKOP_MIGRATION_OPKG_BIN="$WORK_DIR/bin/opkg"
 export PROKOP_MIGRATION_APK_BIN="$WORK_DIR/missing-apk"
 export WORK_DIR
-# /usr/bin/prokop: the real CLI.
-cat >"$WORK_DIR/bin/prokop" <<'SH'
-#!/bin/sh
-printf 'cli %s\n' "$*" >>"$EVENTS"
-exec "$PROKOP_RUST_CORE" cli "$@"
-SH
 # Capture only the selected worker; delegate every other command.
 cat >"$WORK_DIR/bin/core" <<'SH'
 #!/bin/sh
 present=missing
 if [ -s "$PROKOP_CONFIG_PATH" ]; then present=present; fi
 case "$2/$4" in
+  service/package/postinst)
+    printf 'restore services\n' >>"$EVENTS"
+    ;;
   config/migration/migrate)
     if [ "$3" = "$WORK_DIR/stubs" ]; then
       printf 'migrate config=%s\n' "$present" >>"$EVENTS"
@@ -75,7 +74,7 @@ case "$2/$4" in
       exit "${MIGRATE_STATUS:-0}"
     fi
     ;;
-  service/feeds/reconcile)
+  service/feeds/reconcile-postinst)
     printf 'mirror config=%s\n' "$present" >>"$EVENTS"
     if [ "${MIRROR_NEEDS_CONFIG:-}" = 1 ]; then
       [ "$present" = present ]; exit $?
@@ -136,9 +135,8 @@ printf 'src/gz openwrt_core https://downloads.openwrt.org/releases/24.10.6/targe
 hook() {
   local lib="$2"
   sed -e "s#/usr/libexec/prokop-core#$WORK_DIR/bin/core#g" \
-    -e "s#/usr/bin/prokop#$WORK_DIR/bin/prokop#g" \
     -e "s#/usr/lib/prokop#$lib#g" "$WORK_DIR/scripts/$1" >"$WORK_DIR/hook"
-  grep -q "$WORK_DIR/bin/prokop package_postinst" "$WORK_DIR/hook" || fail "could not read the $1 package script"
+  grep -Fq "$WORK_DIR/bin/core router-v1 service/package $lib install" "$WORK_DIR/hook" || fail "could not read the $1 package script"
 }
 # The arguments the package managers pass.
 hook_args() {
@@ -177,11 +175,11 @@ run_case() {
   [ "$3" != 1 ] || printf '1\n' >"$PROKOP_PACKAGE_UPGRADE_STATE"
   STATUS=0
   # shellcheck disable=SC2046 # the package manager's arguments
-  PROKOP_LIB="$2" sh "$WORK_DIR/hook" $(hook_args "$1") 2>"$WORK_DIR/stderr" || STATUS=$?
+  PROKOP_TEST_DRIVER="$WORK_DIR/bin/core" PROKOP_LIB="$2" sh "$WORK_DIR/hook" $(hook_args "$1") 2>"$WORK_DIR/stderr" || STATUS=$?
 }
 
 started() { grep -Eq '^init start( |$)' "$EVENTS"; }
-postinst_ran() { grep -Fxq 'cli package_postinst' "$EVENTS"; }
+postinst_ran() { grep -Fxq 'restore services' "$EVENTS"; }
 handoff_consumed() { [ ! -e "$PROKOP_PACKAGE_UPGRADE_STATE" ]; }
 start_failure_recorded() {
   grep -q '"kind": *"start"' "$PROKOP_RUNTIME_STATE_DIR/health-events.json" 2>/dev/null &&
@@ -262,7 +260,7 @@ else
     printf '1\n' >"$PROKOP_PACKAGE_UPGRADE_STATE"
     STATUS=0
     # shellcheck disable=SC2016,SC2046 # expanded by the inner sh; the package manager's arguments
-    MIRROR_INDEX=listed PROKOP_LIB="$LIB" unshare -rm sh -c '
+    MIRROR_INDEX=listed PROKOP_TEST_DRIVER="$WORK_DIR/bin/core" PROKOP_LIB="$LIB" unshare -rm sh -c '
       mount --bind "$1" "$1" && mount -o remount,bind,ro "$1" || exit 90
       shift
       exec "$@"
@@ -305,7 +303,7 @@ done
 sh -n "$WORK_DIR/scripts/ipk/postinst" || fail "the postinst is no valid sh"
 # The SDK recipe's postinst is the same text; make reads $$ as $.
 awk '$0 == "define Package/prokop/postinst" { copy = 1; next } copy && $0 == "endef" { exit } copy { print }' \
-  "$ROOT_DIR/prokop/Makefile" | sed 's/[$][$]/$/g' >"$WORK_DIR/sdk-postinst"
+  "$SDK_MAKEFILE" | sed 's/[$][$]/$/g' >"$WORK_DIR/sdk-postinst"
 cmp -s "$WORK_DIR/scripts/ipk/postinst" "$WORK_DIR/sdk-postinst" ||
   fail "prokop/Makefile's postinst differs from build.sh's: $(diff "$WORK_DIR/scripts/ipk/postinst" "$WORK_DIR/sdk-postinst" | tr '\n' ' ')"
 

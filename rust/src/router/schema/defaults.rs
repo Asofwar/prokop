@@ -89,7 +89,7 @@ pub(super) const DEFAULTS:&[(&str,&str,&str)] = &[
     ("ZAPRET_PROVIDER_NFQWS_BIN","ZAPRET_PROVIDER_BASE_DIR","/nfq/nfqws"),
     ("ZAPRET_PROVIDER_FILES_DIR","ZAPRET_PROVIDER_BASE_DIR","/files"),
     ("ZAPRET_PROVIDER_IPSET_DIR","ZAPRET_PROVIDER_BASE_DIR","/ipset"),
-    ("ZAPRET_LEGACY_RUNTIME_BASE_DIR","","/var/run/forkop/zapret-runtime"),
+    ("ZAPRET_LEGACY_RUNTIME_BASE_DIR","",crate::router::compat::ZAPRET_RUNTIME),
     ("ZAPRET_NFQWS_BIN","ZAPRET_PROVIDER_NFQWS_BIN",""),
     ("ZAPRET_STATE_DIR","","/var/run/prokop/zapret"),
     ("ZAPRET_PID_DIR","ZAPRET_STATE_DIR","/pid"),

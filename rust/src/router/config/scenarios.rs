@@ -246,6 +246,14 @@ fn work(router: &Router, args: &[&str]) -> Reply {
     let journal=(!undo).then(||json!({"name":name,"changes":changes,"until":if seconds>0{now().as_secs()+seconds as u64}else{0}}));
     commit(router, &hash, &changes, journal)
 }
+pub(in crate::router) fn expire(router: &Router) {
+    let args = ["manage", "expire"];
+    if let Some(mut cmd) = router.fixture("config/scenarios", &args) {
+        silent(&mut cmd);
+    } else {
+        let _ = work(router, &args);
+    }
+}
 pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     experiments::reply(work(router, args))
 }

@@ -18,10 +18,10 @@ impl Apply<'_> {
             "failure"
         };
         let trigger = if why == MANUAL { "manual" } else { "automatic" };
-        silent(&mut self.router.module(
+        self.router.check(
             "diagnostics/health",
             &["record", "autotune_rollback", status, trigger, candidate],
-        ));
+        );
     }
     fn restore(&self, args: &[&str], why: &str, waiting: &str) -> Value {
         let mut r = self.snapshots(args);

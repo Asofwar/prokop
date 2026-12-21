@@ -11,7 +11,7 @@ pub(super) fn option(db: &mut uci::Cursor, key: &str) -> String {
 fn previous(db: &mut uci::Cursor, key: &str) -> String {
     let value = option(db, &format!("prokop_{key}"));
     if value.is_empty() {
-        option(db, &format!("forkop_{key}"))
+        option(db, &compat::backup_key(key))
     } else {
         value
     }
@@ -113,6 +113,25 @@ fn apply_diff(out: &mut String, main: &str, group: &Value) {
         }
     }
 }
+pub(super) fn instance(path: &Path, procd: bool) -> Result<()> {
+    if procd {
+        let name = path
+            .file_stem()
+            .and_then(|n| n.to_str())
+            .ok_or_else(failed)?;
+        require(
+            !path
+                .as_os_str()
+                .as_encoded_bytes()
+                .iter()
+                .any(|c| matches!(c, b'\n' | b'\r' | b'\t')),
+        )?;
+        print!("{name}\t");
+    }
+    println!("{}", path.display());
+    Ok(())
+}
+
 pub(super) fn prune(dir: &Path, keep: &HashSet<String>) {
     for e in fs::read_dir(dir).into_iter().flatten().flatten() {
         let file = e.file_name();
@@ -137,7 +156,7 @@ impl Switch<'_> {
         body.push_str(&fs::read_to_string(&self.standby).unwrap_or_else(|_| read(&self.blocked)));
         require(atomic(path, &body))
     }
-    pub(super) fn write_groups(&self, dir: PathBuf) -> Result<()> {
+    pub(super) fn write_groups(&self, dir: PathBuf, procd: bool) -> Result<()> {
         let settings = self.router.settings()?;
         let mut keep = HashSet::new();
         let data = self.valid_exempt().filter(|v| {
@@ -164,7 +183,7 @@ impl Switch<'_> {
                         apply_diff(&mut body, &main, g);
                         if atomic(&path, &body) {
                             keep.insert(name);
-                            println!("{}", path.display());
+                            instance(&path, procd)?;
                         }
                     }
                 }

@@ -70,7 +70,7 @@ fn retry<T>(name: &str, mut op: impl FnMut() -> Option<T>) -> Option<T> {
         }
         warn(&format!("{name} failed ({n}/3)"));
         if n < 3 {
-            quiet("sleep", &["2"]);
+            sleep_seconds(2);
         }
     }
     None
@@ -230,17 +230,8 @@ impl<'a> Action<'a> {
     fn cmd(&self, module: &str, args: &[&str]) -> Command {
         self.router.module(module, args)
     }
-    fn has(&self, module: &str) -> bool {
-        self.router.has_module(module)
-    }
-    fn out(&self, module: &str, args: &[&str]) -> String {
-        capture(&mut self.cmd(module, args))
-            .unwrap_or_default()
-            .trim()
-            .into()
-    }
     fn ok(&self, module: &str, args: &[&str]) -> bool {
-        silent(&mut self.cmd(module, args))
+        self.router.check(module, args)
     }
     fn stage(&self, id: &str) {
         self.progress.stage(id);

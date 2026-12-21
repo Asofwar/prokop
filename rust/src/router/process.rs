@@ -148,9 +148,9 @@ impl Identity {
 }
 pub(super) fn signal_pid(pid: &str, signal: &str) -> bool {
     valid_pid(pid)
-        && pid != "1"
-        && matches!(signal, "-15" | "-9" | "-0" | "-HUP" | "-TERM" | "-KILL")
-        && quiet("sh", &["-c", "kill \"$1\" \"$2\"", "prokop", signal, pid])
+        && pid
+            .parse()
+            .is_ok_and(|id| prokop_process::signal(id, signal))
 }
 
 pub(super) struct Worker<'a> {

@@ -98,7 +98,7 @@ impl Remote {
             }
             log("info", &format!("DNS is unavailable [{attempt}/10]"));
             if attempt < 10 {
-                quiet("sleep", &["3"]);
+                sleep_seconds(3);
             }
         }
         log("error","DNS check failed after 10 attempts; skipping remote lists update until the next attempt");
@@ -184,15 +184,15 @@ impl Remote {
                 }
             }
             if attempt < 3 {
-                quiet("sleep", &["2"]);
+                sleep_seconds(2);
             }
         }
         false
     }
     pub(super) fn download(&mut self, url: &str, path: &Path, proxy: &str) -> bool {
         let mirror = self.sources.0.s("mirror");
-        let watched =
-            !mirror.is_empty() && url.starts_with(&format!("{mirror}/forkop/lists/allow-domains/"));
+        let watched = compat::mirrors::relative(&mirror, url)
+            .is_some_and(|s| s.starts_with("allow-domains/"));
         let skip = watched && self.failures >= LIMIT;
         if !skip && self.try_source(url, path, proxy, watched) {
             return true;
@@ -255,7 +255,7 @@ pub(super) fn cleanup(mut wait: u8) {
                 .is_some_and(|exe| id.matches(&exe, &[&exe, "router-v1", MODULE], false, true))
         };
         while wait > 0 && running() {
-            quiet("sleep", &["1"]);
+            sleep_seconds(1);
             wait -= 1;
         }
         if !running() {

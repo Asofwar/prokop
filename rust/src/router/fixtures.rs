@@ -4,7 +4,7 @@ mod ruleset;
 
 // Test a real worker with one or more of its peer operations isolated.
 // Only a registered handler may be substituted, and only in the test binary.
-pub(super) fn stub(router: &Router, module: &str, args: &[&str]) -> Option<ExitCode> {
+pub(super) fn stub(router: &Router, module: &str, args: &[&str]) -> Option<u8> {
     if let ["hold-lock", path] = args {
         if matches!(module, "autotune/apply" | "autotune/isolation") {
             return Some(autotune::guard::test_hold(router, module, Path::new(path)));
@@ -17,7 +17,7 @@ pub(super) fn stub(router: &Router, module: &str, args: &[&str]) -> Option<ExitC
     }
     let result = std::process::Command::new(file).args(args).status();
     let code = result.ok().and_then(|s| s.code()).unwrap_or(1);
-    Some(ExitCode::from(code as u8))
+    Some(code as u8)
 }
 
 fn csv(text: &str) -> Vec<&str> {

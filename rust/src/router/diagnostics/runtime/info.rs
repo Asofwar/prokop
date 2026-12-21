@@ -2,7 +2,6 @@
 //! A stale variant marker cannot override an installed package.
 use super::*;
 use std::os::unix::fs::MetadataExt;
-const SB: &str = "singbox/runtime";
 const PROVIDERS: [&str; 3] = ["zapret", "zapret2", "byedpi"];
 
 fn luci_version(c: &Value) -> String {
@@ -54,17 +53,15 @@ fn inventory(router: &Router) -> Result<Value> {
         "zapret_manager_installed":u8::from(components::action::manager_installed())
     });
     for name in PROVIDERS {
-        let installed =
-            silent(&mut router.module(&format!("providers/{name}/runtime"), &["installed"]));
+        let installed = router.check(&format!("providers/{name}/runtime"), &["installed"]);
         key[format!("{name}_installed")] = u8::from(installed).into()
     }
     Ok(key)
 }
 fn capabilities(router: &Router, data: &mut Value) {
     let package = data.s("sing_box_package");
-    let active =
-        silent(&mut router.module("service/ui", &["component-action-running-for", "sing_box"]));
-    let marker = |variant: &str| silent(&mut router.module(SB, &["marker-is", variant]));
+    let active = router.check("service/ui", &["component-action-running-for", "sing_box"]);
+    let marker = |variant: &str| router.check(SB, &["marker-is", variant]);
     let compressed = package.is_empty() && marker("extended-compressed");
     let packaged =
         package == "sing-box-extended" || compressed || package.is_empty() && marker("extended");
@@ -72,16 +69,19 @@ fn capabilities(router: &Router, data: &mut Value) {
     let mut version = if which("sing-box").is_none() {
         "not installed".into()
     } else if active || packaged {
-        module(router, SB, &["read-version-state"])
+        router.text(SB, &["read-version-state"], || {
+            head(singbox::service::version_path())
+        })
     } else {
-        raw = module(router, SB, &["version-output"]);
+        raw = router.text(SB, &["version-output"], || {
+            singbox::service::Binary::new(router).output()
+        });
         singbox::service::parse_version(&raw).to_string()
     };
     if version.is_empty() {
         version = "unknown".into()
     }
-    let extended = packaged
-        || package.is_empty() && silent(&mut router.module(SB, &["is-extended", &version]));
+    let extended = packaged || package.is_empty() && router.check(SB, &["is-extended", &version]);
     let tiny = package == "sing-box-tiny" || package.is_empty() && !extended && marker("tiny");
     let tags = raw
         .lines()
@@ -103,7 +103,9 @@ fn capabilities(router: &Router, data: &mut Value) {
 }
 
 fn card(router: &Router, data: &mut Value) {
-    let card = parsed(&module(router, "torrserver/manager", &["card-status"]));
+    let card = router.query("torrserver/manager", &["card-status"], || {
+        torrserver::Server::new().status(router, true)
+    });
     for (key, value) in [
         ("running", card["direct"].number("running", 0)),
         ("installed", card.number("installed", 0)),
@@ -134,10 +136,10 @@ fn build(router: &Router, mut data: Value) -> Result<Value> {
     capabilities(router, &mut data);
     for name in PROVIDERS {
         let version = if data.on(&format!("{name}_installed")) {
-            known(module(
-                router,
+            known(router.text(
                 &format!("providers/{name}/runtime"),
                 &["package-version"],
+                || providers::package_version(router, name),
             ))
         } else {
             "not installed".into()
@@ -153,7 +155,10 @@ fn build(router: &Router, mut data: Value) -> Result<Value> {
     let direct = settings.on("direct_proxy_enabled");
     data["direct_proxy_enabled"] = u8::from(direct).into();
     data["direct_proxy_address"] = if direct {
-        module(router, SB, &["service-listen-address"])
+        router
+            .text(SB, &["service-listen-address"], || {
+                singbox::service::listen(&settings, true)
+            })
             .trim()
             .into()
     } else {
@@ -197,7 +202,7 @@ pub(super) fn get(router: &Router) -> Result<Value> {
         return Ok(cached);
     }
     let data = build(router, key)?;
-    silent(&mut router.module("subscription/cache", &["ensure-runtime-dirs"]));
+    router.check("subscription/cache", &["ensure-runtime-dirs"]);
     let _ = private_json(&file, &data);
     Ok(data)
 }

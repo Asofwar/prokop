@@ -11,9 +11,6 @@ const RUN: &str = "var/run/prokop";
 const LOCK: &str = "full-uninstall.lock";
 const ACTION: &str = "component-action.lock";
 const PACKAGES: &[&str] = &[
-    "luci-i18n-forkop-ru",
-    "luci-app-forkop",
-    "forkop",
     "luci-i18n-prokop-ru",
     "luci-app-prokop",
     "prokop",
@@ -280,12 +277,13 @@ impl Removal<'_> {
                     .any(|s| s.starts_with("Status: ") && s.trim_end().ends_with(" installed"))
             }
         };
+        let packages = || compat::PACKAGES.into_iter().chain(PACKAGES.iter().copied());
         let mut remove = vec![del];
-        remove.extend(PACKAGES.iter().copied().filter(|p| installed(p)));
+        remove.extend(packages().filter(|p| installed(p)));
         if remove.len() > 1 && !run(pkg, &remove) {
             return Err(invalid("package removal failed"));
         }
-        if let Some(name) = PACKAGES.iter().find(|p| installed(p)) {
+        if let Some(name) = packages().find(|p| installed(p)) {
             return Err(invalid(format!("Package was not removed: {name}")));
         }
         self.phase("files")?;

@@ -339,8 +339,9 @@ impl Model {
             notes.entry(parent).or_default().extend(keys)
         }
         for i in self.ids("section") {
-            let raw = self.s(i, "subscription_url_settings");
-            let Ok(Value::Object(mut map)) = serde_json::from_str::<Value>(&raw) else {
+            let Value::Object(mut map) =
+                schema::profile_map(&self.rows[i], "subscription_url_settings")
+            else {
                 continue;
             };
             let mut changed = false;

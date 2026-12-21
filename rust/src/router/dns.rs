@@ -12,7 +12,7 @@ fn backup(name: &str) -> String {
     format!("{ROOT}.prokop_{name}")
 }
 fn previous(name: &str) -> String {
-    format!("{ROOT}.forkop_{name}")
+    key(&compat::backup_key(name))
 }
 fn contains(s: &str, item: &str) -> bool {
     s.split_ascii_whitespace().any(|x| x == item)
@@ -22,7 +22,6 @@ struct Dns {
     db: Cursor,
     file: String,
     address: String,
-    legacy: String,
     servers: String,
     blocked: String,
     edit: bool,
@@ -34,7 +33,6 @@ impl Dns {
             db: router.cursor()?,
             file: env_or("PROKOP_DNSMASQ_CONFIG_FILE", "/etc/config/dhcp"),
             address: dns_address(),
-            legacy: env_or("PROKOP_LEGACY_FORKOP_ROOT", ""),
             servers: format!("{dir}/dnsmasq.servers"),
             blocked: format!("{dir}/dns-blocked.servers"),
             edit: false,
@@ -50,29 +48,8 @@ impl Dns {
             .map(str::to_owned)
             .collect()
     }
-    fn legacy_init(&self) -> String {
-        format!("{}/etc/init.d/forkop", self.legacy)
-    }
-    fn legacy_installed(&self) -> bool {
-        Path::new(&self.legacy_init()).exists()
-    }
-    fn legacy_active(&self) -> bool {
-        self.legacy_installed()
-            && (output("nft", &["list", "tables"])
-                .lines()
-                .any(|line| line.trim() == "table inet ForkopTable")
-                || execute(
-                    command(&self.legacy_init(), &["status"])
-                        .stdin(Stdio::null())
-                        .stdout(Stdio::null())
-                        .stderr(Stdio::null()),
-                ) == 0)
-    }
-    fn legacy_servers(&self) -> String {
-        format!("{}/etc/forkop/killswitch/dnsmasq.servers", self.legacy)
-    }
     fn legacy_instances(&mut self) -> Result<bool> {
-        Ok(self.db.exists("dhcp.prokop")? || self.db.exists("dhcp.forkop")?)
+        Ok(self.db.exists("dhcp.prokop")? || self.db.exists(compat::DNS_INSTANCE)?)
     }
     fn settings(&mut self, field: &str) -> Result<String> {
         self.db.get(&format!("{}.settings.{field}", uci::package()))
@@ -101,7 +78,7 @@ impl Dns {
         if self.legacy_instances()? {
             return Ok(true);
         }
-        if !self.legacy_installed() {
+        if !compat::installed() {
             for k in KEYS {
                 if !self.db.get(&previous(k))?.is_empty() {
                     return Ok(true);
@@ -111,7 +88,7 @@ impl Dns {
         Ok(false)
     }
     fn adopt(&mut self) -> Result<bool> {
-        if self.legacy_installed() {
+        if compat::installed() {
             return Ok(false);
         }
         let mut adopted = false;
@@ -175,15 +152,14 @@ impl Dns {
         }
         Ok(!restart || run(&env_or("DNSMASQ_INIT", "/etc/init.d/dnsmasq"), &["restart"]))
     }
-    fn status(&mut self) -> Result<bool> {
+    fn status(&mut self) -> Result<Value> {
         let current = self.db.get(&key("serversfile"))?;
         let attached = current == self.servers;
-        let legacy = current == self.legacy_servers();
+        let legacy = current == compat::servers();
         let result = json!({"armed":Path::new(&self.blocked).exists(),"managed":!self.disabled()?,
             "serversfile":current,"attached":attached,"conflict":!current.is_empty()&&!attached&&!legacy,
             "legacy_attached":legacy,"prokop_dns":self.present()?,"blocking":attached&&!read(&self.servers).is_empty()});
-        println!("{}", json_text(&result));
-        Ok(true)
+        Ok(result)
     }
 
     fn switch(&mut self, blocking: bool, release: bool) -> Result<bool> {
@@ -191,7 +167,7 @@ impl Dns {
         let path = Path::new(&self.servers);
         let option = key("serversfile");
         let current = self.db.get(&option)?;
-        let legacy = release && current == self.legacy_servers();
+        let legacy = release && current == compat::servers();
         if !armed {
             if !path.exists() && !legacy {
                 return Ok(false);
@@ -240,8 +216,8 @@ impl Dns {
         let legacy = self.legacy_instances()?;
         let mut names = String::new();
         if legacy {
-            for path in ["dhcp.prokop.interface", "dhcp.forkop.interface"] {
-                names = self.db.get(path)?;
+            for name in ["dhcp.prokop", compat::DNS_INSTANCE] {
+                names = self.db.get(&format!("{name}.interface"))?;
                 if !names.is_empty() {
                     break;
                 }
@@ -254,7 +230,7 @@ impl Dns {
             }
         }
         self.db.delete("dhcp.prokop")?;
-        self.db.delete("dhcp.forkop")?;
+        self.db.delete(compat::DNS_INSTANCE)?;
         let backup = backup("notinterface");
         let dest = key("notinterface");
         let saved = self.db.get(&backup)?;
@@ -350,14 +326,14 @@ impl Dns {
             "has-prokop-dns"=>return self.present(),
             "has-managed-state"=>return self.managed(),
             "default-config-complete"=>return self.complete(),
-            "killswitch-status"=>return self.status(),
+            "killswitch-status"=>{println!("{}",json_text(&self.status()?));return Ok(true)},
             "configure"|"restore"|"failsafe-restore"|"killswitch-refresh"=>(),
             _=>return Err(Failure(1,"Usage: dns/apply <configure|restore|failsafe-restore|has-prokop-dns|has-managed-state|default-config-complete|killswitch-refresh [release-legacy]|killswitch-status>".into()))
         }
         let configure = mode == "configure";
         let failsafe = mode == "failsafe-restore";
         let refresh = mode == "killswitch-refresh";
-        if !configure && !refresh && self.legacy_active() {
+        if !configure && !refresh && compat::owns_dns() {
             log(
                 "warn",
                 if failsafe {
@@ -380,7 +356,7 @@ impl Dns {
             return Ok(false);
         }
         if refresh {
-            if self.legacy_active() {
+            if compat::owns_dns() {
                 log(
                     "warn",
                     "Kill-switch DNS refresh skipped: dnsmasq belongs to the running Forkop",
@@ -404,7 +380,7 @@ impl Dns {
                 );
                 return Ok(true);
             }
-            if self.legacy_active() {
+            if compat::owns_dns() {
                 log(
                     "error",
                     "dnsmasq is not configured: it belongs to the running Forkop",
@@ -469,6 +445,12 @@ impl Dns {
         let restart = !failsafe || changed || self.db.changed();
         self.save(restart)
     }
+}
+
+pub(super) fn switch_status(router: &Router) -> Value {
+    Dns::new(router)
+        .and_then(|mut dns| dns.status())
+        .unwrap_or_default()
 }
 
 pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {

@@ -32,7 +32,7 @@ fn module(router: &Router, name: &str, args: &[&str]) -> Command {
     router.module(name, args)
 }
 fn state(router: &Router, args: &[&str]) -> bool {
-    silent(&mut module(router, STATE, args))
+    router.check(STATE, args)
 }
 struct Held<'a> {
     router: &'a Router,

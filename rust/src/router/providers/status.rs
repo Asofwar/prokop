@@ -62,18 +62,14 @@ fn conflict(start: u64, end: u64) -> bool {
 }
 impl Provider<'_> {
     pub(super) fn installed(&self, package: &str) -> bool {
-        if self.router.installed() {
-            return packages::installed(package);
-        }
-        silent(&mut self.router.module("core/packages", &["installed", package]))
+        self.router.check("core/packages", &["installed", package])
     }
     pub(super) fn version(&self) -> String {
-        let version = if self.router.installed() {
-            packages::version(self.kind)
-        } else {
-            capture(&mut self.router.module("core/packages", &["version", self.kind]))
-        }
-        .unwrap_or_default();
+        let version = self
+            .router
+            .text("core/packages", &["version", self.kind], || {
+                packages::version(self.kind).unwrap_or_default()
+            });
         if !version.trim().is_empty() || !self.available() {
             return version.trim().to_owned();
         }

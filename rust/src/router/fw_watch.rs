@@ -81,10 +81,10 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
         }
         orphaned = 0;
         if index % 15 == 0 && read("/etc/config/prokop").contains("scenario_active") {
-            silent(&mut router.module("config/scenarios", &["manage", "expire"]));
+            config::scenarios::expire(router);
         }
         if index % expiry == 0 && exists(&traffic) {
-            silent(&mut router.module("diagnostics/traffic", &["expire"]));
+            router.check("diagnostics/traffic", &["expire"]);
         }
         let current = stamp(&file);
         let changed = current != last;

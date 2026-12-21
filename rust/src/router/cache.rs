@@ -184,17 +184,9 @@ pub(super) fn limited_curl(path: &Path) -> Option<Command> {
     if blocks == 0 {
         return None;
     }
-    // The shell only sets the resource limit. The URL, credentials and
-    // destination remain individual arguments, never part of the script.
-    Some(command(
-        "sh",
-        &[
-            "-c",
-            r#"ulimit -f "$1" || exit 1; shift; exec curl "$@""#,
-            "prokop",
-            &blocks.to_string(),
-        ],
-    ))
+    let mut cmd = Command::new("curl");
+    prokop_process::file_size(&mut cmd, blocks * 512);
+    Some(cmd)
 }
 
 #[cfg(test)]

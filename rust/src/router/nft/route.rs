@@ -15,16 +15,14 @@ struct Routes<'a> {
 impl Routes<'_> {
     fn register(&self) -> io::Result<()> {
         let data = read(&self.registry);
-        let legacy = Path::new(&env_or("PROKOP_LEGACY_FORKOP_ROOT", "/"))
-            .join("etc/init.d/forkop")
-            .exists();
+        let legacy = compat::installed();
         let mut lines = Vec::new();
         let mut own = false;
         for line in data.split_terminator('\n') {
             let mut fields = line.split_ascii_whitespace();
             if fields.next() == Some(TABLE) {
                 let name = fields.next();
-                if !legacy && name == Some("forkop") {
+                if !legacy && name == Some(compat::NAME) {
                     continue;
                 }
                 if name == Some(self.table) {

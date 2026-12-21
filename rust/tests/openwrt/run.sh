@@ -7,12 +7,12 @@ mode=$1
 image=$(realpath -e "$2")
 log=$(realpath -m "$3")
 [[ -f $image/base.img && ! -e $log && ! -L $log ]] || exit 2
-case "$mode" in fresh|live|remove|rollback|forkop|podkop-plus|v2) ;; *) exit 2 ;; esac
+case "$mode" in fresh|bench|live|remove|rollback|forkop|podkop-plus|v2) ;; *) exit 2 ;; esac
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 version=$(cat "$repo/RELEASE_VERSION")
 build=$(realpath -e "${BUNDLES:-$repo/rust/target/openwrt-$version/bundles}")
-old_version=${OLD_VERSION:-3.0.0-dev.5}
+old_version=${OLD_VERSION:-3.0.0-dev.6}
 [[ $version =~ ^3\.[0-9]+\.[0-9]+(-dev\.[0-9]+)?$ && $old_version =~ ^3\.[0-9]+\.[0-9]+(-dev\.[0-9]+)?$ ]]
 previous=$(realpath -m "${OLD_BUNDLES:-$repo/rust/target/openwrt-$old_version/bundles}")
 v2=$(realpath -m "${V2_PACKAGES:-$repo/dist/2.37.0}")
@@ -54,7 +54,27 @@ inject() {
         case ${pkg##*/} in dnsmasq-full*|libgmp10*|libnettle8*) group=dns ;; *) group=deps ;; esac
         inject "$pkg" "/lab/$group/${pkg##*/}"
     done
+    if [[ $mode == bench || ( $mode == live && ${PROFILE_LIVE:-0} == 1 ) ]]; then
+        cpu=$arch
+        if [[ $arch == aarch64_cortex-a53 ]]; then cpu=aarch64; fi
+        meter=${BENCH_METER:-$repo/rust/target/$cpu-unknown-linux-musl/release/examples/measure}
+        pairs=${BENCH_PAIRS:-8}
+        [[ $pairs =~ ^[1-9][0-9]?$ ]] || exit 2
+        inject "$(realpath -e "$meter")" /lab/measure
+        printf 'pairs=%s\n' "$pairs" >>./env
+        if [[ $mode == live ]]; then
+            inject "$repo/rust/benchmarks/live.sh" /lab/live.sh
+        fi
+    fi
     case "$mode" in
+        bench)
+            if [[ -z ${BENCH_BASE:-} ]]; then
+                verify "$previous"
+                BENCH_BASE="$previous/prokop-core-$old_version-$arch"
+            fi
+            printf 'old_version=%s\n' "$old_version" >>./env
+            inject "$(realpath -e "$BENCH_BASE")" /lab/base
+            inject "$repo/rust/benchmarks/compare.sh" /lab/compare.sh ;;
         live|remove|rollback)
             verify "$previous"
             old="$previous/prokop-$old_version-$arch-$ext.tar.gz"
@@ -101,11 +121,16 @@ else
 fi
 args+=(-nodefaults -display none -serial stdio -no-reboot -monitor none -nic none -accel "tcg,thread=multi")
 if [[ $arch != x86_64 ]]; then args+=(-serial file:aux.log); fi
-timeout -k 5 900 "${args[@]}" >"$log" 2>&1 &
+limit=900
+if [[ $mode == bench ]]; then limit=3600; fi
+timeout -k 5 "$limit" "${args[@]}" >"$log" 2>&1 &
 pid=$!
-# The raspi3b machine can stay halted after reboot -f.
+# The raspi3b board can hang after either reboot message. Only stop our
+# own VM after the guest finished writing the test result.
 while kill -0 "$pid" 2>/dev/null; do
-    if grep -aq 'System halted' "$log" && [[ $(readlink "/proc/$pid/cwd") == "$PWD" ]]; then
+    if grep -aqE '^LAB (PASSED|FAILED)' "$log" &&
+        grep -aqE 'System halted|reboot: Restarting system' "$log" &&
+        [[ $(readlink "/proc/$pid/cwd") == "$PWD" ]]; then
         kill -TERM "$pid" 2>/dev/null || true
         break
     fi

@@ -42,7 +42,7 @@ fn probes() -> BTreeMap<String, Probe> {
         .collect()
 }
 fn proxies(router: &Router) -> Option<Value> {
-    let mut data: Value = serde_json::from_str(&clash(router, &["get_proxies"])?).ok()?;
+    let mut data = clash(router, &["get_proxies"])?;
     data["proxies"].is_object().then(|| data["proxies"].take())
 }
 fn resolve(router: &Router, section: &str, node: &str) -> Check<Probe> {
@@ -139,10 +139,9 @@ impl Probe {
         })
     }
     fn close(&self, router: &Router) {
-        let Some(answer) = clash(router, &["get_connections"]) else {
+        let Some(data) = clash(router, &["get_connections"]) else {
             return;
         };
-        let data: Value = serde_json::from_str(&answer).unwrap_or_default();
         let suffix = format!("/{}", self.inbound);
         for item in data.items("connections") {
             if item.s("id").is_empty() {

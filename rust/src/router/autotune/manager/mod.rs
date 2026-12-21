@@ -94,13 +94,21 @@ impl Manager<'_> {
         self.interrupt.as_ref().is_some_and(Interrupt::stopped)
     }
     fn history(&self, kind: &str, status: &str, trigger: &str, candidate: &str) {
-        silent(&mut self.router.module(
+        self.router.check(
             "diagnostics/health",
             &["record", kind, status, trigger, candidate],
-        ));
+        );
     }
     fn apply(&self, args: &[&str]) -> Value {
-        let r = tool(&mut self.router.module("autotune/apply", args));
+        // Keep mutating actions in their own process. Their PID is
+        // recorded in the transaction lock and in the recovery journal.
+        let r = if matches!(arg(args, 0), "status" | "plan")
+            && self.router.fixture("autotune/apply", args).is_none()
+        {
+            super::apply::preview(self.router, args)
+        } else {
+            tool(&mut self.router.module("autotune/apply", args))
+        };
         if r.is_object() {
             r
         } else {

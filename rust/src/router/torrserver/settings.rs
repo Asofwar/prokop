@@ -57,7 +57,7 @@ impl Server {
     }
 }
 pub(super) fn request(router: &Router, body: Option<&str>) -> Result<String> {
-    let curl = quiet("sh", &["-c", "command -v curl"]);
+    let curl = which("curl").is_some();
     let seconds = if body.is_some() { "10" } else { "3" };
     let mut cmd = if curl {
         command(

@@ -59,7 +59,7 @@ pub(super) fn pending() -> Outcome<Option<Import>> {
 impl Source {
     fn name(self) -> &'static str {
         match self {
-            Self::Forkop => "forkop",
+            Self::Forkop => compat::NAME,
             Self::Podkop => "podkop-plus",
         }
     }
@@ -280,7 +280,7 @@ impl Import {
         self.removing = true;
         persist(self)?;
         if matches!(self.source, Source::Forkop) {
-            for unit in ["forkop-killswitch", "forkop-torrserver-direct"] {
+            for unit in &compat::SERVICES[1..] {
                 if !service(unit, "stop") || !service(unit, "disable") {
                     return Err(format!("Could not stop {unit} before removal"));
                 }
@@ -315,7 +315,7 @@ impl Import {
             ));
         }
         if matches!(self.source, Source::Forkop) {
-            for service in ["forkop-killswitch", "forkop-torrserver-direct"] {
+            for service in &compat::SERVICES[1..] {
                 quiet(
                     "ubus",
                     &[
@@ -326,15 +326,7 @@ impl Import {
                     ],
                 );
             }
-            for table in [
-                "ForkopTable",
-                "ForkopTableDpiGuard",
-                "ForkopConfigRestore",
-                "ForkopConfigRestoreDpiGuard",
-                "ForkopAutotuneProbe",
-                "ForkopAutotuneVerify",
-                "ForkopTorrServerDirect",
-            ] {
+            for table in compat::RUNTIME_TABLES {
                 quiet("nft", &["delete", "table", "inet", table]);
             }
             if !job.ok("service/package", &["legacy-cleanup"]) {

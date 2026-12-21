@@ -1,6 +1,6 @@
 [package]
 name = "prokop-core"
-version = "3.0.0-dev.6"
+version = "3.0.0-dev.7"
 edition = "2021"
 publish = false
 
@@ -9,9 +9,10 @@ publish = false
 test-fixtures = []
 
 [workspace]
-members = ["libuci"]
+members = ["libuci", "process"]
 
 [target.'cfg(unix)'.dependencies]
+prokop-process = { path = "process" }
 prokop-uci = { path = "libuci" }
 
 [dependencies]

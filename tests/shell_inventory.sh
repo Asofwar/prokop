@@ -24,6 +24,12 @@ for service in "$init"* "$root/etc/hotplug.d/ntp/60-prokop-time"; do
         fail "business logic leaked into $service"
     fi
 done
+if grep -nE '1000>&-|/fd/1000|GOMEMLIMIT|--httpauth|\$\{name%\.conf\}' "$init"*; then
+    fail "the init adapters must use the core service plans"
+fi
+if grep -nE 'config_get|config_load|/etc/passwd|grep -q' rust/src/router/schema/sing-box.init; then
+    fail "managed sing-box must use the same Rust UCI and account checks"
+fi
 for command in start-service stop-service reload-service status-service trigger-plan; do
     grep -Fq "$command" "$init" || fail "init.d dropped $command"
 done

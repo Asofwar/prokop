@@ -169,6 +169,9 @@ fn stopped(expected: &str, now: Option<&str>, same: bool, total: usize, pid: &st
         "exited"
     }
 }
+pub(in crate::router) fn service_pid() -> String {
+    service(&service_list())
+}
 fn service_list() -> Value {
     serde_json::from_str(&output(
         "ubus",
@@ -179,13 +182,10 @@ fn service_list() -> Value {
 struct Runtime<'a> {
     router: &'a Router,
     memo: Option<Value>,
-    started: std::time::Instant,
 }
 impl Runtime<'_> {
     fn pid(&self) -> String {
-        self.memo
-            .as_ref()
-            .map_or_else(|| service(&service_list()), service)
+        self.memo.as_ref().map_or_else(service_pid, service)
     }
     fn provenance(&self) -> Option<Identity> {
         let pid = self.pid();
@@ -312,11 +312,7 @@ impl Runtime<'_> {
         if !pid.is_empty() && !self.wait_stale(timeout, "start") {
             return false;
         }
-        if !silent(
-            &mut self
-                .router
-                .module("singbox/providers", &["prepare-runtime"]),
-        ) {
+        if !self.router.check("singbox/providers", &["prepare-runtime"]) {
             return self.refused(
                 "the sing-box runtime configuration could not be derived",
                 None,
@@ -344,39 +340,38 @@ impl Runtime<'_> {
     fn replace(&self, timeout: u64) -> bool {
         self.stop(timeout) && self.start(timeout)
     }
+    fn age_ticks(&self, initial: &str, start: &str) -> Option<u64> {
+        // /proc/self/stat does not advance when the worker waits.
+        // Advance its epoch monotonically, without forking cat on
+        // each poll or mixing in a virtualized /proc/uptime.
+        let elapsed = u64::try_from(self.router.started.elapsed().as_millis() / 10).ok()?;
+        decimal(initial)?
+            .checked_add(elapsed)?
+            .checked_sub(decimal(start)?)
+    }
     fn stable(&self, min: u64) -> bool {
         let pid = self.pid();
         is_core(&pid)
             && ticks(&pid)
                 .zip(ticks(&std::process::id().to_string()))
-                .and_then(|(start, initial)| {
-                    // /proc/self/stat does not advance when the worker waits.
-                    // Advance its epoch monotonically, without forking cat on
-                    // each poll or mixing in a virtualized /proc/uptime.
-                    let elapsed = u64::try_from(self.started.elapsed().as_millis() / 10).ok()?;
-                    decimal(&initial)?
-                        .checked_add(elapsed)?
-                        .checked_sub(decimal(&start)?)
-                })
+                .and_then(|(start, initial)| self.age_ticks(&initial, &start))
                 .is_some_and(|ticks| ticks / 100 >= min)
     }
     fn ready(&self, min: Option<u64>) -> bool {
         self.matches("current")
             && min.is_none_or(|n| self.stable(n))
             && ports_ready()
-            && silent(
-                &mut self
-                    .router
-                    .module("diagnostics/runtime", &["clash-api-ready"]),
-            )
+            && self
+                .router
+                .check("diagnostics/runtime", &["clash-api-ready"])
     }
     fn running(&self, params: &[&str], min: Option<u64>) -> bool {
         self.ready(min)
             && quiet("nft", &["-t", "list", "table", "inet", arg(params, 2)])
-            && silent(&mut self.router.module(
+            && self.router.check(
                 "nft/apply",
                 &["tproxy-route-rule-present", arg(params, 1), arg(params, 3)],
-            ))
+            )
     }
 }
 
@@ -571,14 +566,29 @@ impl Runtime<'_> {
     }
 }
 
+pub(in crate::router) fn ui_state(router: &Router, args: &[&str]) -> Result<Value> {
+    let rt = Runtime {
+        router,
+        memo: Some(service_list()),
+    };
+    let min = decimal(arg(args, 4)).unwrap_or(2);
+    let prokop = rt.running(args, Some(min));
+    let running = prokop || rt.stable(min);
+    let conflict = rt.conflict(0);
+    let owned = if prokop {
+        1
+    } else {
+        rt.owned(&rt.config()?).len()
+    };
+    Ok(
+        json!({"prokop_running":prokop,"sing_box_running":running,"process_conflict":conflict,"owned_sing_box_processes":owned}),
+    )
+}
+
 pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     let at = |i| arg(args, i);
     let mode = at(0);
-    let rt = Runtime {
-        router,
-        started: std::time::Instant::now(),
-        memo: (mode == "ui-runtime-state").then(service_list),
-    };
+    let rt = Runtime { router, memo: None };
     let a = at(1);
     let b = at(2);
     let c = at(3);
@@ -732,23 +742,25 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
             rt.running(args, Some(min))
         }),
         "ui-runtime-state" => {
-            let prokop = rt.running(args, Some(min));
-            let running = prokop || rt.stable(min);
-            let conflict = rt.conflict(0);
-            let owned = if prokop {
-                1
-            } else {
-                rt.owned(&rt.config()?).len()
-            };
-            println!(
-                "{}",
-                json_text(
-                    &json!({"prokop_running":prokop,"sing_box_running":running,"process_conflict":conflict,"owned_sing_box_processes":owned})
-                )
-            );
+            println!("{}", json_text(&ui_state(router, args)?));
             true
         }
         _ => return Err(Failure(1, "Usage: service/state <operation> ...".into())),
     };
     Ok(u8::from(!ok))
+}
+
+#[test]
+fn poll_counts_time_since_the_waiter_started() {
+    let router = Router::native("/usr/lib/prokop");
+    let poll = || Runtime {
+        router: &router,
+        memo: None,
+    };
+    // Model a child launched one tick after its waiting parent. A new
+    // service query must still include time spent between two queries.
+    assert_eq!(poll().age_ticks("99", "90000000"), None);
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    assert!(poll().age_ticks("100", "101").is_some_and(|age| age >= 3));
+    assert!(poll().age_ticks("100", "99999999").is_none());
 }

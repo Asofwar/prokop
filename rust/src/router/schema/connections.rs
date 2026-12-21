@@ -69,14 +69,7 @@ impl Children {
     }
 }
 
-fn list(v: &Value) -> Vec<String> {
-    match v {
-        Value::Null => vec![],
-        Value::Array(_) => strings(v),
-        _ if v == "" => vec![],
-        _ => vec![text(v)],
-    }
-}
+use config::entries as list;
 
 fn combined(s: &Value, key: &str, fallback: &str) -> Vec<String> {
     let result = list(&s[key]);
@@ -87,10 +80,73 @@ fn combined(s: &Value, key: &str, fallback: &str) -> Vec<String> {
     }
 }
 
-fn map(s: &Value, k: &str) -> Value {
-    s[k].as_str()
-        .and_then(|raw| serde_json::from_str(raw).ok())
-        .unwrap_or_default()
+pub(in crate::router) fn profile_map(s: &Value, k: &str) -> Value {
+    match &s[k] {
+        v @ Value::Object(_) => v.clone(),
+        Value::String(raw) => serde_json::from_str(raw).unwrap_or_default(),
+        _ => Value::Null,
+    }
+}
+
+pub(in crate::router) struct Resolver {
+    enabled: bool,
+    kind: String,
+    server: String,
+}
+impl Resolver {
+    pub(in crate::router) fn new(item: &Value, owner: &Value) -> Self {
+        let setting = |key, default| item.opt(key, &or_default(owner, key, default));
+        let key = "domain_resolver_enabled";
+        Self {
+            enabled: connection_flag(item, key, connection_flag(owner, key, false)),
+            kind: setting("domain_resolver_dns_type", "udp"),
+            server: setting("domain_resolver_dns_server", "8.8.8.8"),
+        }
+    }
+    pub(in crate::router) fn options(self) -> [(&'static str, String); 3] {
+        [
+            ("domain_resolver_enabled", bit(self.enabled).into()),
+            ("domain_resolver_dns_type", self.kind),
+            ("domain_resolver_dns_server", self.server),
+        ]
+    }
+    fn view(&self, id: &str) -> Value {
+        json!({"id":id,"enabled":self.enabled,"dns_type":self.kind,"dns_server":self.server})
+    }
+}
+
+// Index only the first occurrence, exactly like the ordered UCI cursor.
+// Read old JSON only when no matching children exist.
+struct Profiles<'a> {
+    rows: HashMap<&'a str, &'a Value>,
+    owner: &'a Value,
+    map: Value,
+}
+impl<'a> Profiles<'a> {
+    fn new(rows: &'a [Value], owner: &'a Value, field: &str, map: &str) -> Self {
+        let mut index = HashMap::with_capacity(rows.len());
+        for row in rows {
+            if let Some(key) = row[field].as_str().filter(|v| !v.is_empty()) {
+                index.entry(key).or_insert(row);
+            }
+        }
+        let map = if index.is_empty() {
+            profile_map(owner, map)
+        } else {
+            Value::Null
+        };
+        Self {
+            rows: index,
+            owner,
+            map,
+        }
+    }
+    fn profile(&self, id: &str) -> (&Value, Option<&Value>) {
+        match self.rows.get(id) {
+            Some(row) => (*row, None),
+            None => (&self.map[id], Some(self.owner)),
+        }
+    }
 }
 
 fn or_default(s: &Value, k: &str, default: &str) -> String {
@@ -188,48 +244,35 @@ impl<'a> Connections<'a> {
     }
 
     pub fn interfaces(&self) -> Value {
-        let legacy = map(self.section, "interface_settings");
-        let rows = self.items("section_interface");
+        let profiles = Profiles::new(
+            self.items("section_interface"),
+            self.section,
+            "name",
+            "interface_settings",
+        );
         Value::Array(
             self.devices
                 .iter()
                 .map(|id| {
-                    let child = rows.iter().find(|c| c["name"] == *id);
-                    let item = child.unwrap_or(&legacy[id]);
-                    let owner = if child.is_none() {
-                        self.section
-                    } else {
-                        &Value::Null
-                    };
-                    let setting = |key, default| item.opt(key, &or_default(owner, key, default));
-                    let key = "domain_resolver_enabled";
-                    json!({"id":id,"enabled":connection_flag(item,key,connection_flag(owner,key,false)),
-               "dns_type":setting("domain_resolver_dns_type","udp"),
-               "dns_server":setting("domain_resolver_dns_server","8.8.8.8")})
+                    let (item, parent) = profiles.profile(id);
+                    Resolver::new(item, parent.unwrap_or(&Value::Null)).view(id)
                 })
                 .collect(),
         )
     }
 
     pub fn sources(&self, state: bool, validation: bool) -> Value {
-        let rows = self.items("subscription_url");
-        let legacy = if rows.is_empty() {
-            map(self.section, "subscription_url_settings")
-        } else {
-            Value::Null
-        };
-        let mut by_url = HashMap::new();
-        for child in rows {
-            by_url.entry(child.s("url")).or_insert(child);
-        }
+        let profiles = Profiles::new(
+            self.items("subscription_url"),
+            self.section,
+            "url",
+            "subscription_url_settings",
+        );
         Value::Array(
             self.subscriptions
                 .iter()
                 .map(|id| {
-                    let (item, parent) = match by_url.get(id) {
-                        Some(child) => (*child, None),
-                        None => (&legacy[id], Some(self.section)),
-                    };
+                    let (item, parent) = profiles.profile(id);
                     source(id, item, parent, state, validation)
                 })
                 .collect(),
@@ -239,7 +282,7 @@ impl<'a> Connections<'a> {
     pub fn urltests(&self) -> Value {
         let rows = self.items("urltest");
         if rows.is_empty() && self.section.on("urltest_enabled") {
-            let legacy = map(self.section, "urltest_settings");
+            let legacy = profile_map(self.section, "urltest_settings");
             return Value::Array(vec![urltest(
                 "urltest",
                 &legacy["urltest"],

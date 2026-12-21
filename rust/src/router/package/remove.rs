@@ -113,8 +113,7 @@ impl Package<'_> {
             "Prokop managed sing-box service for binary variants",
         );
         if !script.contains(&marker)
-            && (forkop_installed()
-                || !script.contains("Forkop managed sing-box service for binary variants"))
+            && (compat::installed() || !script.contains(compat::SERVICE_MARKER))
         {
             return;
         }

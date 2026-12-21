@@ -75,9 +75,7 @@ fn history(proxy: &Value) -> &Value {
     proxy.items("history").last().unwrap_or(&Value::Null)
 }
 fn get(router: &Router, args: &[&str]) -> Value {
-    clash(router, args)
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    clash(router, args).unwrap_or_default()
 }
 impl Guard {
     fn application(&self, router: &Router, tag: &str) -> (String, String) {

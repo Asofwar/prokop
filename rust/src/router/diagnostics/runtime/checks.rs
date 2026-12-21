@@ -178,15 +178,14 @@ pub(super) fn ports_fixture(_router: &Router) -> Result<u8> {
 pub(super) fn singbox(router: &Router) -> Result<Value> {
     let installed = which("sing-box").is_some();
     let version = if installed {
-        module(router, "singbox/runtime", &["version"])
+        version(router)
     } else {
         String::new()
     };
     let version = version.strip_prefix('v').unwrap_or(&version);
     let extended = installed
-        && (silent(&mut router.module("singbox/runtime", &["marker-is", "extended-compressed"]))
-            || !version.is_empty()
-                && silent(&mut router.module("singbox/runtime", &["is-extended", version])));
+        && (router.check("singbox/runtime", &["marker-is", "extended-compressed"])
+            || !version.is_empty() && router.check("singbox/runtime", &["is-extended", version]));
     let valid = !version.is_empty() && !core::version_compare(version, "1.12.4").is_lt();
     let init = "/etc/init.d/sing-box";
     let service = exists(init);

@@ -20,6 +20,18 @@ pub(super) struct Server {
     pub(super) init: String,
 }
 impl Server {
+    pub(super) fn apply_now(&self, router: &Router, a: &str) -> Result<()> {
+        let status = self.status(router, false);
+        let v = status.s("version");
+        require(
+            status.on("installed")
+                && !status.on("foreign")
+                && self.wait_running(router, decimal(a).unwrap_or(1).max(1), &v),
+        )?;
+        settings::apply(router)?;
+        replace(Path::new(&self.stamp), format!("{v}\n").as_bytes(), 0o644)?;
+        Ok(())
+    }
     pub(super) fn new() -> Self {
         let dir = env_or("PROKOP_TORRSERVER_DIR", "/opt/torrserver");
         Self {
@@ -176,6 +188,15 @@ pub(super) fn select(doc: &Value, arch: &str) -> Option<Value> {
         json!({"version":v,"name":name,"url":url,"sha256":hash,"size":size,"release_url":doc.s("html_url")}),
     )
 }
+pub(super) fn binary_version(path: &str) -> Result<String> {
+    let value = output(path, &["--version"]);
+    let version = value
+        .trim()
+        .strip_prefix("TorrServer ")
+        .filter(|s| valid_version(s))
+        .ok_or_else(failed)?;
+    Ok(version.to_owned())
+}
 pub(super) fn manager(router: &Router, args: &[&str]) -> Result<u8> {
     let s = Server::new();
     let (mode, a, b) = (arg(args, 0), arg(args, 1), arg(args, 2));
@@ -195,31 +216,17 @@ pub(super) fn manager(router: &Router, args: &[&str]) -> Result<u8> {
         ),
         "version-key" => println!("{}", version_key(a)),
         "binary-version" => {
-            let value = output(field_or(args, 1, &s.bin), &["--version"]);
-            let version = value
-                .trim()
-                .strip_prefix("TorrServer ")
-                .filter(|s| valid_version(s))
-                .ok_or_else(failed)?;
-            println!("{version}")
+            println!("{}", binary_version(field_or(args, 1, &s.bin))?)
         }
         "recommended-settings" => println!("{}", json_text(&settings::recommended())),
         "apply-recommended" => println!("{}", json_text(&settings::apply(router)?)),
         "apply-recommended-now" => {
-            let status = s.status(router, false);
-            let v = status.s("version");
-            require(
-                status.on("installed")
-                    && !status.on("foreign")
-                    && s.wait_running(router, decimal(a).unwrap_or(1).max(1), &v),
-            )?;
-            settings::apply(router)?;
-            replace(Path::new(&s.stamp), format!("{v}\n").as_bytes(), 0o644)?;
+            s.apply_now(router, a)?;
             println!("applied");
         }
         "write-marker" => s.write_marker(a, b, field_or(args, 3, &s.bin))?,
         "wait-running" => require(s.wait_running(router, decimal(a).unwrap_or(20), b))?,
-        "service-plan" => s.service_plan(router).inspect_err(|e| {
+        "service-plan" => s.service_plan(router, a == "procd").inspect_err(|e| {
             let reason = if e.1.is_empty() {
                 "service preparation failed"
             } else {

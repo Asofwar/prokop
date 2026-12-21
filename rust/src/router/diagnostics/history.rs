@@ -265,6 +265,19 @@ fn modify(clear: bool, limit: usize) -> io::Result<usize> {
         .filter(|v| v.total > limit)
         .map_or(Ok(0), |v| v.rotate())
 }
+pub(in crate::router) fn prune(clear: bool, limit: usize) -> Value {
+    match lock() {
+        Ok(Some(_held)) => match modify(clear, limit) {
+            Ok(removed) => {
+                json!({"status":if clear{"cleared"}else{"pruned"},"removed":removed})
+            }
+            Err(_) => json!({"status":"failed","reason":"write_failed"}),
+        },
+        lock => {
+            json!({"status":if lock.is_err(){"failed"}else{"busy"},"reason":"history_lock_unavailable"})
+        }
+    }
+}
 pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     let mode = arg(args, 0);
     if mode == "record" {
@@ -277,17 +290,7 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
         println!("{}", json_text(&v));
         return Ok(0);
     }
-    let result = match lock() {
-        Ok(Some(_held)) => match modify(mode == "clear", limits.history) {
-            Ok(removed) => {
-                json!({"status":if mode=="clear"{"cleared"}else{"pruned"},"removed":removed})
-            }
-            Err(_) => json!({"status":"failed","reason":"write_failed"}),
-        },
-        lock => {
-            json!({"status":if lock.is_err(){"failed"}else{"busy"},"reason":"history_lock_unavailable"})
-        }
-    };
+    let result = prune(mode == "clear", limits.history);
     println!("{}", json_text(&result));
     Ok(u8::from(!result["reason"].is_null()))
 }

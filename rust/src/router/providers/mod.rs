@@ -49,6 +49,16 @@ struct Provider<'a> {
     logs: PathBuf,
     bin: String,
 }
+pub(super) fn runtime_status(router: &Router, kind: &str) -> Value {
+    Provider::new(router, kind, "status")
+        .map(|p| p.status())
+        .unwrap_or_default()
+}
+pub(super) fn package_version(router: &Router, name: &str) -> String {
+    Provider::new(router, name, "package-version")
+        .map(|p| p.version())
+        .unwrap_or_default()
+}
 struct Rule {
     name: String,
     number: u16,

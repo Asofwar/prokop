@@ -56,19 +56,9 @@ impl Provider<'_> {
     }
     fn command(&self, number: &str, raw: &str) -> Command {
         let mut cmd = if self.bye() {
-            let limit = number_env("BYEDPI_OPEN_FILES_LIMIT", 4096).to_string();
-            // Only ulimit needs a shell. Neither the settings nor the
-            // provider options are ever interpolated into a script.
-            let mut cmd = command(
-                "sh",
-                &[
-                    "-c",
-                    r#"ulimit -n "$1" 2>/dev/null || :; shift; exec "$@""#,
-                    "prokop",
-                    &limit,
-                ],
-            );
-            cmd.args(self.child_args()).arg(number);
+            let mut cmd = Command::new(&self.bin);
+            prokop_process::open_files(&mut cmd, number_env("BYEDPI_OPEN_FILES_LIMIT", 4096));
+            cmd.args(self.child_args().into_iter().skip(1)).arg(number);
             cmd
         } else {
             let mut cmd = Command::new(&self.bin);

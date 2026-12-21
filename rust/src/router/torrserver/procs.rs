@@ -176,6 +176,9 @@ impl Server {
                 named(&cmd) || jail(&exe(&dir), &cmd).is_some()
             })
     }
+    pub(in crate::router) fn direct_info(&self, router: &Router) -> Value {
+        self.direct_status(router, &self.processes())
+    }
     pub(super) fn direct_status(&self, router: &Router, found: &Processes) -> Value {
         let pid = found.named.first().map_or("", String::as_str);
         let group = self.group(pid);
@@ -201,7 +204,7 @@ pub(in crate::router) fn direct(router: &Router, args: &[&str]) -> Result<u8> {
     let s = Server::new();
     let cgroup = arg(args, 1);
     match arg(args, 0) {
-        "status" | "" => println!("{}", json_text(&s.direct_status(router, &s.processes()))),
+        "status" | "" => println!("{}", json_text(&s.direct_info(router))),
         "batch" => print!("{}", batch(cgroup)?),
         "rule-output-active" => require(matches(&input(), cgroup))?,
         "remove" => remove_rule(),
@@ -218,7 +221,7 @@ pub(in crate::router) fn direct(router: &Router, args: &[&str]) -> Result<u8> {
                     remove_rule();
                     String::new()
                 });
-                quiet("sleep", &["60"]);
+                sleep_seconds(60);
             }
         }
         _ => return Ok(1),

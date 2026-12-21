@@ -267,8 +267,51 @@ impl Router {
         cmd.args(["router-v1", module]).arg(&root).args(args);
         cmd
     }
-    pub fn has_module(&self, module: &str) -> bool {
-        supported(module)
+    // Only the host fixture build can replace a peer. Keep this boundary
+    // out of production, including when PROKOP_LIB points at another root.
+    pub fn fixture(&self, name: &str, args: &[&str]) -> Option<Command> {
+        #[cfg(feature = "test-fixtures")]
+        if env::var_os("PROKOP_TEST_DRIVER").is_some_and(|v| !v.is_empty())
+            || env::var_os("PROKOP_TEST_MODULES").is_some_and(|dir| {
+                Path::new(&dir).is_absolute() && Path::new(&dir).join(name).is_file()
+            })
+        {
+            return Some(self.module(name, args));
+        }
+        let _ = (name, args);
+        None
+    }
+    // Use only for synchronous operations that share the caller's environment,
+    // lock ownership and standard streams. Other workers need a process.
+    pub fn invoke(&self, name: &str, args: &[&str]) -> u8 {
+        if let Some(mut cmd) = self.fixture(name, args) {
+            return execute(&mut cmd);
+        }
+        report(self.operation(name, args))
+    }
+    // Status-only handlers never print a payload.
+    pub fn check(&self, name: &str, args: &[&str]) -> bool {
+        if let Some(mut cmd) = self.fixture(name, args) {
+            return silent(&mut cmd);
+        }
+        matches!(self.operation(name, args), Ok(0))
+    }
+    // String-valued peers expose their typed reader to other modules.
+    // Only the host suite needs a process to supply replacement output.
+    pub fn text(&self, name: &str, args: &[&str], read: impl FnOnce() -> String) -> String {
+        self.fixture(name, args).map_or_else(read, |mut cmd| {
+            capture(&mut cmd)
+                .unwrap_or_default()
+                .trim_end_matches(['\r', '\n'])
+                .to_owned()
+        })
+    }
+    pub fn query(&self, name: &str, args: &[&str], read: impl FnOnce() -> Value) -> Value {
+        self.fixture(name, args).map_or_else(read, |mut cmd| {
+            capture(&mut cmd)
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default()
+        })
     }
     pub fn settings(&self) -> Result<Value> {
         Ok(self.cursor()?.section(&uci::package(), "settings"))
@@ -358,8 +401,19 @@ pub(super) fn now() -> std::time::Duration {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
 }
+// Tests supply a virtual clock as a PATH override. The router never
+// forks a process just to delay a retry.
+pub(super) fn sleep_seconds(seconds: u64) {
+    #[cfg(feature = "test-fixtures")]
+    if which("sleep").is_some_and(|p| !matches!(p.to_str(), Some("/bin/sleep" | "/usr/bin/sleep")))
+    {
+        quiet("sleep", &[&seconds.to_string()]);
+        return;
+    }
+    std::thread::sleep(std::time::Duration::from_secs(seconds));
+}
 pub(super) fn pause() {
-    quiet("sleep", &["1"]);
+    sleep_seconds(1);
 }
 pub(super) fn stop_file() -> String {
     env_or(
@@ -383,27 +437,15 @@ pub(super) fn input_json() -> Value {
 // rc.common holds the service flock on descriptor 1000. Only the parent
 // keeps it while a new init script (which also needs the lock) starts.
 pub(super) fn detached(program: &str, args: &[&str]) -> Command {
-    let mut cmd = if exists("/proc/self/fd/1000") {
-        // BusyBox ash and bash support descriptors above 9. Debian's
-        // /bin/sh (dash) would pass "1000" to the worker as an argument.
-        let mut wrapper = if executable("/bin/ash") {
-            Command::new("/bin/ash")
-        } else if executable("/bin/bash") {
-            command("/bin/bash", &["-p"])
-        } else {
-            Command::new("/bin/sh")
-        };
-        wrapper
-            .args(["-c", r#"exec "$@" 1000>&-"#, "prokop", program])
-            .args(args);
-        wrapper
-    } else {
-        command(program, args)
-    };
+    let mut cmd = command(program, args);
+    detach(&mut cmd);
+    cmd
+}
+pub(super) fn detach(cmd: &mut Command) {
+    prokop_process::release_service_lock(cmd);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    cmd
 }
 pub(super) fn start_detached(program: &str, args: &[&str]) -> bool {
     detached(program, args).spawn().is_ok()
@@ -426,34 +468,11 @@ pub(super) fn children_with_prefix(base: &Path, suffix: &str) -> impl Iterator<I
         .map(|e| e.path())
 }
 
-impl Router {
-    pub fn installed(&self) -> bool {
-        self.modules() == Path::new("/usr/lib/prokop")
-    }
-}
-
-pub(super) fn legacy(path: &str) -> String {
-    format!("{}{path}", env_or("PROKOP_LEGACY_FORKOP_ROOT", ""))
-}
 pub(super) fn listed_table(name: &str) -> bool {
     let line = format!("table inet {name}");
     output("nft", &["list", "tables"])
         .lines()
         .any(|s| s.trim() == line)
-}
-pub(super) fn legacy_reason() -> Option<&'static str> {
-    let init = legacy("/etc/init.d/forkop");
-    if !exists(&init) && !exists(legacy("/usr/lib/forkop")) && !exists(legacy("/var/run/forkop")) {
-        return None;
-    }
-    if listed_table("ForkopTable") {
-        return Some("nft table ForkopTable is present");
-    }
-    (exists(&init) && silent(command(&init, &["status"]).stdin(Stdio::null())))
-        .then_some("/etc/init.d/forkop reports it running")
-}
-pub(super) fn legacy_active() -> bool {
-    legacy_reason().is_some()
 }
 pub(super) fn runtime_file(key: &str, name: &str) -> String {
     env_or(key, &state_dir().join(name).to_string_lossy())
@@ -541,12 +560,12 @@ pub(super) fn section_caches() -> impl Iterator<Item = Value> {
         })
         .map(|e| read_json(e.path()))
 }
-pub(super) fn clash(router: &Router, args: &[&str]) -> Option<String> {
-    capture(
-        router
-            .module("diagnostics/runtime", &["clash-api"])
-            .args(args),
-    )
+pub(super) fn clash(router: &Router, args: &[&str]) -> Option<Value> {
+    if let Some(mut cmd) = router.fixture("diagnostics/runtime", &["clash-api"]) {
+        let raw = capture(cmd.args(args))?;
+        return Some(serde_json::from_str(&raw).unwrap_or_default());
+    }
+    diagnostics::clash_query(router, args).ok()
 }
 
 /// Acquire a non-blocking exclusive advisory lock.

@@ -1,6 +1,7 @@
 use super::*;
 use crate::links::share;
 use nodes::Pool;
+use schema::metadata as records;
 use std::collections::BTreeMap;
 
 fn first(path: &str) -> String {
@@ -33,33 +34,6 @@ fn matches_source(path: &str, source: &Value, persistent: bool) -> bool {
     }
     let hwid = source.s("hwid");
     hwid.is_empty() || hwid == first(&format!("{path}.hwid"))
-}
-
-pub(in crate::router) fn metadata_items(v: &Value) -> Vec<Value> {
-    let items = if v.is_array() {
-        values(v)
-    } else {
-        std::slice::from_ref(v)
-    };
-    items
-        .iter()
-        .filter(|v| v.as_object().is_some_and(|o| o.len() > 1))
-        .cloned()
-        .collect()
-}
-
-pub(in crate::router) fn marker(v: &Value) -> (String, Option<usize>) {
-    let section = if !v["sourceSection"].is_null() {
-        "sourceSection"
-    } else {
-        "source_section"
-    };
-    let index = if !v["sourceIndex"].is_null() {
-        "sourceIndex"
-    } else {
-        "source_index"
-    };
-    (v.s(section), v.s(index).parse().ok())
 }
 
 fn field(v: &Value, key: &str, alt: &str, default: &str) -> String {
@@ -164,34 +138,25 @@ impl Generator<'_> {
         for key in [name, id] {
             let file = format!("{key}.json");
             let current = self.cache_dir.join(&file);
-            let cache = read_json(if current.exists() {
+            let mut cache = read_json(if current.exists() {
                 current
             } else {
                 self.old_cache.join(&file)
             });
-            entries = metadata_items(&cache["subscriptionMetadata"]);
+            entries = records::items(
+                cache
+                    .get_mut("subscriptionMetadata")
+                    .map(Value::take)
+                    .unwrap_or_default(),
+            );
             if entries.is_empty() {
-                entries = metadata_items(&read_json(Path::new(&legacy).join(file)));
+                entries = records::items(read_json(Path::new(&legacy).join(file)));
             }
             if !entries.is_empty() {
                 break;
             }
         }
-        if entries.iter().any(|v| {
-            let (n, j) = marker(v);
-            !n.is_empty() || j.is_some()
-        }) {
-            entries.retain(|v| {
-                let (n, j) = marker(v);
-                if n.is_empty() {
-                    j == Some(i)
-                } else {
-                    n == id
-                }
-            });
-        } else {
-            entries = entries.into_iter().skip(i - 1).take(1).collect();
-        }
+        records::select(&mut entries, i, id, true);
         if entries.is_empty() {
             let root = env_or(
                 "PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR",
@@ -199,12 +164,13 @@ impl Generator<'_> {
             );
             let path = format!("{root}/{id}");
             if matches_source(&path, source, true) {
-                entries = metadata_items(&read_json(format!("{path}.metadata.json")));
+                entries = records::items(read_json(format!("{path}.metadata.json")));
             }
         }
-        for mut entry in entries {
-            set(&mut entry, "sourceIndex", i);
-            set(&mut entry, "sourceSection", id);
+        for entry in entries
+            .into_iter()
+            .filter_map(|v| records::attach(v, i, id))
+        {
             array(&mut pool.state["subscriptionMetadata"]).push(entry);
         }
     }

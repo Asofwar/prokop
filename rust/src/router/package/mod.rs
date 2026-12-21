@@ -27,9 +27,6 @@ fn report(level: &str, message: &str) {
 fn sing_box(path: &str) -> bool {
     matches!(process::base(path), "sing-box" | "sing-box (deleted)")
 }
-fn forkop_installed() -> bool {
-    exists(legacy("/etc/init.d/forkop"))
-}
 
 impl<'a> Package<'a> {
     fn new(router: &'a Router) -> Self {
@@ -53,7 +50,7 @@ impl<'a> Package<'a> {
         }
     }
     fn call(&self, module: &str, args: &[&str]) -> bool {
-        silent(&mut self.router.module(module, args))
+        self.router.check(module, args)
     }
     fn setting(&self, name: &str) -> String {
         self.router
@@ -65,7 +62,7 @@ impl<'a> Package<'a> {
         let Ok(data) = fs::read_to_string(&self.tables) else {
             return true;
         };
-        let legacy = !forkop_installed();
+        let legacy = !compat::installed();
         let mut changed = false;
         let mut kept = Vec::new();
         for line in data.split('\n') {
@@ -73,7 +70,7 @@ impl<'a> Package<'a> {
             let id = words.next();
             let name = words.next();
             if id == Some("105")
-                && ((prokop && name == Some("prokop")) || (legacy && name == Some("forkop")))
+                && ((prokop && name == Some("prokop")) || (legacy && name == Some(compat::NAME)))
             {
                 changed = true
             } else {
@@ -83,7 +80,7 @@ impl<'a> Package<'a> {
         !changed || durable(&self.tables, kept.join("\n"), 0o644).is_ok()
     }
     fn legacy_cleanup(&self) -> bool {
-        if forkop_installed() {
+        if compat::installed() {
             return true;
         }
         let cleaned = self.remove_legacy_guard().unwrap_or(false);
@@ -112,10 +109,34 @@ impl<'a> Package<'a> {
         Ok(true)
     }
 }
+// Both opkg and apk use the same transaction. Feed reconciliation is
+// advisory. Always consume the previous running state and preserve the
+// first failure, including the original migration exit code.
+fn install(router: &Router) -> u8 {
+    let mut status = router.invoke("service/package", &["restore-config"]);
+    if status == 0 {
+        status = router.invoke("config/migration", &["migrate"]);
+    }
+    let feeds = router.invoke("service/feeds", &["reconcile-postinst"]);
+    if feeds != 0 {
+        log(
+            "warn",
+            &format!("Package mirror migration failed (status {feeds})"),
+        );
+    }
+    let restored = router.invoke("service/package", &["postinst"]);
+    if status == 0 {
+        restored
+    } else {
+        status
+    }
+}
+
 pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     let pkg = Package::new(router);
     let ok=match arg(args,0){
-        "prerm"|"postinst"|"restore-config" if !env_or("IPKG_INSTROOT","").is_empty()=>true,
+        "install"|"prerm"|"postinst"|"restore-config" if !env_or("IPKG_INSTROOT","").is_empty()=>true,
+        "install"=>return Ok(install(router)),
         "prerm"=>pkg.prerm(arg(args,1),arg(args,2)),
         "postinst"=>pkg.postinst()?,
         "restore-config"=>restore::missing_config(),
@@ -124,7 +145,7 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
         "legacy-vpn-guard-cleanup"=>pkg.remove_legacy_guard()?,
         "legacy-cleanup"=>pkg.legacy_cleanup(),
         "sing-box-exe-path-fixture"=>sing_box(arg(args,1)),
-        _=>return Err(Failure(1,"Usage: service/package <prerm|postinst|remove-rt-tables-entry|luci-postinst|legacy-cleanup>".into()))
+        _=>return Err(Failure(1,"Usage: service/package <install|prerm|postinst|remove-rt-tables-entry|luci-postinst|legacy-cleanup>".into()))
     };
     Ok(u8::from(!ok))
 }

@@ -31,17 +31,20 @@ pub(crate) fn run(argv: &[OsString]) -> ExitCode {
     // PID file owners and configuration transactions need
     // canonical worker argv before the first lock. Preserve the PID
     // so init, LuCI and removal can identify the operation via /proc.
-    if matches!(
-        module,
-        "service/lifecycle"
-            | "components/updates"
-            | "autotune/manager"
-            | "config/snapshots"
-            | "config/urltest_override"
-            | "autotune/apply"
-            | "autotune/isolation"
-            | "service/ui"
-    ) {
+    let polling = module == "service/ui" && matches!(op, "get-ui-state" | "get-ui-capabilities");
+    if !polling
+        && matches!(
+            module,
+            "service/lifecycle"
+                | "components/updates"
+                | "autotune/manager"
+                | "config/snapshots"
+                | "config/urltest_override"
+                | "autotune/apply"
+                | "autotune/isolation"
+                | "service/ui"
+        )
+    {
         let err = router.module(module, &rest).exec();
         eprintln!("{err}");
         return ExitCode::FAILURE;

@@ -167,8 +167,7 @@ trait Probes {
 impl Probes for &Router {
     fn delay(&mut self, g: &Group, tag: &str) -> Option<u64> {
         let data = clash(self, &["get_proxy_latency", tag, &g.timeout, &g.health_url])?;
-        let reply: Value = serde_json::from_str(&data).ok()?;
-        decimal(&reply.s("delay"))
+        decimal(&data.s("delay"))
     }
     fn payload(&mut self, g: &Group, tag: &str) -> bool {
         if !self.switch(&g.probe_tag, tag) {
@@ -286,7 +285,7 @@ pub(super) fn action(mut router: &Router, args: &[&str]) -> Result<u8> {
     let result=match op{
         "start-runtime"|"stop-runtime"=>{
             process.stop();remove_file(health_file());
-            let pin=|op|silent(&mut router.module("singbox/pin_guard",&[op]));
+            let pin=|op|router.check("singbox/pin_guard",&[op]);
             pin("stop-runtime");
             if op=="start-runtime"{
                 if !pin("start-runtime"){report("warn","Could not start the pin guard")}

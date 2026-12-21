@@ -112,10 +112,13 @@ impl Action<'_> {
         sha256(path) == expected
     }
     fn proxy(&self) -> String {
-        if !self.has(RUNTIME) || self.has(STATE) && !self.ok(STATE, &["sing-box-service-running"]) {
+        if !self.ok(STATE, &["sing-box-service-running"]) {
             return String::new();
         }
-        self.out(RUNTIME, &["service-proxy-address", "components"])
+        self.router
+            .text(RUNTIME, &["service-proxy-address", "components"], || {
+                singbox::service::proxy_address(self.router, "components").unwrap_or_default()
+            })
     }
     fn fetch(&self, url: &str, path: &str, proxy: &str, watching: Option<Watch<'_>>) -> bool {
         if !(url.starts_with("https://") || url.starts_with("http://")) || !release::field(url) {

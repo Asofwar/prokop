@@ -120,8 +120,12 @@ fn backup(path: &str, other_dir: Option<&str>, mode: u32) -> Outcome<Option<Stri
 impl Backup {
     fn prepare(a: &Action<'_>, variant: String, new: Variant) -> Outcome<Self> {
         let mut out = Self {
-            marker: a.out(RUNTIME, &["read-variant-marker"]),
-            version: a.out(RUNTIME, &["read-version-state"]),
+            marker: a.router.text(RUNTIME, &["read-variant-marker"], || {
+                head(daemon::variant_path())
+            }),
+            version: a.router.text(RUNTIME, &["read-version-state"], || {
+                head(daemon::version_path())
+            }),
             variant,
             bin: None,
             library: None,
@@ -191,8 +195,7 @@ impl Action<'_> {
         if mirror.is_empty() {
             return self.github("shtorm-7/sing-box-extended", query);
         }
-        serde_json::from_str(&self.http(&format!("{mirror}/forkop/sing-box-extended/latest.json")))
-            .ok()
+        serde_json::from_str(&self.http(&format!("{mirror}{}", compat::mirrors::EXTENDED))).ok()
     }
     pub(super) fn core_releases(&self) -> Value {
         let doc = self.core_json("?per_page=30").unwrap_or_default();
@@ -579,7 +582,9 @@ impl Action<'_> {
         ok
     }
     pub(super) fn sing_box(&mut self) -> Outcome {
-        let variant = self.out(RUNTIME, &["variant"]);
+        let variant = self.router.text(RUNTIME, &["variant"], || {
+            daemon::Binary::new(self.router).variant().to_owned()
+        });
         let previous = Variant::from(&variant).unwrap_or(Variant::Stable);
         if !self.tag.is_empty() && self.op == "install" && !previous.extended() {
             return Err("Pinned releases require the extended variant; clear the pin or install extended explicitly".into());
@@ -591,7 +596,9 @@ impl Action<'_> {
             "install_tiny" => Variant::Tiny,
             _ => previous,
         };
-        let current = self.out(RUNTIME, &["version"]);
+        let current = self.router.text(RUNTIME, &["version"], || {
+            daemon::Binary::new(self.router).version()
+        });
         let candidate = if target.extended() {
             self.prepare_extended(target, &current)?
         } else {

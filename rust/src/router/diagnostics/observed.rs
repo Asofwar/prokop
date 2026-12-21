@@ -1,8 +1,6 @@
 use super::*;
 fn snapshot(router: &Router) -> Option<Vec<Value>> {
-    let raw =
-        capture(&mut router.module("diagnostics/runtime", &["clash-api", "get_connections"]))?;
-    let mut data = parsed(&raw);
+    let mut data = crate::router::clash(router, &["get_connections"])?;
     data.get_mut("connections")?
         .as_array_mut()
         .map(std::mem::take)

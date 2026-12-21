@@ -3,11 +3,9 @@ use generator::dns::{host, Selection};
 use std::net::{IpAddr, Ipv4Addr};
 
 fn device(router: &Router, interface: &str) -> String {
-    let address = module(
-        router,
-        "singbox/runtime",
-        &["device-ipv4-address", interface],
-    );
+    let address = router.text(SB, &["device-ipv4-address", interface], || {
+        singbox::service::device(interface)
+    });
     if !address.is_empty() {
         return address;
     }
@@ -37,11 +35,9 @@ fn available(router: &Router, cfg: &Value) -> bool {
     };
     responds("127.0.0.1")
         || responds(&dns_address())
-        || responds(&module(
-            router,
-            "singbox/runtime",
-            &["service-listen-address"],
-        ))
+        || responds(&router.text(SB, &["service-listen-address"], || {
+            singbox::service::listen(cfg, true)
+        }))
         || cfg
             .opt("source_network_interfaces", "br-lan")
             .split_whitespace()
@@ -110,7 +106,7 @@ pub(super) fn check(router: &Router) -> Result<Value> {
                 v6,
             )
         };
-    let complete = silent(&mut router.module("dns/apply", &["default-config-complete"]));
+    let complete = router.check("dns/apply", &["default-config-complete"]);
     let intercepted = interception
         .and_then(|c| c.wait_with_output())
         .is_ok_and(|r| {

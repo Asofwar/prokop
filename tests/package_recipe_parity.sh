@@ -250,6 +250,10 @@ mkdir -p "$PROKOP_RUNTIME_STATE_DIR"
 cp "$SDK/root/etc/init.d/prokop" "$INSTALLED/real/prokop"
 cat >"$WORK_DIR/bin/core" <<'SH'
 #!/bin/sh
+if [ "$2" = service/package ] && [ "$4" = install ]; then
+  echo 'service/package install' >>"$EVENTS"
+  exit 0
+fi
 case "$4" in
   package-action|links) exec "$PROKOP_RUST_CORE" "$@" ;;
   restart-plan) echo fallback; exit 0 ;;
@@ -405,7 +409,7 @@ for label in "ipk install" "ipk upgrade" "apk install" "apk upgrade"; do
   set_autostart disabled
   : >"$EVENTS"
   package_script "$label"
-  grep -Fxq "prokop package_postinst" "$EVENTS" || fail "$label: the package's own script did not run"
+  grep -Fxq "service/package install" "$EVENTS" || fail "$label: the package's own script did not run"
   if grep -q '^initd start-service' "$EVENTS"; then
     fail "$label: OpenWrt's default package script started Prokop; only package_postinst decides that"
   fi
@@ -429,7 +433,7 @@ for manager in ipk apk; do
     package_script "$manager remove"
     package_script "$manager install"
     grep -Fxq "prokop package_prerm remove" "$EVENTS" || fail "$manager reinstall: the package's own prerm did not run"
-    grep -Fxq "prokop package_postinst" "$EVENTS" || fail "$manager reinstall: the package's own postinst did not run"
+    grep -Fxq "service/package install" "$EVENTS" || fail "$manager reinstall: the package's own postinst did not run"
     grep -q '^prokop-killswitch disable' "$EVENTS" ||
       fail "$manager reinstall: the default prerm did not reach the other init scripts"
     if [ "$autostart" = enabled ] && ! autostart_enabled; then

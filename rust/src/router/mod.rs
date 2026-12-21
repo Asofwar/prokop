@@ -3,6 +3,7 @@
 mod account;
 mod autotune;
 mod cache;
+mod compat;
 mod components;
 pub(crate) fn install(args: &[OsString]) -> ExitCode {
     let Some(opts) = args.iter().map(|s| s.to_str()).collect::<Option<Vec<_>>>() else {
@@ -84,6 +85,8 @@ use std::{
 
 struct Router {
     lib: PathBuf,
+    // Anchor the /proc tick counter once for every nested status poll.
+    started: std::time::Instant,
 }
 
 #[derive(Debug)]
@@ -205,36 +208,51 @@ pub(super) fn dispatch(args: &[OsString]) -> ExitCode {
     let Some(argv) = rest.iter().map(|s| s.to_str()).collect::<Option<Vec<_>>>() else {
         return ExitCode::from(2);
     };
-    let router = Router { lib: lib.into() };
-    execute_handler(&router, mode.to_str().unwrap_or_default(), &argv)
-}
-fn execute_handler(router: &Router, mode: &str, argv: &[&str]) -> ExitCode {
-    let Some(run) = handler(mode) else {
-        return ExitCode::from(2);
-    };
-    if uninstall::writes_config(mode, arg(argv, 0)) && uninstall::busy(router) {
-        eprintln!("Prokop full removal is in progress");
+    let router = Router::native(lib);
+    let name = mode.to_str().unwrap_or_default();
+    if !ui::actions::ready(name, &argv) {
         return ExitCode::FAILURE;
     }
-    #[cfg(feature = "test-fixtures")]
-    if let Some(status) = fixtures::stub(router, mode, argv) {
-        return status;
-    }
-    let status = run(router, argv);
+    execute_handler(&router, name, &argv)
+}
+fn execute_handler(router: &Router, mode: &str, argv: &[&str]) -> ExitCode {
+    ExitCode::from(report(router.operation(mode, argv)))
+}
+
+fn report(status: Result<u8>) -> u8 {
     match status {
-        Ok(code) => ExitCode::from(code),
+        Ok(code) => code,
         Err(Failure(code, message)) => {
             if !message.is_empty() {
                 eprintln!("{message}");
             }
-            ExitCode::from(code)
+            code
         }
     }
 }
 
 impl Router {
-    fn native(root: &str) -> Self {
-        Self { lib: root.into() }
+    fn operation(&self, mode: &str, argv: &[&str]) -> Result<u8> {
+        let Some(run) = handler(mode) else {
+            return Ok(2);
+        };
+        if uninstall::writes_config(mode, arg(argv, 0)) && uninstall::busy(self) {
+            return Err(Failure(1, "Prokop full removal is in progress".into()));
+        }
+        #[cfg(feature = "test-fixtures")]
+        if let Some(status) = fixtures::stub(self, mode, argv) {
+            return Ok(status);
+        }
+        run(self, argv)
+    }
+}
+
+impl Router {
+    fn native(root: impl Into<PathBuf>) -> Self {
+        Self {
+            lib: root.into(),
+            started: std::time::Instant::now(),
+        }
     }
     fn data(&self, operation: &str, input: Value) -> Result<Value> {
         let mut data = schema::data(self, operation, &input)?;

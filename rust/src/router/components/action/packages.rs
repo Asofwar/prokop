@@ -86,36 +86,33 @@ impl Action<'_> {
     pub(super) fn installed(&self, name: &str) -> bool {
         if self.apk {
             quiet("apk", &["info", "-e", name])
-        } else if self.router.installed() {
-            crate::router::packages::opkg(name).is_some()
         } else {
-            self.ok("core/packages", &["opkg-installed", name])
+            self.router
+                .check("core/packages", &["opkg-installed", name])
         }
     }
     pub(super) fn installed_version(&self, name: &str) -> String {
-        if self.router.installed() {
-            return if self.apk {
-                crate::router::packages::apk(name)
+        let op = if self.apk {
+            "apk-version"
+        } else {
+            "opkg-version"
+        };
+        self.router.text("core/packages", &[op, name], || {
+            let query = if self.apk {
+                crate::router::packages::apk
             } else {
-                crate::router::packages::opkg(name)
-            }
-            .unwrap_or_default();
-        }
-        self.out(
-            "core/packages",
-            &[
-                if self.apk {
-                    "apk-version"
-                } else {
-                    "opkg-version"
-                },
-                name,
-            ],
-        )
+                crate::router::packages::opkg
+            };
+            query(name).unwrap_or_default()
+        })
     }
     pub(super) fn available_version(&self, name: &str) -> String {
         if self.apk {
-            return self.out("core/packages", &["apk-available-version", name]);
+            return self
+                .router
+                .text("core/packages", &["apk-available-version", name], || {
+                    crate::router::packages::available(name).unwrap_or_default()
+                });
         }
         output("opkg", &["list", name])
             .lines()
@@ -183,7 +180,7 @@ impl Action<'_> {
                 "Package database is locked; retrying ({}/{retries})",
                 attempt + 1
             ));
-            quiet("sleep", &["2"]);
+            sleep_seconds(2);
         }
         false
     }

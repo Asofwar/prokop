@@ -80,14 +80,19 @@ fn valid_version(v: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 pub(super) fn version_of(snapshot: &Value) -> String {
-    ["prokop_version", "forkop_version"]
+    ["prokop_version", compat::SNAPSHOT_VERSION]
         .iter()
         .map(|k| snapshot.s(k))
         .find(|s| valid_version(s))
         .unwrap_or_else(|| "unknown".into())
 }
 pub(super) fn current_version() -> String {
-    let version = output(&prokop_bin(), &["show_version"]);
+    let bin = prokop_bin();
+    let version = if bin == "/usr/bin/prokop" {
+        env_or("PROKOP_VERSION", env!("CARGO_PKG_VERSION"))
+    } else {
+        output(&bin, &["show_version"])
+    };
     if valid_version(version.trim()) {
         version.trim().to_string()
     } else {

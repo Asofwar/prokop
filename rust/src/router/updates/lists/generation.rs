@@ -51,10 +51,13 @@ pub(super) fn mark_success(time: u64, sig: &str) {
     }
 }
 pub(super) fn signature(router: &Router) -> Result<String> {
-    capture(&mut router.module(STATE, &["list-update-signature"]))
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-        .ok_or_else(failed)
+    if let Some(mut cmd) = router.fixture(STATE, &["list-update-signature"]) {
+        return capture(&mut cmd)
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(failed);
+    }
+    state::signature::list_signature(router)
 }
 fn log_once(key: &str, level: &str, msg: &str) {
     let file = runtime_file(

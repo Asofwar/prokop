@@ -2,8 +2,25 @@
 //! must stay byte-compatible with snapshots from an earlier installation.
 use super::*;
 mod runtime;
-pub(super) use runtime::{core_processes, service as sing_box_pid, standard_ports};
+pub(super) use runtime::{
+    core_processes, service as sing_box_pid, service_pid, standard_ports, ui_state,
+};
 pub(super) mod signature;
+
+pub(super) fn poll<T>(op: &str, run: impl FnOnce(&[&str]) -> T) -> T {
+    run(&[
+        op,
+        &env_or("RT_TABLE_NAME", "prokop"),
+        &env_or("NFT_TABLE_NAME", "ProkopTable"),
+        &env_or("NFT_FAKEIP_MARK", "0x04000000"),
+        &env_or("PROKOP_RUNTIME_STABLE_MIN_AGE", "2"),
+    ])
+}
+pub(super) fn running(router: &Router) -> bool {
+    poll("prokop-stably-running", |args| {
+        router.check("service/state", args)
+    })
+}
 
 pub(super) const FIELDS: [&str; 14] = [
     "format",

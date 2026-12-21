@@ -155,8 +155,8 @@ impl Lifecycle<'_> {
         }
         self.stop_refresh();
         self.capture_selectors();
-        let leave = exists(legacy("/etc/init.d/forkop"))
-            && legacy_active()
+        let leave = compat::installed()
+            && compat::active()
             && !quiet("nft", &["list", "table", "inet", &self.table]);
         let status = if leave {
             log("info","Prokop has no runtime to stop; the running Forkop and its DNS settings are left alone");

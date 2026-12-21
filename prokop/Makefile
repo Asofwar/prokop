@@ -72,18 +72,7 @@ endef
 define Package/prokop/postinst
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT:-}" ] && exit 0
-core=/usr/libexec/prokop-core
-lib=/usr/lib/prokop
-"$$core" router-v1 service/package "$$lib" restore-config &&
-    "$$core" router-v1 config/migration "$$lib" migrate
-migration=$$?
-PROKOP_PACKAGE_POSTINST=1 "$$core" router-v1 service/feeds "$$lib" reconcile ||
-    logger -t prokop "[warn] Package mirror migration failed (status $$?)"
-# Always restore service state, even when the migration reported an error.
-/usr/bin/prokop package_postinst
-postinst=$$?
-[ "$$migration" -eq 0 ] || exit "$$migration"
-exit "$$postinst"
+exec /usr/libexec/prokop-core router-v1 service/package /usr/lib/prokop install
 endef
 
 # apk runs a pre-upgrade script only for a package with Package/preinst

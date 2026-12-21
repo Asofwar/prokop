@@ -377,7 +377,7 @@ impl Queue {
             .env("PROKOP_SERVICE_INIT", service_init())
             .env("PROKOP_LIB", router.modules())
             .env("PROKOP_CONFIG_NAME", uci::package());
-        if !ui::actions::launch(&path, &cmd) {
+        if !ui::actions::launch(&path, cmd) {
             remove_file(path);
             return Ok(ui::error(
                 &format!("Failed to write {kind} worker pid"),

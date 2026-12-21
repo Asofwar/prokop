@@ -45,11 +45,9 @@ impl Action<'_> {
     }
     pub(super) fn capture_before_upgrade(&mut self) {
         if !self.running && exists(binary()) {
-            self.running = self.running_now()
-                || (self.has(INITD) && self.ok(INITD, &["deferred-start-pending"]));
+            self.running = self.running_now() || self.ok(INITD, &["deferred-start-pending"]);
         }
-        if self.has(STATE) && self.ok(STATE, &["write-managed-upgrade-sing-box-marker", &marker()])
-        {
+        if self.ok(STATE, &["write-managed-upgrade-sing-box-marker", &marker()]) {
             self.marked = true;
             // During cold startup there is a short window between the real
             // tproxy policy becoming active and get_status's minimum age.
@@ -207,12 +205,12 @@ impl Action<'_> {
                 return true;
             }
             if self.running_now() {
-                quiet("sleep", &["8"]);
+                sleep_seconds(8);
                 if self.running_now() {
                     return true;
                 }
             }
-            quiet("sleep", &["4"]);
+            sleep_seconds(4);
         }
         false
     }

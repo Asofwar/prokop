@@ -103,7 +103,7 @@ impl<'a> Ui<'a> {
         self.router.module(module, args)
     }
     fn state(&self, args: &[&str]) -> bool {
-        execute(&mut self.module(STATE, args)) == 0
+        self.router.invoke(STATE, args) == 0
     }
     fn path(&self, kind: usize, id: &str) -> Option<PathBuf> {
         valid_id(id).then(|| self.dirs[kind].join(format!("{id}.json")))
@@ -237,6 +237,23 @@ impl<'a> Ui<'a> {
         println!("{}", json_text(&result));
         0
     }
+}
+
+pub(super) fn job_result(router: &Router, args: &[&str]) -> String {
+    router.text(UI, args, || {
+        let ui = Ui::new(router);
+        match args {
+            ["service-action-begin-if-idle", action, source] => {
+                ui.begin(action, source).unwrap_or_default()
+            }
+            ["active-service-action"] => active(&ui.scan()["service"]),
+            _ => String::new(),
+        }
+    })
+}
+
+pub(super) fn current(router: &Router) -> Value {
+    router.query(UI, &["get-ui-state"], || Ui::new(router).current())
 }
 
 pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {

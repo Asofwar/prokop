@@ -1,5 +1,5 @@
 use super::*;
-use crate::router::torrserver::{asset_arch, select, version_key, Server};
+use crate::router::torrserver::{asset_arch, binary_version, select, version_key, Server};
 
 const FOREIGN: &str =
     "Another TorrServer is installed or running on this router; Prokop does not replace it";
@@ -65,11 +65,10 @@ fn database(s: &Server) -> bool {
 
 impl Action<'_> {
     fn ts_follow(&self) {
-        if self.has(DIRECT)
-            && self
-                .router
-                .settings()
-                .is_ok_and(|s| s.on("torrserver_direct_enabled"))
+        if self
+            .router
+            .settings()
+            .is_ok_and(|s| s.on("torrserver_direct_enabled"))
         {
             self.ok(DIRECT, &["reconcile"]);
         }
@@ -106,11 +105,17 @@ impl Action<'_> {
         self.ts_follow();
         self.report.changed("TorrServer has been started")
     }
+    fn apply_now(&self, args: &[&str]) -> bool {
+        self.router.fixture(TS, args).map_or_else(
+            || Server::new().apply_now(self.router, arg(args, 1)).is_ok(),
+            |mut cmd| silent(&mut cmd),
+        )
+    }
     pub(super) fn torr_apply(&mut self) -> Outcome {
         if !self.ts_status(&Server::new())?.on("running") {
             return Err("TorrServer is stopped; start it to apply the settings".into());
         }
-        if !self.ok(TS, &["apply-recommended-now"]) {
+        if !self.apply_now(&["apply-recommended-now"]) {
             return Err(APPLY_FAILED.into());
         }
         info(APPLIED);
@@ -194,7 +199,9 @@ impl Action<'_> {
         }
         fs::set_permissions(&staged.0, fs::Permissions::from_mode(0o755))
             .map_err(|_| "Failed to stage TorrServer on the router's storage")?;
-        let mut reported = self.out(TS, &["binary-version", &staged.0]);
+        let mut reported = self.router.text(TS, &["binary-version", &staged.0], || {
+            binary_version(&staged.0).unwrap_or_default()
+        });
         if reported != release["version"] {
             if reported.is_empty() {
                 reported = "no version".into()
@@ -223,7 +230,7 @@ impl Action<'_> {
         if !fresh {
             return "";
         }
-        let ok = self.ok(TS, &["apply-recommended-now", "10"]);
+        let ok = self.apply_now(&["apply-recommended-now", "10"]);
         self.report.applied = Some(ok);
         if ok {
             info(APPLIED);
@@ -235,7 +242,7 @@ impl Action<'_> {
     }
     pub(super) fn torr_install(&mut self) -> Outcome {
         let s = Server::new();
-        if !exists(&s.init) || !self.has(TS) {
+        if !exists(&s.init) {
             return Err("TorrServer service is not available in this Prokop build".into());
         }
         let status = self.ts_status(&s)?;

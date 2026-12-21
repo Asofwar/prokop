@@ -13,6 +13,28 @@ use metadata::Metadata;
 use std::cell::OnceCell;
 use storage::{nonempty, safe, source_id, Keep, Paths, Profile};
 
+pub(super) fn current_metadata(section: &str, outbound: bool) -> Value {
+    let dirs = Paths::new();
+    let _ = dirs.ensure();
+    if !safe(section) {
+        return if outbound {
+            json!({"names":{},"countries":{}})
+        } else {
+            json!({})
+        };
+    }
+    let path = storage::file(
+        if outbound {
+            &dirs.outbound
+        } else {
+            &dirs.metadata
+        },
+        section,
+        "json",
+    );
+    Metadata::load(&dirs.sections, "", section).project(&path, outbound)
+}
+
 pub(super) fn runtime_format() -> u32 {
     number_env("PROKOP_RUNTIME_CACHE_FORMAT", 11)
         .try_into()
@@ -80,7 +102,7 @@ impl<'a> Session<'a> {
             .unwrap_or(&Value::Null)
     }
     fn state(&self, args: &[&str]) -> bool {
-        silent(&mut self.router.module(STATE, args))
+        self.router.check(STATE, args)
     }
     fn running(&self) -> bool {
         self.state(&["sing-box-service-running"])
@@ -274,5 +296,5 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
 }
 
 pub(super) fn upgrade_cache() -> Result<()> {
-    Paths::new().migrate_format(!exists(legacy("/etc/init.d/forkop")))
+    Paths::new().migrate_format(!compat::installed())
 }

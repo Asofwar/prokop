@@ -14,10 +14,7 @@ pub(in crate::router) fn manager_installed() -> bool {
         .all(|path| executable(path) && managed(&read(path)))
 }
 fn managed(source: &str) -> bool {
-    source.contains(MANAGED)
-        || ((source.contains("# Forkop X Zapret-Manager launcher")
-            || source.contains("/zapret-manager/proxy/"))
-            && !exists(legacy("/etc/init.d/forkop")))
+    source.contains(MANAGED) || compat::managed_launcher(source)
 }
 pub(super) fn extract(cmd: &mut Command, path: &str) -> bool {
     let Ok(fd) = OpenOptions::new()
@@ -99,6 +96,11 @@ impl Action<'_> {
         let package = self.path(process::base(inner));
         extract(&mut command("unzip", &["-p", &file, inner]), &package).then_some(package)
     }
+    fn optional_version(&self, provider: &str) -> String {
+        self.router.text(provider, &["package-version"], || {
+            providers::package_version(self.router, self.name)
+        })
+    }
     pub(super) fn install_optional(&mut self) -> Outcome {
         let label = self.label().to_owned();
         let releases = arch::system_release();
@@ -119,7 +121,7 @@ impl Action<'_> {
         .ok_or_else(|| format!("Failed to resolve {label} package for this router architecture"))?;
         let provider = format!("providers/{}/runtime", self.name);
         let installed = self.ok(&provider, &["installed"]);
-        let current = self.out(&provider, &["package-version"]);
+        let current = self.optional_version(&provider);
         let is_bye = self.name == "byedpi";
         let latest = if is_bye {
             arch::package_version(&asset.name, &asset.arch)
@@ -176,7 +178,7 @@ impl Action<'_> {
         }
         let restarted = self.restart();
         clear();
-        self.report.current = self.out(&provider, &["package-version"]);
+        self.report.current = self.optional_version(&provider);
         if self.report.current.is_empty() {
             self.report.current = "unknown".into();
         }
@@ -201,7 +203,7 @@ impl Action<'_> {
             }
             return Ok(format!("{label} is already removed"));
         }
-        self.report.current = self.out(&provider, &["package-version"]);
+        self.report.current = self.optional_version(&provider);
         if !self.logged(
             &format!("Removing {label} package"),
             &mut self.remove_cmd(self.name, false),

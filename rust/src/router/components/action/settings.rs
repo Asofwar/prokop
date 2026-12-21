@@ -131,7 +131,12 @@ impl Action<'_> {
             return Err("Prokop service is not available".into());
         }
         if old != "1" && target == "1" {
-            let addr = self.out(RUNTIME, &["service-listen-address"]);
+            let addr = self.router.text(RUNTIME, &["service-listen-address"], || {
+                self.router
+                    .settings()
+                    .map(|v| singbox::service::listen(&v, true))
+                    .unwrap_or_default()
+            });
             if addr.is_empty() {
                 return Err("Failed to determine the Direct Proxy LAN address".into());
             }
@@ -196,7 +201,7 @@ impl Action<'_> {
             "PROKOP_TORRSERVER_DIRECT_INIT",
             "/etc/init.d/prokop-torrserver-direct",
         );
-        if !exists(&init) || !self.has(DIRECT) {
+        if !exists(&init) {
             return Err("TorrServer Direct service is not available".into());
         }
         if target == "1" {
@@ -211,8 +216,9 @@ impl Action<'_> {
                         .into(),
                 );
             }
-            let status: Value =
-                serde_json::from_str(&self.out(DIRECT, &["status"])).unwrap_or_default();
+            let status = self.router.query(DIRECT, &["status"], || {
+                crate::router::torrserver::Server::new().direct_info(self.router)
+            });
             if !status.on("running") {
                 return Err("TorrServer is not running".into());
             }

@@ -35,7 +35,7 @@ fn secret(cursor: &mut uci::Cursor) -> Result<()> {
     Ok(())
 }
 pub(super) fn legacy_refused(action: &str) -> bool {
-    let Some(reason) = legacy_reason() else {
+    let Some(reason) = compat::active_reason() else {
         return false;
     };
     log("fatal",&format!("Refusing Prokop {action}: Forkop is still active ({reason}). Run the Prokop installer to migrate: {}",installer()));

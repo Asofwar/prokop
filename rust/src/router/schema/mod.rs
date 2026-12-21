@@ -4,9 +4,11 @@ use super::*;
 use uci::Cursor;
 mod conditions;
 mod connections;
+pub(super) use connections::{profile_map, Resolver};
 #[cfg(test)]
 mod contracts;
 mod defaults;
+pub(super) mod metadata;
 mod snapshot;
 
 fn bool_default(s: &Value, key: &str, default: bool) -> bool {
@@ -44,7 +46,7 @@ fn constants(db: &mut Cursor) -> Result<Value> {
                 if !mirror.is_empty() {
                     if let Some((_, path)) = defaults::MIRRORS.iter().find(|(key, _)| *key == name)
                     {
-                        return format!("{mirror}/forkop/lists{path}");
+                        return compat::mirrors::list(mirror, path);
                     }
                 }
                 fallback.to_owned()

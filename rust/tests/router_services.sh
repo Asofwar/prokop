@@ -9,6 +9,7 @@ tmp=$(mktemp -d)
 PROKOP_LIB="$tmp/native"
 mkdir "$PROKOP_LIB"
 export PROKOP_UCI_STATE_FILE="$tmp/state" PROKOP_RUNTIME_STATE_DIR="$tmp/run"
+export BYEDPI_OPEN_FILES_LIMIT=311
 export BYEDPI_STATE_DIR="$tmp/byedpi" BYEDPI_SERVICE_INIT="$tmp/not-installed"
 export BYEDPI_BIN="$tmp/bin/ciadpi" BYEDPI_PORT_BASE=15550 BYEDPI_LISTEN_ADDRESS=127.0.0.8
 mkdir -p "$tmp/bin" "$tmp/run"
@@ -48,11 +49,12 @@ JSON
 "$PROKOP_RUST_CORE" router-v1 singbox/generator "$PROKOP_LIB" generate-config-fixture \
     "$tmp/in.json" "$tmp/config.json" 127.0.0.1 0 1 '' 1.14.1
 jq -e 'any(.outbounds[]; .tag=="first-out" and .server=="127.0.0.8" and .server_port==15550)' "$tmp/config.json" >/dev/null
-provider start-runtime
+provider start-runtime # starts a real supervisor and provider
 read -r original <"$tmp/byedpi/pid/first.pid"
 read -r child <"$tmp/byedpi/child-pid/first.pid"
 [[ $(readlink "/proc/$original/exe") == "$PROKOP_RUST_CORE" ]]
 [[ $(readlink "/proc/$child/exe") == "$BYEDPI_BIN" ]]
+awk '/Max open files/ {ok=($4 == 311 && $5 == 311)} END {exit !ok}' "/proc/$child/limits"
 provider status | jq -e '.ready and .outbounds_configured and .routes_configured and .running_process_count==1' >/dev/null
 provider snapshot-runtime "$tmp/snapshot"
 provider preflight-runtime "$tmp/snapshot"
@@ -192,7 +194,11 @@ ui() { "$PROKOP_RUST_CORE" router-v1 service/ui "$PROKOP_LIB" "$@"; }
 (
     exec 1000>"$tmp/procd.lock"
     flock 1000
-    ui service-action-async stop >"$tmp/job"
+    strace -qqf -e trace=execve -o "$tmp/service.trace" "$PROKOP_RUST_CORE" router-v1 service/ui "$PROKOP_LIB" service-action-async stop >"$tmp/job"
+    if grep -E 'execve\("[^"]*/(ba|a)?sh", \[[^]]*"-c",' "$tmp/service.trace"; then
+        echo "Unexpected shell between the parent and the UI worker" >&2
+        exit 1
+    fi
     for _ in {1..150}; do
         [[ -s "$tmp/run/fd" ]] && break
         sleep 0.02
@@ -210,6 +216,10 @@ jq -e '.running==false and .success==false' "$job" >/dev/null
 # The original request may have been acknowledged or cleared by the UI.
 ui service-action-wait-worker "$jobs/removed.json" reload removed
 [[ ! -e "$jobs/removed.json" ]]
+if PROKOP_WORKER_GATE="$jobs/removed.json" ui service-action-wait-worker "$jobs/removed.json" reload removed </dev/null; then
+    echo 'A worker ran before the parent committed the PID' >&2
+    exit 1
+fi
 cp "$job" "$jobs/done.json"
 ui service-action-wait-worker "$jobs/done.json" stop "done"
 cmp "$job" "$jobs/done.json"

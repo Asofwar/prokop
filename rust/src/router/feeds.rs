@@ -7,10 +7,7 @@ const FORMER: [&str; 2] = ["mirror.infotechtg.ru/", "mirror.51343.ru/"];
 const APK: &str = "etc/apk/repositories";
 const LISTS: &str = "etc/apk/repositories.d";
 const OPKG: &str = "etc/opkg/distfeeds.conf";
-const OBSOLETE: [&str; 2] = [
-    "etc/apk/repositories.d/forkop.list",
-    "etc/apk/keys/forkop-mirror.pem",
-];
+use compat::mirrors::{BACKUP, OBSOLETE, PLATFORMS};
 
 fn former(text: &str) -> bool {
     FORMER.iter().any(|host| {
@@ -35,7 +32,7 @@ fn platform(root: &Path, base: &str, apk: bool) -> Result<()> {
     }
     let tmp = Temp::new()?;
     let file = tmp.0.as_str();
-    let url = format!("{base}/openwrt/forkop-platforms.tsv");
+    let url = format!("{base}{PLATFORMS}");
     let curl = env_or("PROKOP_MIGRATION_CURL_BIN", "curl");
     let downloaded = if which(&curl).is_some() {
         quiet(
@@ -184,7 +181,7 @@ struct Change {
 }
 fn backup(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
-    name.push(".pre-forkop-mirror");
+    name.push(BACKUP);
     name.into()
 }
 #[derive(Default)]
@@ -355,7 +352,7 @@ pub(super) fn reconcile(root: &Path, base: &str, postinst: bool) -> Result<bool>
     Ok(!postinst)
 }
 pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
-    if args != ["reconcile"] {
+    if !matches!(args, ["reconcile" | "reconcile-postinst"]) {
         return Err(invalid("expected reconcile"));
     }
     if env_or("PROKOP_INSTALL_OFFLINE", "") == "1" {
@@ -364,9 +361,11 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     let root = fs::canonicalize(env_or("PROKOP_MIGRATION_ROOT", "/"))?;
     let base = env::var("PROKOP_MIRROR_BASE_URL")
         .unwrap_or_else(|_| router.settings().unwrap_or_default().s("mirror_base_url"));
-    if let Err(Failure(_, msg)) =
-        reconcile(&root, &base, env_or("PROKOP_PACKAGE_POSTINST", "") == "1")
-    {
+    if let Err(Failure(_, msg)) = reconcile(
+        &root,
+        &base,
+        args == ["reconcile-postinst"] || env_or("PROKOP_PACKAGE_POSTINST", "") == "1",
+    ) {
         eprintln!("Prokop mirror: {msg}");
     }
     Ok(0)

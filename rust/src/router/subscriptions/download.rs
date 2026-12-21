@@ -318,7 +318,7 @@ impl Client {
                 break;
             }
             if attempt < 2 {
-                quiet("sleep", &["2"]);
+                sleep_seconds(2);
             }
         }
         1

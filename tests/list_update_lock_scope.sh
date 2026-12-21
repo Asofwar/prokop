@@ -145,6 +145,7 @@ UCI
     TMP_RULESET_FOLDER="$WORK_DIR/rulesets" \
     PROKOP_RUNTIME_STATE_DIR="$RUN" \
     PROKOP_RELOAD_LOCK_DIR="$RELOAD_LOCK" \
+    PROKOP_TEST_LOCK_WAIT="$WORK_DIR/waiting" \
     PROKOP_LIST_UPDATE_PID_FILE="$RUN/list.pid" \
     PROKOP_PENDING_RELOAD_FILE="$RUN/reload.pending" \
     PROKOP_PERSISTENT_LIST_CACHE_DIR="$WORK_DIR/cache" \
@@ -158,8 +159,9 @@ UCI
     # 1p. Downloads through the service proxy wait for a start or reload in
     #     progress to settle, as they did under the lock, and then run
     #     without it.
-    wait_until 30 pgrep -f "acquire-runtime-dir-lock-wait $RELOAD_LOCK" >/dev/null ||
+    wait_until 30 grep -Fxq "$worker $RELOAD_LOCK" "$WORK_DIR/waiting" 2>/dev/null ||
       fail "the proxied list update did not wait for the start or reload in progress"
+    [ "$(state runtime-dir-lock-owner "$RELOAD_LOCK")" = "$holder" ] || fail "the waiting worker took reload.lock"
     if grep -q '^download ' "$EVENTS"; then
       fail "the proxied list update downloaded while a start or reload was in progress"
     fi

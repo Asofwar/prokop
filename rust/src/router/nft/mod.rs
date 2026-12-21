@@ -2,6 +2,7 @@
 mod batch;
 pub(super) mod bridge;
 mod guard;
+pub(super) use guard::dpi_state;
 mod input;
 mod killswitch;
 pub(super) use killswitch::protection;

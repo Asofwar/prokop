@@ -1,13 +1,13 @@
 use super::*;
 
 const INIT: &str = "/etc/init.d/sing-box";
-const OLD: &str = "Forkop managed sing-box service for binary variants";
+use compat::SERVICE_MARKER as OLD;
 const COMPRESSED: &str = "extended-compressed";
 
-pub(super) fn variant_path() -> String {
+pub(in crate::router) fn variant_path() -> String {
     env_or("SB_VARIANT_STATE_FILE", "/etc/prokop/sing-box-variant")
 }
-pub(super) fn version_path() -> String {
+pub(in crate::router) fn version_path() -> String {
     env_or("SB_VERSION_STATE_FILE", "/etc/prokop/sing-box-version")
 }
 
@@ -32,7 +32,7 @@ fn marker(mode: &str, value: &str) -> Result<bool> {
     Ok(true)
 }
 
-pub(super) struct Binary<'a> {
+pub(in crate::router) struct Binary<'a> {
     pub router: &'a Router,
     installed: std::cell::OnceCell<bool>,
 }
@@ -44,7 +44,7 @@ impl<'a> Binary<'a> {
         }
     }
     fn package(&self, name: &str) -> bool {
-        live(&mut self.router.module("core/packages", &["installed", name]))
+        self.router.check("core/packages", &["installed", name])
     }
     fn marked(&self, variant: &str) -> bool {
         head(variant_path()) == variant
@@ -55,7 +55,7 @@ impl<'a> Binary<'a> {
                         .any(|name| self.package(name))
                 }))
     }
-    fn output(&self) -> String {
+    pub fn output(&self) -> String {
         capture(command("sing-box", &["version"]).stderr(Stdio::inherit())).unwrap_or_default()
     }
     pub fn version(&self) -> String {
@@ -103,7 +103,7 @@ impl<'a> Binary<'a> {
             && (self.package("sing-box-tiny")
                 || (self.marked("tiny") && !self.tailscale(version, tags)))
     }
-    fn variant(&self) -> &'static str {
+    pub fn variant(&self) -> &'static str {
         if which("sing-box").is_none() {
             return "not-installed";
         }
@@ -163,10 +163,10 @@ impl<'a> Binary<'a> {
         }
         if path_changed
             && config == &provider
-            && !live(&mut self.router.module(
+            && self.router.invoke(
                 "singbox/providers",
                 &["prepare-runtime", &source, &self.version()],
-            ))
+            ) != 0
         {
             log(
                 "warn",
@@ -212,10 +212,7 @@ pub(in crate::router) fn installed() -> bool {
     data.contains(&env_or(
         "SB_MANAGED_SERVICE_MARKER",
         "Prokop managed sing-box service for binary variants",
-    )) || (data.contains(OLD)
-        && !Path::new(&env_or("PROKOP_LEGACY_FORKOP_ROOT", "/"))
-            .join("etc/init.d/forkop")
-            .exists())
+    )) || (data.contains(OLD) && !compat::installed())
 }
 pub(in crate::router) fn install(router: &Router) -> Result<()> {
     let data = router.data("service-template", json!({}))?;
@@ -275,7 +272,7 @@ fn inet4(out: &str) -> String {
     }
     String::new()
 }
-fn device(name: &str) -> String {
+pub(in crate::router) fn device(name: &str) -> String {
     inet4(&output(
         ip_command::read_only(),
         &["-4", "addr", "show", "dev", name],
@@ -321,10 +318,46 @@ pub(in crate::router) fn listen(settings: &Value, quiet: bool) -> String {
     String::new()
 }
 
+fn service_plan(router: &Router) -> Result<()> {
+    let main = router.cursor()?.section("sing-box", "main");
+    if !main.on("enabled") {
+        return Ok(());
+    }
+    let config = main.opt("conffile", "/etc/sing-box/config.json");
+    let work = main.opt("workdir", "/usr/share/sing-box");
+    require(!config.contains(['\n', '\r']) && !work.contains(['\n', '\r']))?;
+    let stderr = bit(yes(&main.opt("log_stderr", "1")));
+    let user = user::service_user().unwrap_or_else(|| "root".into());
+    println!("{config}\n{work}\n{stderr}\n{user}");
+    Ok(())
+}
+
+pub(in crate::router) fn proxy_address(router: &Router, purpose: &str) -> Result<String> {
+    Ok(
+        if matches!(purpose, "lists" | "components")
+            && !generator::download(&router.settings()?, purpose).is_empty()
+        {
+            let port = env_or("SB_SERVICE_MIXED_INBOUND_PORT", "4534")
+                .parse::<u32>()
+                .unwrap_or(4534)
+                + u32::from(purpose == "components");
+            format!(
+                "{}:{port}",
+                env_or("SB_SERVICE_MIXED_INBOUND_ADDRESS", "127.0.0.1")
+            )
+        } else {
+            String::new()
+        },
+    )
+}
 pub(super) fn action(router: &Router, mode: &str, args: &[&str]) -> Result<u8> {
     let (value, tags) = (arg(args, 0), arg(args, 1));
     let binary = Binary::new(router);
     let result = match mode {
+        "service-plan" => {
+            service_plan(router)?;
+            return Ok(0);
+        }
         "version" => binary.version(),
         "version-output" => {
             print!("{}", binary.output());
@@ -358,20 +391,7 @@ pub(super) fn action(router: &Router, mode: &str, args: &[&str]) -> Result<u8> {
         "ip-addr-first-inet4" => inet4(&io::read_to_string(io::stdin())?),
         "service-proxy-address" => {
             let purpose = field_or(args, 0, "lists");
-            if matches!(purpose, "lists" | "components")
-                && !generator::download(&router.settings()?, purpose).is_empty()
-            {
-                let port = env_or("SB_SERVICE_MIXED_INBOUND_PORT", "4534")
-                    .parse::<u32>()
-                    .unwrap_or(4534)
-                    + u32::from(purpose == "components");
-                format!(
-                    "{}:{port}",
-                    env_or("SB_SERVICE_MIXED_INBOUND_ADDRESS", "127.0.0.1")
-                )
-            } else {
-                String::new()
-            }
+            proxy_address(router, purpose)?
         }
         "service-listen-address" | "device-ipv4-address" => {
             let ip = if mode == "device-ipv4-address" {

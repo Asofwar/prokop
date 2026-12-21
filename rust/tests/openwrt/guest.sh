@@ -7,13 +7,18 @@ cd /lab
 . ./env
 : "${mode:?}" "${arch:?}" "${ext:?}" "${newhash:?}"
 case "$mode" in
-    fresh|v2|live|remove|rollback|forkop|podkop-plus) ;;
+    fresh|bench|v2|live|remove|rollback|forkop|podkop-plus) ;;
     *) exit 2 ;;
 esac
 chmod 755 core
 expected_version=$(./core --version | cut -d' ' -f2)
 export expected_version
-fail() { echo "ERROR: $*"; logread | grep -iE 'prokop|sing-box' |tail -26; exit 1; }
+fail() {
+    echo "ERROR: $*"
+    logread | grep -iE 'prokop:|prokop\[' | tail -90
+    logread | grep -iE 'prokop|sing-box' | tail -26
+    exit 1
+}
 echo "STAGE boot $mode $arch $ext $expected_version"
 ./core --version
 if [ "$ext" = apk ]; then
@@ -42,12 +47,41 @@ version(){
         if /etc/init.d/$svc enabled; then echo "$svc enabled";else echo "$svc disabled";fi
     done
 }
-if [ "$mode" = fresh ]; then
+prepare_meter() {
+    chmod 755 /lab/measure
+    root=/sys/fs/cgroup
+    if [ ! -f "$root/cgroup.controllers" ]; then
+        root=/tmp/cgroup
+        mkdir -p "$root"
+        [ -f "$root/cgroup.controllers" ] || mount -t cgroup2 none "$root" || fail cgroup2
+    fi
+    grep -qw memory "$root/cgroup.controllers" || fail "memory controller"
+    echo +memory >"$root/cgroup.subtree_control" || fail "memory accounting"
+}
+profile_live() {
+    [ -f /lab/live.sh ] || return 0
+    prepare_meter
+    sh /lab/live.sh "$1" "${pairs:?}" "$root" || fail "running profile $1"
+}
+if [ "$mode" = fresh ] || [ "$mode" = bench ]; then
     ./core install --offline --bundle /lab/new.tar.gz --sha256 "$newhash" --lang ru || fail fresh
     version
     case "$(ls -ld /etc/config/prokop)" in -rw-------\ *) ;; *) fail permissions ;; esac
     /usr/libexec/prokop-core --version | grep -Fxq "prokop-core $expected_version" || fail version
     /etc/init.d/prokop enabled && fail autostart
+    if [ "$mode" = bench ]; then
+        chmod 755 /lab/base
+        /lab/base --version | grep -Fxq "prokop-core ${old_version:?}" || fail baseline
+        prepare_meter
+        echo "STAGE benchmark $old_version $expected_version ${pairs:?} pairs"
+        sha256sum /lab/base /lab/core
+        BENCH_CGROUP_ROOT="$root" sh /lab/compare.sh /lab/measure /lab/base /lab/core "$pairs" >/lab/samples.csv ||
+            { tail -6 /lab/samples.csv; fail benchmark; }
+        echo "BENCH CSV BEGIN"
+        cat /lab/samples.csv
+        echo "BENCH CSV END"
+        exit 0
+    fi
     PROKOP_RUST_CORE=/usr/libexec/prokop-core PROKOP_LIB=/usr/lib/prokop PROKOP_MAC_TEST_ISOLATED=1 \
         sh -eu /lab/mac.sh || fail "mac filters"
     echo "STAGE fresh done"
@@ -215,6 +249,7 @@ CONFIG
     /etc/init.d/prokop start || fail "previous init"
     service_check
     echo "STAGE previous running"
+    profile_live "$old_version"
 fi
 upgrade(){
     ./core install --offline --bundle /lab/new.tar.gz --sha256 "$newhash" --previous /lab/old.tar.gz --previous-sha256 "$oldhash"
@@ -260,6 +295,7 @@ prokop show_version |grep -Fq "$expected_version" || fail version
 echo "STAGE upgrade done"
 if [ "$mode" = live ];then
     service_check
+    profile_live "$expected_version"
     /etc/init.d/prokop reload || fail "reload"
     service_check
     /etc/init.d/prokop stop || fail "stop"

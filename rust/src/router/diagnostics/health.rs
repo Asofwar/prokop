@@ -83,7 +83,7 @@ fn ui(router: &Router) -> Value {
             }
         }
     }
-    capture(&mut router.module("service/ui", &["get-ui-state"])).map_or(Value::Null, |s| parsed(&s))
+    ui::current(router)
 }
 fn current(router: &Router) -> Value {
     let ui = ui(router);
@@ -109,6 +109,9 @@ fn current(router: &Router) -> Value {
     json!({"ui":ui,"runtime_guard":runtime,"restore_guard":restore,"transaction":restore&&snapshots::busy(router),
         "package_pending":pending,"events":history::recent(),"reload_busy":lock::busy(reload_dir())||list_running(router),
         "bridge_netfilter":nft::bridge::status()})
+}
+pub(in crate::router) fn read_health(router: &Router) -> Value {
+    view(&current(router))
 }
 pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     let input = match arg(args, 0) {

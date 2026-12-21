@@ -88,7 +88,7 @@ impl Ui<'_> {
             .env("PROKOP_UI_COMPONENT_ACTION_DIR", &self.dirs[COMPONENT])
             .env("PROKOP_UI_SUBSCRIPTION_ACTION_DIR", &self.dirs[3])
             .env("PROKOP_PENDING_RELOAD_FILE", ui_pending());
-        launch(path, &command)
+        launch(path, command)
     }
     fn start_job(&self, action: &str, source: &str, reason: &str) -> Option<String> {
         let id = self.begin(action, source).ok()?;
@@ -116,9 +116,7 @@ impl Ui<'_> {
         }
     }
     fn run_pending(&self, action: &str, success: bool) {
-        if !matches!(action, "start" | "restart" | "reload")
-            || !self.router.has_module("service/state")
-        {
+        if !matches!(action, "start" | "restart" | "reload") {
             return;
         }
         if !success && (action != "reload" || stop_requested() || !exists(explicit())) {
@@ -363,23 +361,26 @@ impl Ui<'_> {
     }
 }
 
-pub(in crate::router) fn launch(path: &Path, command: &Command) -> bool {
-    let mut child = detached(
-        "sh",
-        &[
-            "-c",
-            r#"IFS= read -r gate && [ "$gate" = ready ] && exec "$@" </dev/null"#,
-            "prokop",
-        ],
-    );
-    child.arg(command.get_program()).args(command.get_args());
-    for (k, v) in command.get_envs() {
-        if let Some(v) = v {
-            child.env(k, v);
-        } else {
-            child.env_remove(k);
-        }
+const WORKER_GATE: &str = "PROKOP_WORKER_GATE";
+
+// A failed PID publication closes the pipe without granting permission.
+// Only a worker for this exact job can consume the one-shot gate. Older
+// direct invocations without a gate retain their original stdin contract.
+pub(in crate::router) fn ready(module: &str, args: &[&str]) -> bool {
+    if !matches!(module, "service/ui" | "components/updates")
+        || !arg(args, 0).ends_with("-worker")
+        || env::var_os(WORKER_GATE).as_deref() != Some(std::ffi::OsStr::new(arg(args, 1)))
+    {
+        return true;
     }
+    use std::io::Read;
+    let mut gate = [0u8; 6];
+    io::stdin().read_exact(&mut gate).is_ok() && gate == *b"ready\n"
+}
+
+pub(in crate::router) fn launch(path: &Path, mut child: Command) -> bool {
+    detach(&mut child);
+    child.env(WORKER_GATE, path);
     let Ok(mut child) = child.stdin(Stdio::piped()).spawn() else {
         return false;
     };

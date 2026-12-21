@@ -1,14 +1,16 @@
 use super::*;
+use compat::mirrors as paths;
 use std::collections::HashSet;
 impl Model {
     fn secondary<'a>(&self, url: &'a str) -> Option<&'a str> {
-        let known =
-            ["raw", "cdn"]
-                .iter()
-                .any(|k| url.starts_with(&self.tables.s(k)))
-                || self.tables.items("mirrors").iter().any(|m| {
-                    url.starts_with(&format!("{}/forkop/lists/b4geoip-forkop/srs/", text(m)))
-                });
+        let known = ["raw", "cdn"]
+            .iter()
+            .any(|k| url.starts_with(&self.tables.s(k)))
+            || self.tables.items("mirrors").iter().any(|m| {
+                paths::relative(&text(m), url)
+                    .and_then(|s| s.strip_prefix(paths::GEO))
+                    .is_some_and(|s| s.starts_with("srs/"))
+            });
         if !known {
             return None;
         }
@@ -74,7 +76,7 @@ impl Model {
             .tables
             .items("mirrors")
             .iter()
-            .find_map(|m| link.strip_prefix(&format!("{}/forkop/lists/", text(m))))?;
+            .find_map(|m| paths::relative(&text(m), link))?;
         self.tables.items("sources").iter().find_map(|pair| {
             tail.strip_prefix(pair[0].as_str()?)
                 .map(|p| format!("{}{p}", text(&pair[1])))

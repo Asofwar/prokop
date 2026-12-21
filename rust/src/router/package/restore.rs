@@ -85,7 +85,12 @@ impl Package<'_> {
         }
     }
     fn own_stop(&self) -> Result<(i32, String)> {
-        let response = self.router.module(INITD, &["own-stop-request"]).output()?;
+        let Some(mut cmd) = self.router.fixture(INITD, &["own-stop-request"]) else {
+            return Ok(
+                initd::own_stop().map_or((3, String::new()), |value| (0, value.trim().to_owned()))
+            );
+        };
+        let response = cmd.output()?;
         let status = response.status.code().unwrap_or(1);
         Ok((
             status,
@@ -112,9 +117,7 @@ impl Package<'_> {
         ));
         self.legacy_cleanup();
         self.call(&self.kill, &["postinst"]);
-        if self.router.has_module("components/action")
-            && !self.call("components/action", &["reconcile-zapret-manager-launchers"])
-        {
+        if !self.call("components/action", &["reconcile-zapret-manager-launchers"]) {
             eprintln!(
                 "Unable to update the Zapret-Manager launchers for the current mirror setting."
             )

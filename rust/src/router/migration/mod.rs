@@ -102,7 +102,7 @@ pub(super) fn report(router: &Router, notices: &[Value]) {
     for n in notices {
         eprintln!("Prokop: configuration migration: {}", notice(n))
     }
-    silent(&mut router.module(
+    router.check(
         "diagnostics/health",
         &[
             "record",
@@ -112,7 +112,7 @@ pub(super) fn report(router: &Router, notices: &[Value]) {
             "",
             &json_text(&json!({"notices":notices})),
         ],
-    ));
+    );
 }
 
 pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {

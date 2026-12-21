@@ -72,8 +72,7 @@ fn pairs(state: &Value, payload: &Value) -> Vec<Value> {
 }
 impl Lifecycle<'_> {
     fn proxies(&self) -> Value {
-        serde_json::from_str(&self.out(API, &["clash-api", "get_proxies", "", "", ""]))
-            .unwrap_or_default()
+        clash(self.router, &["get_proxies", "", "", ""]).unwrap_or_default()
     }
     fn priority_selectors(&self) -> HashSet<String> {
         let mut tags = HashSet::new();
@@ -128,10 +127,9 @@ impl Lifecycle<'_> {
     }
     pub(super) fn restore_selectors(&self, snapshot: &Value) {
         for pair in pairs(snapshot, &self.proxies()) {
-            self.ok(
-                API,
+            clash(
+                self.router,
                 &[
-                    "clash-api",
                     "set_group_proxy",
                     &pair.s("group"),
                     &pair.s("proxy"),

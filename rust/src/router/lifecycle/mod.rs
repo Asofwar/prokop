@@ -54,7 +54,6 @@ struct Transition {
 
 struct Lifecycle<'a> {
     router: &'a Router,
-    local: bool,
     vars: BTreeMap<&'static str, String>,
     constants: Value,
     state: String,
@@ -155,9 +154,6 @@ impl<'a> Lifecycle<'a> {
         }
         Ok(Self {
             router,
-            // A custom module tree can replace just one service. Only the
-            // packaged tree has a known set of Rust entry points.
-            local: router.installed(),
             vars,
             state: runtime_file("PROKOP_RELOAD_STATE_FILE", "reload-state"),
             snapshot: runtime_file(
@@ -210,6 +206,19 @@ impl<'a> Lifecycle<'a> {
         cmd
     }
     fn call(&self, module: &str, args: &[&str]) -> u8 {
+        // Default paths already come from the shared runtime settings.
+        // A staged nft transaction needs its own batch destination. Never
+        // mutate the parent's environment or write a staged rule live.
+        let local = matches!(
+            module,
+            STATE | UI | DNS | HEALTH | PRIORITY | FAILOVER | SUB | KS
+        ) || matches!(module, NFT | SB) && self.tx.candidate.is_none();
+        if local
+            && env_or("PROKOP_NFT_BATCH_FILE", "").is_empty()
+            && self.router.fixture(module, args).is_none()
+        {
+            return report(self.router.operation(module, args));
+        }
         execute(&mut self.cmd(module, args))
     }
     fn ok(&self, module: &str, args: &[&str]) -> bool {

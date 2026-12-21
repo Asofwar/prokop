@@ -25,6 +25,23 @@ pub(super) fn strings(value: &Value) -> Vec<String> {
     values(value).iter().map(text).collect()
 }
 
+/// JSON outbounds and filter expressions are indivisible even when a
+/// scalar contains spaces. UCI word lists use Options::list instead.
+pub(super) fn entries(value: &Value) -> Vec<String> {
+    match value {
+        Value::Array(_) => strings(value),
+        Value::Null => vec![],
+        v => {
+            let item = text(v);
+            if item.is_empty() {
+                vec![]
+            } else {
+                vec![item]
+            }
+        }
+    }
+}
+
 pub(super) trait Options {
     fn opt(&self, key: &str, fallback: &str) -> String;
     fn s(&self, key: &str) -> String {

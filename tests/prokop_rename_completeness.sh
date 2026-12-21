@@ -49,13 +49,9 @@ migrating-from-forkop'
 FILE_PATTERNS="$(cat <<'EOF'
 luci-app-prokop/htdocs/luci-static/resources/view/prokop/main.js	forkop\.(monitoring\.preferences|connectivity\.targets|diagnostic\.lastrun)
 rust/src/router/components/action/installer/import.rs	(^[ ]*forkop,|::forkop|"forkop")
-rust/src/router/killswitch/policy.rs	/usr/lib/forkop/killswitch/runtime\.uc"
+rust/src/router/killswitch/previous.rs	/usr/lib/forkop/killswitch/runtime\.uc"
 rust/src/router/killswitch/sync.rs	("product":"forkop"|while forkop is installed)
-rust/src/router/nft/route.rs	some\("forkop"\)
-rust/src/router/package/mod.rs	some\("forkop"\)
-rust/src/router/uninstall/cleanup.rs	"forkop"
-rust/src/router/uninstall/mod.rs	"forkop"
-rust/src/router/uninstall/runtime.rs	"forkop"
+rust/src/router/compat/mod.rs	const name: &str = "forkop";
 ops/mirror/README.md	^\|.*
 ops/mirror/README.md	<mirror>/forkop/
 ops/mirror/README.md	upstream `forkop` names

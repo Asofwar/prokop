@@ -257,14 +257,9 @@ fn write_provider(rule: &str, data: &str) -> io::Result<()> {
 fn version(router: &Router, given: Option<&&str>) -> String {
     given.map_or_else(
         || {
-            capture(
-                router
-                    .module("singbox/runtime", &["version"])
-                    .stderr(Stdio::null()),
-            )
-            .unwrap_or_default()
-            .trim()
-            .into()
+            router.text("singbox/runtime", &["version"], || {
+                service::Binary::new(router).version()
+            })
         },
         |v| (*v).to_owned(),
     )
@@ -362,12 +357,7 @@ fn prepare_runtime(router: &Router, config: &str, version: &str) -> Result<u8> {
 }
 
 fn state(router: &Router, rule: &str) -> Option<Value> {
-    let response = capture(
-        router
-            .module("diagnostics/runtime", &["clash-api", "get_provider", rule])
-            .stderr(Stdio::null()),
-    )?;
-    let state: Value = serde_json::from_str(&response).ok()?;
+    let state = clash(router, &["get_provider", rule])?;
     state["proxies"].is_array().then_some(state)
 }
 
@@ -458,7 +448,7 @@ fn hot_apply(router: &Router, stage: &str, provided: Option<&&str>) -> Result<u8
             if pending.is_empty() {
                 break;
             }
-            run("sleep", &["1"]);
+            sleep_seconds(1);
             pending.retain(|u| !u.verified(router));
         }
     }

@@ -244,7 +244,7 @@ fn retry_loop(router: &Router, list: &str) -> Result<()> {
     );
     let pid = my_pid();
     while !remaining.is_empty() {
-        quiet("sleep", &["30"]);
+        sleep_seconds(30);
         let session = Session::new(router, Paths::new(), "")?;
         if !session.running() {
             log(

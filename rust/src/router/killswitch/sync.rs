@@ -35,14 +35,14 @@ impl Drop for Guard<'_> {
                 &state_dir().join("reload.pending").to_string_lossy(),
             );
             if self.apply && exists(&pending) {
-                silent(&mut self.ks.router.module(
+                self.ks.router.check(
                     "service/state",
                     &[
                         "run-pending-reload-if-requested",
                         &pending,
                         &env_or("PROKOP_SERVICE_INIT", "/etc/init.d/prokop"),
                     ],
-                ));
+                );
             }
         }
     }
@@ -183,11 +183,10 @@ impl Switch<'_> {
         );
         let saved = fs::read_to_string(file).ok()?;
         let tmp = Temp::new().ok()?;
-        if !silent(
-            &mut self
-                .router
-                .module("service/state", &["capture-reload-state", &tmp.0, "1"]),
-        ) {
+        if !self
+            .router
+            .check("service/state", &["capture-reload-state", &tmp.0, "1"])
+        {
             return None;
         }
         let current = fs::read_to_string(&tmp.0).ok()?;
@@ -402,17 +401,17 @@ impl Switch<'_> {
         {
             return Ok(self.error("Could not retire Native guard", "nft_failed", json!({})));
         }
-        policy::retire();
+        previous::retire();
         let mut state = json!({"active":true,"reason":reason,"updated_at":now().as_secs(),"sections":protected_names,
             "rule_sections":summary.items("rule_sections"),"set_elements":summary.number("set_elements",0),
             "warnings":[],"warning_codes":[],"last_error":"","last_error_code":null,"last_error_at":0});
         let old = self.can_release(true, false);
-        if old && !policy::release_policy() {
+        if old && !previous::release_policy() {
             warning(
                 &mut state,
                 "the Forkop kill-switch policy ForkopKillswitch could not be removed completely",
                 "legacy_nft_incomplete",
-                json!({"product":"Forkop","table":"ForkopKillswitch"}),
+                json!({"product":"Forkop","table":compat::OLD_TABLE}),
             );
         }
         let dns = self.dns(&data, &config, &protected_names, old);

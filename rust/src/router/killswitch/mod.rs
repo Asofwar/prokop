@@ -8,7 +8,8 @@ use std::{
 };
 mod exempt;
 mod policy;
-pub(in crate::router) use policy::PreviousGuard;
+pub(in crate::router) use previous::PreviousGuard;
+mod previous;
 mod render;
 mod resolver;
 mod sync;
@@ -238,16 +239,17 @@ impl<'a> Switch<'a> {
         Ok(self.router.cursor()?.rows(&uci::package(), Some("section")))
     }
     fn dns_status(&self) -> Value {
-        let raw = capture(&mut self.router.module("dns/apply", &["killswitch-status"]))
-            .unwrap_or_default();
-        object(serde_json::from_str(&raw).unwrap_or_default())
+        object(self.router.query("dns/apply", &["killswitch-status"], || {
+            dns::switch_status(self.router)
+        }))
     }
     fn refresh(&self, legacy: bool) -> bool {
-        let mut cmd = self.router.module("dns/apply", &["killswitch-refresh"]);
-        if legacy {
-            cmd.arg("release-legacy");
-        }
-        silent(&mut cmd)
+        let args: &[&str] = if legacy {
+            &["killswitch-refresh", "release-legacy"]
+        } else {
+            &["killswitch-refresh"]
+        };
+        self.router.check("dns/apply", args)
     }
     fn status(&self) -> Result<()> {
         let configured = names(&self.sections()?, protected);
@@ -297,11 +299,12 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
             let dir=cache_dir();
             let primary=dir.join("standby.conf");
             ks.standby(&primary)?;
-            println!("{}",primary.display());
-            ks.write_groups(dir)?;
+            let procd=reason=="procd";
+            resolver::instance(&primary,procd)?;
+            ks.write_groups(dir,procd)?;
         },
         "standby-config"=>ks.standby(Path::new(reason))?,
-        "exempt-configs"=>ks.write_groups(if reason.is_empty(){cache_dir()}else{reason.into()})?,
+        "exempt-configs"=>ks.write_groups(if reason.is_empty(){cache_dir()}else{reason.into()},false)?,
         "dns-redirect"=>if ks.chain().is_some(){require(ks.redirect(reason=="on",None))?;},
         "watch"=>ks.watch()?,
         _=>return Err(Failure(1,"Usage: killswitch/runtime <sync|disable|release|follow-stopped-config|postinst|status|armed|standby-config|exempt-configs|dns-redirect|watch>".into()))

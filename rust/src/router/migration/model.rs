@@ -14,12 +14,7 @@ const KNOWN: [&str; 7] = [
 ];
 
 pub(super) fn list(row: &Value, key: &str) -> Vec<String> {
-    match &row[key] {
-        Value::Array(_) => strings(&row[key]),
-        Value::Null => vec![],
-        v if text(v).is_empty() => vec![],
-        v => vec![text(v)],
-    }
+    config::entries(&row[key])
 }
 pub(in crate::router) struct Model {
     pub rows: Vec<Value>,

@@ -11,20 +11,8 @@ impl Model {
     }
     pub(super) fn interfaces(&mut self, i: usize) {
         let owner = self.name(i);
-        let defaults = [
-            (
-                "domain_resolver_enabled",
-                bit(self.rows[i].on("domain_resolver_enabled")).to_owned(),
-            ),
-            (
-                "domain_resolver_dns_type",
-                self.or(i, "domain_resolver_dns_type", "udp"),
-            ),
-            (
-                "domain_resolver_dns_server",
-                self.or(i, "domain_resolver_dns_server", "8.8.8.8"),
-            ),
-        ];
+        let defaults = schema::Resolver::new(&Value::Null, &self.rows[i]).options();
+        let profiles = schema::profile_map(&self.rows[i], "interface_settings");
         let mut seen = HashSet::new();
         for child in self.ids("section_interface") {
             let name = self.s(child, "name");
@@ -41,9 +29,10 @@ impl Model {
             if name.is_empty() || !seen.insert(name.clone()) {
                 continue;
             }
+            let settings = schema::Resolver::new(&profiles[&name], &self.rows[i]).options();
             let child = self.child(i, "section_interface");
             self.set(child, "name", name);
-            for (k, v) in &defaults {
+            for (k, v) in settings {
                 self.set(child, k, v)
             }
         }

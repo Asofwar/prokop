@@ -46,7 +46,7 @@ impl Server {
         })
     }
 
-    pub(super) fn service_plan(&self, router: &Router) -> Result<()> {
+    pub(super) fn service_plan(&self, router: &Router, procd: bool) -> Result<()> {
         let root = Path::new(&self.dir);
         if !executable(&self.bin) || !exists(&self.marker) {
             return Ok(());
@@ -87,7 +87,26 @@ impl Server {
         require(options(&router.settings()?)? == signature)?;
         replace(&stamp_path(), signature.as_bytes(), 0o600)?;
         let mem = self.memlimit().unwrap_or(0);
-        println!("{auth} {} {mem}", u8::from(jail));
+        if procd {
+            // Two blank-line terminated argv vectors. rc.common passes
+            // each field literally, including paths containing spaces.
+            require(!self.dir.contains(['\n', '\r']))?;
+            println!("{}\n-d\n{}\n-p\n8090", self.bin, self.data);
+            if auth == "on" {
+                println!("--httpauth");
+            }
+            println!("\nGODEBUG=madvdontneed=1\nHOME={}", self.data);
+            if mem > 0 {
+                println!("GOMEMLIMIT={mem}MiB");
+            }
+            println!("\n{}", if jail { "jail" } else { "plain" });
+            if jail {
+                println!("ro {}\nrw {}", self.bin, self.data);
+            }
+        } else {
+            // The original service-plan format is also a public worker API.
+            println!("{auth} {} {mem}", u8::from(jail));
+        }
         if jail {
             for file in [
                 "/dev/null",

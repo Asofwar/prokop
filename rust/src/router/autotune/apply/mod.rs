@@ -174,11 +174,19 @@ impl Apply<'_> {
         Ok(r)
     }
 }
-pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
-    let mut op = Apply {
+fn operation(router: &Router) -> Result<Apply<'_>> {
+    Ok(Apply {
         net: Trial::new(router)?,
         lock: None,
-    };
+    })
+}
+pub(super) fn preview(router: &Router, args: &[&str]) -> Value {
+    operation(router)
+        .and_then(|mut op| op.execute(args))
+        .unwrap_or_default()
+}
+pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
+    let mut op = operation(router)?;
     let v = op.execute(args)?;
     let state = v["status"].as_str().unwrap_or_default();
     let ok = match args[0] {

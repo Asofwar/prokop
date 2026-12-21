@@ -239,8 +239,8 @@ for foreign in "$FOREIGN" "$FOREIGN_CORE"; do
     : >"$WORK_DIR/syslog"
     subscription start-deferred-bootstrap-worker alpha
     [ "$(first_line "$SUB_PID")" = "$worker" ] || fail "a second deferred subscription worker replaced the recorded one"
-    wait_until 10 has_descendants "$worker" || fail "the deferred subscription worker did not start waiting"
-    track_descendants "$worker"
+    wait_until 10 grep -Eq '^State:[[:space:]]+S' "/proc/$worker/status" || fail "the deferred subscription worker did not start waiting"
+    ! has_descendants "$worker" || fail "deferred bootstrap timer spawned a child"
     subscription stop-deferred-bootstrap-worker
     wait_until 10 process_gone "$worker" || fail "the recorded deferred subscription worker was not stopped"
     foreign_alive "stop-deferred-bootstrap-worker"

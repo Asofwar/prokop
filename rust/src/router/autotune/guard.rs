@@ -72,19 +72,19 @@ pub(in crate::router) fn test_acquire(router: &Router) -> bool {
 
 // Keep both real worker identities visible when the test kills the parent.
 #[cfg(feature = "test-fixtures")]
-pub(in crate::router) fn test_hold(router: &Router, module: &str, path: &Path) -> ExitCode {
+pub(in crate::router) fn test_hold(router: &Router, module: &str, path: &Path) -> u8 {
     let joining = module == "autotune/isolation";
     let Ok(lease) = acquire(router, joining) else {
         println!("apply: no lock");
-        return ExitCode::FAILURE;
+        return 1;
     };
     if joining {
         if fs::write(path.join("joined"), std::process::id().to_string()).is_err() {
-            return ExitCode::FAILURE;
+            return 1;
         }
         for _ in 0..600 {
             if !path.is_dir() || path.join("release").exists() {
-                return ExitCode::SUCCESS;
+                return 0;
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
@@ -97,7 +97,7 @@ pub(in crate::router) fn test_hold(router: &Router, module: &str, path: &Path) -
         .status()
         .is_ok_and(|s| s.success())
     {
-        return ExitCode::SUCCESS;
+        return 0;
     }
-    ExitCode::FAILURE
+    1
 }

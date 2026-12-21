@@ -1,7 +1,8 @@
 //! Remove owned files only. In particular, the backup directory, the
 //! TorrServer data volume and unrelated DNS and cron settings may be shared.
 use super::*;
-use runtime::{DPI, FORMER, LOADER};
+use compat::SERVICES as FORMER;
+use runtime::{DPI, LOADER};
 const SERVICES: &[&str] = &[
     "prokop",
     "prokop-killswitch",
@@ -11,18 +12,6 @@ const SERVICES: &[&str] = &[
     "prokop-fw-watch",
     "sing-box",
 ];
-const PREVIOUS_TABLES: &[&str] = &[
-    "ForkopTable",
-    "ForkopTableDpiGuard",
-    "ForkopConfigRestore",
-    "ForkopConfigRestoreDpiGuard",
-    "ForkopAutotuneProbe",
-    "ForkopAutotuneVerify",
-    "ForkopTorrServerDirect",
-    "ForkopKillswitch",
-    "ForkopVpnGuard",
-];
-
 fn owned_link(name: &str) -> bool {
     let Some(rest) = name.strip_prefix(['S', 'K']) else {
         return false;
@@ -87,7 +76,7 @@ impl Removal<'_> {
             "dhcp.@dnsmasq[0].serversfile",
             &[
                 "/etc/prokop/killswitch/dnsmasq.servers",
-                "/etc/forkop/killswitch/dnsmasq.servers",
+                compat::OLD_SERVERS,
             ],
         )? {
             self.service("etc/init.d/dnsmasq", "restart");
@@ -99,10 +88,8 @@ impl Removal<'_> {
             let path = self.checked(name)?;
             if fs::symlink_metadata(&path).is_ok_and(|m| m.is_file())
                 && read(&path).lines().any(|s| {
-                    matches!(
-                        s,
-                        "# Prokop Zapret-Manager launcher" | "# Forkop X Zapret-Manager launcher"
-                    ) || s.contains("/zapret-manager/proxy/")
+                    matches!(s, "# Prokop Zapret-Manager launcher" | compat::LAUNCHER)
+                        || s.contains("/zapret-manager/proxy/")
                 })
             {
                 fs::remove_file(path)?;
@@ -154,7 +141,11 @@ impl Removal<'_> {
                 }
             }
             if self.tool("nft") {
-                for table in PREVIOUS_TABLES.iter().copied().chain(["ProkopKillswitch"]) {
+                for table in compat::RUNTIME_TABLES.into_iter().chain([
+                    compat::OLD_TABLE,
+                    compat::OLD_GUARD,
+                    "ProkopKillswitch",
+                ]) {
                     quiet("nft", &["delete", "table", "inet", table]);
                 }
             }
@@ -168,7 +159,7 @@ impl Removal<'_> {
     pub(super) fn cleanup(&self) -> Result<()> {
         self.tables();
         let detached = self.dns();
-        for name in ["prokop", "forkop"] {
+        for name in ["prokop", compat::NAME] {
             let dir = format!("etc/{name}");
             if detached.is_ok() {
                 remove(&self.checked(&dir)?)?
@@ -192,7 +183,7 @@ impl Removal<'_> {
                 remove_file(self.checked(&file)?);
             }
         }
-        for name in ["prokop", "forkop", "sing-box"] {
+        for name in ["prokop", compat::NAME, "sing-box"] {
             for suffix in [
                 "",
                 ".apk-new",
@@ -232,9 +223,7 @@ impl Removal<'_> {
         self.prune("tmp/luci-modulecache", |_, kind| kind.is_file())?;
         for dir in ["tmp", "var/run"] {
             self.prune(dir, |n, kind| {
-                n == "forkop"
-                    || n.starts_with("forkop-")
-                    || n.starts_with("forkop.")
+                compat::runtime_name(n)
                     || (dir == "tmp" && n.starts_with("luci-indexcache") && kind.is_file())
             })?;
         }
@@ -242,7 +231,7 @@ impl Removal<'_> {
             self.service("etc/init.d/cron", "reload");
         }
         self.filter("etc/iproute2/rt_tables", |l| {
-            l.split_whitespace().take(2).eq(["105", "forkop"])
+            l.split_whitespace().take(2).eq(["105", compat::NAME])
         })?;
         self.prune(RUN, |name, _| name != LOCK && name != ACTION)?;
         if detached.is_err()

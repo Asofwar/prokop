@@ -1,6 +1,5 @@
 use super::*;
-const CDN: &str = "https://cdn.jsdelivr.net/gh/Greeg0ry/b4geoip-forkop@main/";
-const RAW: &str = "https://raw.githubusercontent.com/Greeg0ry/b4geoip-forkop/main/";
+use compat::mirrors::{self, CDN, GEO, RAW};
 
 pub(in crate::router) struct Sources(pub Value);
 
@@ -15,11 +14,11 @@ impl Sources {
         ]
         .into_iter()
         .filter(|s| !s.is_empty())
-        .find_map(|base| url.strip_prefix(base)?.strip_prefix("/forkop/lists/"))
+        .find_map(|base| mirrors::relative(base, url))
     }
     pub(in crate::router) fn list_fallback(&self, url: &str, cdn: bool) -> Option<String> {
         for (tree, raw, js) in [
-            ("b4geoip-forkop/", RAW, CDN),
+            (GEO, RAW, CDN),
             (
                 "allow-domains/",
                 "https://raw.githubusercontent.com/itdoginfo/allow-domains/main/",
@@ -49,8 +48,8 @@ impl Sources {
         }
         if let Some(path) = self.mirror_path(url) {
             for (prefix, dest) in [
-                ("b4geoip-forkop/", CDN),
-                ("b4geoip-forkop/", RAW),
+                (GEO, CDN),
+                (GEO, RAW),
                 (
                     "allow-domains/",
                     "https://cdn.jsdelivr.net/gh/itdoginfo/allow-domains@main/",
@@ -93,7 +92,7 @@ impl Sources {
         let mut urls = Vec::new();
         let mirror = self.0.s("mirror");
         if let Some(file) = url.strip_prefix(RAW).filter(|_| !mirror.is_empty()) {
-            urls.push(format!("{mirror}/forkop/lists/b4geoip-forkop/{file}"));
+            urls.push(mirrors::list(&mirror, &format!("{GEO}{file}")));
         }
         urls.push(url.to_owned());
         for candidate in self.fallbacks(url) {

@@ -23,20 +23,9 @@ status_service() { initd_command status-service; }
 retry_start_on_wan_up() { initd_command retry-start-on-wan-up "$$"; }
 handle_wan_up() { initd_command handle-wan-up "$$"; }
 
-# rc_procd holds descriptor 1000. Return before the worker needs another
-# init script so the child cannot inherit a lock it will wait for.
-transition() {
-    [ -x "$PROKOP_CORE" ] || return 1
-    if [ -e "/proc/$$/fd/1000" ]; then
-        # shellcheck disable=SC3023
-        initd_command "$1" "${2:-}" </dev/null >/dev/null 2>&1 1000>&- &
-        return 0
-    fi
-    initd_command "$1" "${2:-}" "$$"
-}
 start_service() {
     if [ "${action:-}" = start ] && initd_command package-action "${1:-}"; then exit 0; fi
-    transition start-service "${1:-}"
+    initd_command start-service "${1:-}" "$$"
     PROKOP_LAST_START_STATUS=$?
     return "$PROKOP_LAST_START_STATUS"
 }
@@ -53,7 +42,7 @@ restart() {
     plan="$(initd_command restart-plan)" || return 1
     if [ "$plan" = restart ]; then
         rc_procd true
-        transition restart-service "${1:-}"
+        initd_command restart-service "${1:-}" "$$"
     else
         trap '' TERM
         stop "$@"
@@ -80,10 +69,11 @@ reload_service() {
     return "$status"
 }
 service_triggers() {
-    local plan kind event target init op reason
+    local plan kind event target init op reason tab
+    tab="$(printf '\t')"
     plan="$(initd_command trigger-plan)" || return 0
     procd_open_trigger
-    while IFS="$(printf '\t')" read -r kind event target init op reason; do
+    while IFS="$tab" read -r kind event target init op reason; do
         case "$kind" in
             delay) PROCD_RELOAD_DELAY="$event" ;;
             config) procd_add_config_trigger "$event" "$target" "$init" "$op" "$reason" ;;

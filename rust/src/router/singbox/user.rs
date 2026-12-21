@@ -28,10 +28,7 @@ fn install_capabilities() -> io::Result<()> {
     ] {
         sets[name] = json!(caps);
     }
-    let path = env_or(
-        "PROKOP_SING_BOX_CAPABILITIES_FILE",
-        "/etc/capabilities/prokop-sing-box.json",
-    );
+    let path = capabilities_file();
     write_if_changed(Path::new(&path), &format!("{}\n", json_text(&sets)), 0o644)
 }
 
@@ -356,6 +353,27 @@ pub(super) fn published(router: &Router, path: &str, runtime: bool) {
     }
 }
 
+fn capabilities_file() -> String {
+    env_or(
+        "PROKOP_SING_BOX_CAPABILITIES_FILE",
+        "/etc/capabilities/prokop-sing-box.json",
+    )
+}
+
+// Revalidate the decision at launch. A stale marker alone is not enough.
+pub(super) fn service_user() -> Option<String> {
+    let name = head(decision_file());
+    if name.is_empty()
+        || name == "root"
+        || name.contains(char::is_whitespace)
+        || !executable(env_or("PROKOP_UJAIL_BIN", "/sbin/ujail"))
+        || !fs::metadata(capabilities_file()).is_ok_and(|m| m.is_file() && m.len() > 0)
+    {
+        return None;
+    }
+    let ids = account(&read(env_or("PROKOP_PASSWD_FILE", "/etc/passwd")), &name)?;
+    (ids.uid != 0 && ids.gid != 0).then_some(name)
+}
 fn decision_file() -> PathBuf {
     PathBuf::from(env_or(
         "PROKOP_SING_BOX_USER_DECISION_FILE",

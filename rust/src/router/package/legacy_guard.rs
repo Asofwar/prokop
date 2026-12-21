@@ -2,7 +2,7 @@
 //! Never discard these settings if the UCI transaction failed.
 use super::*;
 const INCLUDE: &str = "firewall.forkop_vpn_guard";
-const TABLE: &str = "ForkopVpnGuard";
+use compat::OLD_GUARD as TABLE;
 impl Package<'_> {
     pub(super) fn remove_legacy_guard(&self) -> Result<bool> {
         let root = env_or("PROKOP_LEGACY_GUARD_ROOT", "");

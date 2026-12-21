@@ -305,8 +305,8 @@ impl Update<'_> {
 }
 
 fn helpers(router: &Router, start: bool) -> bool {
-    let priority = |op| silent(&mut router.module("singbox/priority", &[op]));
-    let dns = |op| silent(&mut router.module("singbox/dns_failover", &[op]));
+    let priority = |op| router.check("singbox/priority", &[op]);
+    let dns = |op| router.check("singbox/dns_failover", &[op]);
     if start {
         state(router, &["stop-requested"]) || priority("start-runtime") && dns("start-runtime")
     } else {
@@ -324,16 +324,10 @@ struct Stage<'a> {
 }
 impl Drop for Stage<'_> {
     fn drop(&mut self) {
-        silent(&mut module(
-            self.router,
-            RUNTIME,
-            &["discard-config-stage", &self.config.0],
-        ));
-        silent(&mut module(
-            self.router,
-            RUNTIME,
-            &["discard-config-backup", &self.backup.0],
-        ));
+        self.router
+            .check(RUNTIME, &["discard-config-stage", &self.config.0]);
+        self.router
+            .check(RUNTIME, &["discard-config-backup", &self.backup.0]);
     }
 }
 impl<'a> Stage<'a> {
@@ -358,11 +352,9 @@ impl<'a> Stage<'a> {
             return false;
         }
         if exists(&self.backup.0)
-            && !silent(&mut module(
-                self.router,
-                RUNTIME,
-                &["restore-config-stage", &self.backup.0],
-            ))
+            && !self
+                .router
+                .check(RUNTIME, &["restore-config-stage", &self.backup.0])
         {
             return false;
         }
@@ -396,11 +388,11 @@ impl<'a> Stage<'a> {
         Err(failed())
     }
     fn hot(&self) -> bool {
-        if !silent(&mut self.router.module(PROVIDER, &["requested"])) {
+        if !self.router.check(PROVIDER, &["requested"]) {
             return false;
         }
         helpers(self.router, false);
-        let status = execute(&mut self.router.module(PROVIDER, &["hot-apply", &self.config.0]));
+        let status = self.router.invoke(PROVIDER, &["hot-apply", &self.config.0]);
         if !matches!(status, 0 | 3) {
             log("error","The previous provider files could not be put back; restarting sing-box with the updated subscriptions");
         }

@@ -142,18 +142,14 @@ pub(super) fn populate(router: &Router, deferred: &str) -> bool {
         ("NFT_IP_PORT6_SET_NAME", "prokop_ip6_ports"),
         ("NFT_LOCALV6_SET_NAME", "localv6"),
     ];
-    live(
-        router
-            .module(
-                "nft/apply",
-                &["nft-populate-runtime-sets-from-uci", "1", deferred],
-            )
-            .args(names.map(|(k, v)| env_or(k, v))),
-    )
+    let names = names.map(|(k, v)| env_or(k, v));
+    let mut args = vec!["nft-populate-runtime-sets-from-uci", "1", deferred];
+    args.extend(names.iter().map(String::as_str));
+    router.invoke("nft/apply", &args) == 0
 }
 
 fn mwan_active(router: &Router, settings: &Value, quiet: bool) -> bool {
-    let mwan = live(&mut router.module("config/validator", &["mwan3-is-active"]));
+    let mwan = router.check("config/validator", &["mwan3-is-active"]);
     if mwan && !quiet {
         let iface = settings.s("output_network_interface");
         if settings.on("enable_output_network_interface") && !iface.is_empty() {
@@ -248,10 +244,11 @@ fn initialize(router: &Router, staging: bool, args: &[&str]) -> Result<()> {
         )));
     }
     log_lines(&read(&out.0), "warn", "sing-box config generator: ");
-    if !live(&mut router.module(
+    if router.invoke(
         "singbox/ruleset_cache",
         &["materialize-config", path, "cache-only", &config],
-    )) {
+    ) != 0
+    {
         return Err(fatal(
             "Failed to materialize remote rule sets into the persistent local cache. Aborted.",
         ));

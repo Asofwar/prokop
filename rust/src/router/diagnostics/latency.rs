@@ -85,10 +85,10 @@ struct Guard<'a> {
 }
 impl Drop for Guard<'_> {
     fn drop(&mut self) {
-        silent(&mut state(
-            self.router,
+        self.router.check(
+            "service/state",
             &["release-runtime-dir-lock", &self.path, &my_pid()],
-        ));
+        );
     }
 }
 impl<'a> Guard<'a> {
@@ -102,37 +102,36 @@ impl<'a> Guard<'a> {
             )
         };
         let pid = my_pid();
-        let mut cmd = if reload {
-            state(
-                router,
+        let acquired = if reload {
+            router.check(
+                "service/state",
                 &["acquire-runtime-dir-lock-wait", &path, &pid, "300"],
             )
         } else {
-            state(router, &["acquire-runtime-dir-lock", &path, &pid])
+            router.check("service/state", &["acquire-runtime-dir-lock", &path, &pid])
         };
-        silent(&mut cmd)
-            .then_some(())
-            .map(|_| Self { router, path })
+        acquired.then(|| Self { router, path })
     }
 }
 fn handoff(router: &Router) -> bool {
-    silent(&mut state(
-        router,
+    router.check(
+        "service/state",
         &[
             "run-pending-reload-if-requested",
             &pending(),
             &service_init(),
         ],
-    ))
+    )
 }
 fn ready(router: &Router) -> bool {
-    silent(&mut state(router, &["single-ready-sing-box-runtime"]))
+    router.check("service/state", &["single-ready-sing-box-runtime"])
 }
 fn pid(router: &Router) -> String {
-    capture(&mut state(router, &["sing-box-service-runtime-pid"]))
-        .unwrap_or_default()
-        .trim()
-        .into()
+    router.text(
+        "service/state",
+        &["sing-box-service-runtime-pid"],
+        state::service_pid,
+    )
 }
 fn proxies(client: &clash::Client) -> Option<Vec<String>> {
     let attempts = positive("PROKOP_AUTOMATIC_LATENCY_CLASH_READY_ATTEMPTS", 15);
@@ -281,7 +280,7 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     let delay = (data.number("retry_after", 0).max(0) as u64).saturating_sub(now().as_secs());
     if delay > 0 {
         log("info",&format!("Automatic latency test is deferred for {delay} seconds by its retry pause; it will continue automatically"));
-        quiet("sleep", &[&delay.to_string()]);
+        sleep_seconds(delay);
         if !load().is_some_and(|m| m["signature"] == key)
             || signature(&path).as_deref() != Some(&key)
         {

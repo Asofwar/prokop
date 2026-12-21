@@ -25,14 +25,16 @@ pub(super) fn guard(router: &Router, remove: bool) -> bool {
     } else {
         "ensure-dpi-transition-guard"
     };
-    silent(&mut router.module("nft/apply", &[cmd, "ProkopConfigRestore"]))
+    router.check("nft/apply", &[cmd, "ProkopConfigRestore"])
 }
 pub(super) fn guarded(router: &Router) -> bool {
-    capture(&mut router.module(
-        "nft/apply",
-        &["dpi-transition-guard-state", "ProkopConfigRestore"],
-    ))
-    .is_none_or(|s| s.trim() != "absent")
+    const NAME: &str = "ProkopConfigRestore";
+    router
+        .text("nft/apply", &["dpi-transition-guard-state", NAME], || {
+            nft::dpi_state(NAME).into()
+        })
+        .trim()
+        != "absent"
 }
 
 pub(super) struct Protection<'a> {

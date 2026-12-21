@@ -188,8 +188,14 @@ fn state(table: &str) -> &'static str {
     }
 }
 
+fn dpi_table(name: &str) -> String {
+    format!("{name}DpiGuard")
+}
+pub(in crate::router) fn dpi_state(name: &str) -> &'static str {
+    state(&dpi_table(name))
+}
 pub(super) fn action(mode: &str, name: &str) -> bool {
-    let table = &format!("{name}DpiGuard");
+    let table = &dpi_table(name);
     match mode {
         "dpi-transition-guard-state" => {
             println!("{}", state(table));

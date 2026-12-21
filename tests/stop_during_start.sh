@@ -142,15 +142,19 @@ before() {
 
 # Actors run in their own process group under a hard deadline.
 start_actor() {
-  setsid timeout -s KILL 90 "$@" &
+  (export PROKOP_TEST_LOCK_WAIT="$WORK_DIR/waiting.$BASHPID"
+    exec setsid timeout -s KILL 90 "$@") &
   LAST_ACTOR=$!
   actors+=("$LAST_ACTOR")
 }
 
-# The actor's process group polls a lock: initd waits for reload.lock in
-# `sleep 1` steps, and nothing else in these groups sleeps.
+# A native waiter records an unsuccessful acquire before its first sleep.
+# The separate files identify each actor even when start and stop overlap.
 in_lock_wait() {
-  pgrep -g "$1" -x sleep >/dev/null 2>&1
+  local pid path
+  [ -s "$WORK_DIR/waiting.$1" ] || return 1
+  read -r pid path <"$WORK_DIR/waiting.$1" || return 1
+  [ "$path" = "$RELOAD_LOCK" ] && [ "$(ps -o pgid= -p "$pid" | tr -d ' ')" = "$1" ]
 }
 
 # The detached start worker of the actor's init.d start has finished (a retry

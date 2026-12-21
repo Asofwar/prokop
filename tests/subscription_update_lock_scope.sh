@@ -122,6 +122,7 @@ UCI
     TMP_SUBSCRIPTION_FOLDER="$SUBS" \
     PROKOP_RUNTIME_STATE_DIR="$RUN" \
     PROKOP_RELOAD_LOCK_DIR="$RELOAD_LOCK" \
+    PROKOP_TEST_LOCK_WAIT="$WORK_DIR/waiting" \
     PROKOP_SUBSCRIPTION_UPDATE_LOCK_DIR="$RUN/subscription-update.lock" \
     PROKOP_PENDING_RELOAD_FILE="$RUN/reload.pending" \
     PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$PERSISTENT" \
@@ -200,7 +201,7 @@ cases_4() {
 # 4. An update of an invalid source index, which the update refuses, fetches
 #    nothing beforehand.
 start_case "https://sub.test/alpha" x
-wait_until 30 pgrep -f "acquire-runtime-dir-lock-wait $RELOAD_LOCK" >/dev/null ||
+wait_until 30 grep -Fxq "$UPDATE $RELOAD_LOCK" "$WORK_DIR/waiting" 2>/dev/null ||
   fail "the update of an invalid source did not reach reload.lock"
 finish_case
 [ "$UPDATE_STATUS" != 0 ] || fail "the update of an invalid source index reported success"

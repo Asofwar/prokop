@@ -141,6 +141,7 @@ UCI
     TMP_SUBSCRIPTION_FOLDER="$SUBS" \
     PROKOP_RUNTIME_STATE_DIR="$RUN" \
     PROKOP_RELOAD_LOCK_DIR="$RELOAD_LOCK" \
+    PROKOP_TEST_LOCK_WAIT="$WORK_DIR/waiting" \
     PROKOP_SUBSCRIPTION_UPDATE_LOCK_DIR="$RUN/subscription-update.lock" \
     PROKOP_PENDING_RELOAD_FILE="$RUN/reload.pending" \
     PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$PERSISTENT" \
@@ -156,8 +157,9 @@ UCI
 
 # The update fetched what it fetches ahead and now waits for reload.lock.
 wait_for_lock_wait() {
-  wait_until 60 pgrep -f "acquire-runtime-dir-lock-wait $RELOAD_LOCK" >/dev/null ||
+  wait_until 60 grep -Fxq "$UPDATE $RELOAD_LOCK" "$WORK_DIR/waiting" 2>/dev/null ||
     fail "the subscription update did not reach reload.lock"
+  [ "$(state runtime-dir-lock-owner "$RELOAD_LOCK")" = "$HOLDER" ] || fail "the waiting worker took reload.lock"
 }
 
 finish_case() {

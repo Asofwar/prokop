@@ -56,7 +56,7 @@ fn failure(reason: &str) -> Value {
     json!({"status":"failed","reason":reason})
 }
 fn event(router: &Router, kind: &str, status: &str) {
-    silent(&mut router.module("diagnostics/health", &["record", kind, status]));
+    router.check("diagnostics/health", &["record", kind, status]);
 }
 fn retention(router: &Router, h: &str, s: &str) -> Value {
     let Some(limits) = Limits::parse(h, s) else {
@@ -67,9 +67,9 @@ fn retention(router: &Router, h: &str, s: &str) -> Value {
     if limits.save().is_err() {
         return failure("write_failed");
     }
-    let journal = capture(&mut router.module("diagnostics/health", &["prune"]))
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .unwrap_or_default();
+    let journal = router.query("diagnostics/health", &["prune"], || {
+        diagnostics::prune_history(false, limits.history)
+    });
     let mut result = json!({"status":"saved","history_limit":limits.history,"snapshot_limit":limits.snapshots,
         "removed_snapshots":prune(router),"removed_events":journal.number("removed",0)});
     if journal["status"] != "pruned" {

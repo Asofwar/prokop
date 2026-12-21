@@ -16,6 +16,9 @@ struct Init<'a> {
 fn explicit() -> String {
     runtime_file("PROKOP_EXPLICIT_START_FILE", "start.explicit")
 }
+pub(super) fn own_stop() -> Option<String> {
+    (!retry::user_stop()).then(stop_value)
+}
 fn stop_value() -> String {
     match fs::read_to_string(stop_file()) {
         Ok(s) => s
@@ -50,41 +53,24 @@ fn status(s: &str) -> u8 {
     s.parse().unwrap_or_default()
 }
 fn wait(dir: &str, owner: &str, timeout: u64) -> bool {
-    let start = Instant::now();
-    while !lock::acquire(dir, owner) {
-        if start.elapsed().as_secs() >= timeout {
-            return false;
-        }
-        pause();
-    }
-    true
+    lock::wait_interval(dir, owner, timeout, 1)
 }
 fn start_wait() -> u64 {
     number_env("PROKOP_START_RUNTIME_LOCK_WAIT_SECONDS", 30)
 }
 impl Init<'_> {
     fn running(&self) -> bool {
+        if self.bin == "/usr/bin/prokop" && executable(&self.bin) {
+            return state::running(self.router);
+        }
         serde_json::from_str::<Value>(&output(&self.bin, &["get_status"]))
             .is_ok_and(|v| v.on("running"))
     }
     fn restore(&self) -> u8 {
-        if self.router.has_module("dns/apply") {
-            execute(&mut self.router.module("dns/apply", &["failsafe-restore"]))
-        } else {
-            0
-        }
-    }
-    fn ui(&self) -> bool {
-        self.router.has_module("service/ui")
+        self.router.invoke("dns/apply", &["failsafe-restore"])
     }
     fn job(&self, args: &[&str]) -> String {
-        if !self.ui() {
-            return String::new();
-        }
-        capture(&mut self.router.module("service/ui", args))
-            .unwrap_or_default()
-            .trim()
-            .into()
+        ui::job_result(self.router, args)
     }
     fn begin(&self, action: &str, source: &str, pid: &str) -> String {
         if tracked() {
@@ -92,25 +78,25 @@ impl Init<'_> {
         }
         let job = self.job(&["service-action-begin-if-idle", action, source]);
         if !job.is_empty() {
-            execute(&mut self.router.module(
+            self.router.invoke(
                 "service/ui",
                 &[
                     "service-action-update-pid",
                     &job,
                     if pid.is_empty() { &self.owner } else { pid },
                 ],
-            ));
+            );
         }
         job
     }
     fn finish(&self, action: &str, job: &str, status: &str) -> u8 {
-        if job.is_empty() || !self.ui() {
+        if job.is_empty() {
             0
         } else {
-            execute(&mut self.router.module(
+            self.router.invoke(
                 "service/ui",
                 &["service-action-finish-after-command", action, job, status],
-            ))
+            )
         }
     }
     fn plan(&self, action: &str, pid: &str, ok: Option<bool>, print: bool) -> Option<String> {
@@ -145,7 +131,7 @@ impl Init<'_> {
     }
     fn start(&self, reason: &str, owner: &str) -> u8 {
         println!("Start Prokop");
-        if let Some(legacy) = legacy_reason() {
+        if let Some(legacy) = compat::active_reason() {
             let message=format!("Prokop start refused: Forkop is still active ({legacy}). Run the Prokop installer to migrate: {}",installer());
             log("error", &message);
             eprintln!("{message}");
@@ -213,7 +199,7 @@ impl Init<'_> {
         code
     }
     fn restart_applies(&self) -> bool {
-        !legacy_active() && executable(&self.bin) && self.running()
+        !compat::active() && executable(&self.bin) && self.running()
     }
     fn restart(&self, reason: &str, owner: &str) -> u8 {
         let locked = wait(&self.lock, owner, start_wait());
@@ -299,12 +285,9 @@ impl Init<'_> {
             }
             if deferred && !reported {
                 let job = arg(args, 4);
-                if !job.is_empty() && self.ui() {
-                    silent(
-                        &mut self
-                            .router
-                            .module("service/ui", &["service-action-deferred", job]),
-                    );
+                if !job.is_empty() {
+                    self.router
+                        .check("service/ui", &["service-action-deferred", job]);
                 }
                 reported = true;
             }
@@ -440,10 +423,10 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
         "deferred-start-pending" => retry::deferred().is_some() && !retry::stopped(),
         "mark-explicit-start" => (a == "if-running" && !init.running()) || mark_start(),
         "own-stop-request" => {
-            if retry::user_stop() {
+            let Some(value) = own_stop() else {
                 return Ok(3);
-            }
-            println!("{}", stop_value());
+            };
+            println!("{}", value);
             true
         }
         "clear-explicit-start" => {
@@ -471,10 +454,17 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
             );
             true
         }
+        // rc_procd holds fd 1000. Complete its callback first. Only the
+        // detached worker owns the transition and the reload lock.
+        "start-service" | "restart-service"
+            if !b.is_empty() && prokop_process::service_locked() =>
+        {
+            spawn_background(&router.module("service/initd", &[mode, a]))
+        }
         "start-service" => return Ok(init.start(a, owner)),
         "start-and-wait" => return Ok(init.start_and_wait(args)),
         "restart-plan" => {
-            if live(&mut router.module("service/state", &["foreign-sing-box-present"])) {
+            if router.check("service/state", &["foreign-sing-box-present"]) {
                 let reason = "Refusing to restart with an unmanaged sing-box process";
                 log("warn", reason);
                 return Err(invalid(reason));
@@ -488,7 +478,7 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
         "restart-applies" => init.restart_applies(),
         "restart-service" => return Ok(init.restart(a, owner)),
         "restart-blocked" => {
-            let foreign = live(&mut router.module("service/state", &["foreign-sing-box-present"]));
+            let foreign = router.check("service/state", &["foreign-sing-box-present"]);
             if foreign {
                 log("fatal","Refusing Prokop restart: a sing-box process that Prokop does not own is running, so Prokop could not start again after its stop");
             }

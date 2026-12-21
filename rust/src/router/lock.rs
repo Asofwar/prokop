@@ -140,12 +140,23 @@ pub(super) fn acquire(dir: impl AsRef<Path>, pid: &str) -> bool {
 }
 
 pub(super) fn wait(dir: &str, pid: &str, timeout: u64) -> bool {
+    wait_interval(dir, pid, timeout, 2)
+}
+pub(super) fn wait_interval(dir: &str, pid: &str, timeout: u64, interval: u64) -> bool {
     let now = Instant::now();
     while !acquire(dir, pid) {
         if now.elapsed().as_secs() >= timeout {
             return false;
         }
-        quiet("sleep", &["2"]);
+        #[cfg(feature = "test-fixtures")]
+        if let Some(path) = env::var_os("PROKOP_TEST_LOCK_WAIT") {
+            let _ = replace(
+                Path::new(&path),
+                format!("{} {dir}\n", my_pid()).as_bytes(),
+                0o600,
+            );
+        }
+        sleep_seconds(interval);
     }
     true
 }
