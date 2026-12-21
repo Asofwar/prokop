@@ -7,7 +7,7 @@ cd /lab
 . ./env
 : "${mode:?}" "${arch:?}" "${ext:?}" "${newhash:?}"
 case "$mode" in
-    fresh|bench|v2|live|remove|rollback|forkop|podkop-plus) ;;
+    fresh|bench|v2|v2-live|v2-recover|v2-return|live|remove|rollback|forkop|podkop-plus) ;;
     *) exit 2 ;;
 esac
 chmod 755 core
@@ -154,12 +154,15 @@ IMPORTED
         exit 0
         ;;
 esac
-if [ "$mode" = v2 ];then
+install_v2(){
     if [ "$ext" = apk ]; then
         apk --no-network --allow-untrusted add /lab/v2/*.apk >/lab/old.log 2>&1 || { tail -22 /lab/old.log;fail old; }
     else
         opkg install /lab/v2/*.ipk >/lab/old.log 2>&1 || { tail -22 /lab/old.log;fail old; }
     fi
+}
+if [ "$mode" = v2 ];then
+    install_v2
     prokop show_version |tee /lab/installed
     grep -q 2.37.0 /lab/installed || fail "old version"
     [ -e /usr/lib/prokop/core/constants.uc ] || fail "expected 2.x files"
@@ -178,14 +181,20 @@ if [ "$mode" = v2 ];then
     echo "STAGE from 2.37.0 complete"
     exit 0
 fi
-: "${old_version:?}" "${oldhash:?}"
-(printf '%s  %s\n' "$oldhash" /lab/old.tar.gz | sha256sum -sc -)
-mkdir /lab/old
-( cd /lab/old;tar -xzf /lab/old.tar.gz;sha256sum -sc SHA256SUMS )
-if [ "$ext" = apk ];then
-    apk --no-network --allow-untrusted add /lab/old/*.apk >/lab/old.log 2>&1 || { tail -25 /lab/old.log;fail old; }
+if [ "$mode" = v2-live ] || [ "$mode" = v2-recover ];then
+    if [ "$mode" = v2-recover ];then rm "/lab/v2/luci-i18n-prokop-ru_2.37.0.$ext";fi
+    old_version=2.37.0
+    install_v2
 else
-    opkg install /lab/old/*.ipk >/lab/old.log 2>&1 || { tail -25 /lab/old.log;fail old; }
+    : "${old_version:?}" "${oldhash:?}"
+    (printf '%s  %s\n' "$oldhash" /lab/old.tar.gz | sha256sum -sc -)
+    mkdir /lab/old
+    ( cd /lab/old;tar -xzf /lab/old.tar.gz;sha256sum -sc SHA256SUMS )
+    if [ "$ext" = apk ];then
+        apk --no-network --allow-untrusted add /lab/old/*.apk >/lab/old.log 2>&1 || { tail -25 /lab/old.log;fail old; }
+    else
+        opkg install /lab/old/*.ipk >/lab/old.log 2>&1 || { tail -25 /lab/old.log;fail old; }
+    fi
 fi
 prokop show_version |tee /lab/installed
 grep -Fxq "$old_version" /lab/installed || fail previous
@@ -193,7 +202,9 @@ uci set prokop.settings.dns_rewrite_ttl=52
 uci commit prokop
 chmod 600 /etc/config/prokop
 /etc/init.d/prokop enable
-sha256sum /usr/libexec/prokop-core /usr/bin/prokop /etc/config/prokop /www/luci-static/resources/view/prokop/main.js >/lab/previous.sums
+if [ "$mode" = rollback ];then
+    sha256sum /usr/libexec/prokop-core /usr/bin/prokop /etc/config/prokop /www/luci-static/resources/view/prokop/main.js >/lab/previous.sums
+fi
 echo "STAGE previous installed"
 service_check(){
     for _ in $(seq 1 100);do
@@ -212,7 +223,7 @@ service_check(){
     grep -q 'native-dns-office' /etc/sing-box/config.json || fail "native dns missing"
     grep -q '192.168.1.37' /etc/sing-box/config.json || fail "source ip missing"
 }
-if [ "$mode" = live ];then
+if [ "$mode" = live ] || [ "$mode" = v2-live ] || [ "$mode" = v2-return ];then
     cp /etc/config/dhcp /lab/default-dhcp
     if [ "$ext" = ipk ]; then
         opkg remove dnsmasq >/lab/dns.log 2>&1
@@ -255,7 +266,7 @@ upgrade(){
     ./core install --offline --bundle /lab/new.tar.gz --sha256 "$newhash" --previous /lab/old.tar.gz --previous-sha256 "$oldhash"
 }
 
-if [ "$mode" = rollback ];then
+inject_failure(){
     manager=opkg; [ "$ext" = ipk ] || manager=apk
     REAL=$(command -v "$manager")
     export REAL
@@ -263,20 +274,149 @@ if [ "$mode" = rollback ];then
     cat >/lab/bin/"$manager" <<'FAIL_ONCE'
 #!/bin/sh
 echo "$*" >> /lab/trace
+if [ -e /lab/hold ] && [ -e /lab/fired ];then
+    case " $* " in *" install "*|*" add "*) exit 19;;esac
+fi
 "$REAL" "$@" || exit $?
 case " $* " in
     *" --simulate "*|*" --noaction "* ) exit 0 ;;
-    *" install "*|*" add "*)
-        if [ ! -e /lab/fired ] && /usr/libexec/prokop-core --version | grep -Fxq "prokop-core $expected_version"; then
-            touch /lab/fired
-            echo 'LAB failure after package replacement' >&2
-            exit 19
+    *" install "*|*" add "*|*" del prokop-core "*|*" remove prokop-core "*)
+        [ ! -e /lab/fired ] || exit 0
+        if [ -e /lab/fail-remove ];then
+            # opkg may remove the orphan while downgrading the backend.
+            # apk can require a separate del. Wait for the file to disappear.
+            [ ! -e /usr/libexec/prokop-core ] || exit 0
+        else
+            /usr/libexec/prokop-core --version |grep -Fxq "prokop-core $expected_version" || exit 0
         fi
+        touch /lab/fired
+        echo 'LAB failure after package replacement' >&2
+        exit 19
         ;;
 esac
 FAIL_ONCE
     chmod 755 /lab/bin/"$manager"
     export PATH="/lab/bin:$PATH"
+}
+v2up(){
+    ./core install --offline --bundle /lab/new.tar.gz --sha256 "$newhash" --previous-v2 /lab/v2 "$@"
+}
+if [ "$mode" = v2-return ];then
+    # The standalone installer is newer than the currently installed 3.x.
+    # Fail after a real core removal with no installed recovery executable.
+    back2(){
+        ./core install --offline --restore-v2 /lab/v2 --previous "$1" --previous-sha256 "$2"
+    }
+    oldpid=$(pidof sing-box)
+    if back2 /lab/new.tar.gz "$newhash";then fail "accepted wrong rollback release";fi
+    [ "$(pidof sing-box)" = "$oldpid" ] || fail "stopped with wrong rollback release"
+    sha256sum /etc/config/prokop /usr/libexec/prokop-core /usr/bin/prokop /etc/init.d/prokop /www/luci-static/resources/view/prokop/main.js >/lab/prior.sums
+    inject_failure
+    touch /lab/fail-remove /lab/hold
+    if back2 /lab/old.tar.gz "$oldhash";then fail "undetected interruption";fi
+    [ -f /lab/fired ] || fail "removal not reached"
+    [ ! -e /usr/libexec/prokop-core ] || fail "core still present"
+    [ -f /etc/prokop/opkg-package-set-recovery/pending ] || fail "missing pre-downgrade journal"
+    rm /lab/hold
+    ./core install --recover || fail "recovery after core removal"
+    sha256sum -c /lab/prior.sums || fail "rollback to previous 3.x"
+    prokop show_version |grep -Fxq "$old_version" || fail "previous 3.x version"
+    /etc/init.d/prokop enabled || fail "lost 3.x boot policy"
+    service_check
+    echo "STAGE previous 3.x restored after core removal"
+    back2 /lab/old.tar.gz "$oldhash" || fail "downgrade of previous 3.x"
+    prokop show_version |grep -Fxq 2.37.0 || fail "direct return version"
+    [ ! -e /usr/libexec/prokop-core ] || fail "core after success"
+    [ "$(uci get prokop.settings.dns_rewrite_ttl)" = 52 ] || fail "lost 3.x settings"
+    /etc/init.d/prokop enabled || fail "lost 2.37.0 boot policy"
+    service_check
+    echo "STAGE direct return from previous 3.x"
+    exit 0
+fi
+if [ "$mode" = v2-recover ];then
+    # Interrupt recovery after the first replacement. Exercise the standalone
+    # binary with no network, no translation and an initially disabled service.
+    /etc/init.d/prokop disable
+    sha256sum /etc/config/prokop /usr/bin/prokop /usr/lib/prokop/core/constants.uc >/lab/restore.sums
+    pending=/etc/prokop/opkg-package-set-recovery
+    inject_failure
+    touch /lab/hold
+    if v2up;then fail "interruption undetected";fi
+    [ -f /lab/fired ] || fail "no package switch"
+    [ -f "$pending/pending" ] || fail "no recovery journal"
+    rm /lab/hold
+    mv /lab/v2 /lab/v2-hidden
+    cp "$pending/backend.$ext" /lab/saved
+    printf x >>"$pending/backend.$ext"
+    if ./core install --recover;then fail "accepted corrupted recovery package";fi
+    mv /lab/saved "$pending/backend.$ext"
+    uci set prokop.settings.dns_rewrite_ttl=58
+    if ./core install --recover;then fail "overwrote pending UCI";fi
+    [ -f "$pending/pending" ] || fail "lost journal"
+    uci commit prokop
+    cp /etc/config/prokop /lab/after
+    ./core install --recover || fail "standalone recovery"
+    [ ! -e "$pending" ] || fail "journal not cleared"
+    sha256sum -c /lab/restore.sums || fail "restored 2.x content"
+    tar -xzOf /etc/prokop-backups/before-recovery.tar.gz prokop >/lab/changes || fail "missing recovery backup"
+    [ "$(sha256sum </lab/after)" = "$(sha256sum </lab/changes)" ] || fail "committed changes not backed up"
+    if /etc/init.d/prokop enabled || pidof sing-box;then fail "unexpected service start";fi
+    [ ! -e /usr/libexec/prokop-core ] || fail "unwanted residual core"
+    prokop show_version |grep -Fxq 2.37.0 || fail "recovery version"
+    echo "STAGE standalone 2.37.0 recovery kept intermediate configuration"
+    exit 0
+fi
+if [ "$mode" = v2-live ];then
+    # Reject modified 2.x packages before stopping the running service.
+    # The installed binary unlinks itself when switching to 2.x.
+    # Exercise both entry points on each package manager.
+    downgrader=./core
+    if [ "$arch" = x86_64 ];then downgrader=/usr/libexec/prokop-core;fi
+    v2down(){
+        "$downgrader" install --offline --restore-v2 /lab/v2 --previous /lab/new.tar.gz --previous-sha256 "$newhash" "$@"
+    }
+    oldpid=$(pidof sing-box)
+    v2up --verify-only || fail "verify 2.x"
+    file="/lab/v2/prokop_2.37.0.$ext"
+    cp "$file" /lab/saved
+    printf x >>"$file"
+    if v2up;then fail "accepted modified previous package";fi
+    mv /lab/saved "$file"
+    [ "$(pidof sing-box)" = "$oldpid" ] || fail "stopped before verification"
+    sha256sum /etc/config/prokop /usr/bin/prokop /etc/init.d/prokop /usr/lib/prokop/core/constants.uc /www/luci-static/resources/view/prokop/main.js >/lab/v2.sums
+    inject_failure
+    if v2up;then fail "missed failed v2 upgrade";fi
+    [ -f /lab/fired ] || fail "did not reach v2 package switch"
+    sha256sum -c /lab/v2.sums || fail "previous v2 content"
+    [ ! -e /usr/libexec/prokop-core ] || fail "orphaned v3 binary"
+    prokop show_version |grep -Fxq 2.37.0 || fail "v2 rollback"
+    /etc/init.d/prokop enabled || fail "lost v2 boot policy"
+    service_check
+    echo "STAGE automatic 2.37.0 rollback complete"
+
+    v2up || fail "protected v2 install"
+    version
+    service_check
+    oldpid=$(pidof sing-box)
+    v2down --verify-only || fail "verify downgrade"
+    uci set prokop.settings.dns_rewrite_ttl=59
+    if v2down;then fail "overwrote pending settings";fi
+    [ "$(pidof sing-box)" = "$oldpid" ] || fail "stopped with pending changes"
+    uci commit prokop
+    v2down || fail "manual v2 downgrade"
+    tar -xzOf /etc/prokop-backups/before-downgrade.tar.gz prokop |grep -q "dns_rewrite_ttl '59'" || fail "missing downgrade backup"
+    tar -xzOf /etc/prokop-backups/configuration.tar.gz prokop |grep -q "dns_rewrite_ttl '52'" || fail "lost original backup"
+    prokop show_version |grep -Fxq 2.37.0 || fail "downgrade version"
+    [ "$(uci get prokop.settings.dns_rewrite_ttl)" = 59 ] || fail "lost committed changes"
+    [ ! -e /usr/libexec/prokop-core ] || fail "orphaned v3 binary"
+    [ -f /usr/lib/prokop/core/constants.uc ] || fail "missing v2 files"
+    /etc/init.d/prokop enabled || fail "v2 boot policy"
+    service_check
+    echo "STAGE explicit 2.37.0 downgrade kept changes"
+    exit 0
+fi
+if [ "$mode" = rollback ];then
+    inject_failure
     if upgrade;then fail "failure undetected";fi
     [ -f /lab/fired ] || { tail -12 /lab/trace; fail "injection not reached"; }
     sha256sum -c /lab/previous.sums || fail "previous content hash"

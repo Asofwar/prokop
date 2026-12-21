@@ -7,6 +7,11 @@ use bundle::{Platform, Version, PACKAGES};
 pub(super) use recovery::{recovery, space_error};
 use release::Asset;
 
+// The legacy set has no separate core. The translation is optional on both sides.
+fn package_range(tag: &str, ru: bool) -> std::ops::Range<usize> {
+    usize::from(tag == v2::TAG)..if ru { 4 } else { 3 }
+}
+
 fn cache_version(v: &str) {
     if !v.is_empty() && release::field(v) {
         let _ = replace(
@@ -25,6 +30,10 @@ fn valid_repo(repo: &str) -> bool {
         })
 }
 pub(super) fn backup() -> Outcome<()> {
+    backup_as("configuration.tar.gz")
+}
+
+fn backup_as(archive: &str) -> Outcome<()> {
     const FAILED: &str = "Failed to back up Prokop configuration";
     let config = PathBuf::from(config_file());
     let folder = config.parent().and_then(|p| p.to_str()).ok_or(FAILED)?;
@@ -44,12 +53,14 @@ pub(super) fn backup() -> Outcome<()> {
         .trim()
         .into(),
     );
-    let dest = dir.join("configuration.tar.gz");
+    let dest = dir.join(archive);
     if path.0.is_empty()
         || !quiet("tar", &["-czf", &path.0, "-C", folder, name])
         || !quiet("tar", &["-tzf", &path.0])
         || fs::set_permissions(&path.0, fs::Permissions::from_mode(0o600)).is_err()
+        || fs::File::open(&path.0).and_then(|f| f.sync_all()).is_err()
         || fs::rename(&path.0, &dest).is_err()
+        || fs::File::open(dir).and_then(|f| f.sync_all()).is_err()
     {
         return Err(FAILED.into());
     }
@@ -304,11 +315,19 @@ impl Action<'_> {
         }
         self.stage("prepare");
         let current_ru = !self.installed_set()?[3].is_empty();
-        let files = &files[..if current_ru || ru { 4 } else { 3 }];
-        let old = &old[..if current_ru { 4 } else { 3 }];
+        let files = files
+            .get(..package_range(tag, current_ru || ru).len())
+            .ok_or("Incomplete target set")?;
+        let old = old
+            .get(..package_range(current, current_ru).len())
+            .ok_or("Incomplete previous set")?;
         let staged = self.prepare_set(current, files, old)?;
         self.stage("backup");
-        backup()?;
+        if tag == v2::TAG {
+            backup_as("before-downgrade.tar.gz")?;
+        } else {
+            backup()?;
+        }
         self.capture_before_upgrade();
         self.install_set(current, tag, files, current_ru, &staged)?;
         refresh();

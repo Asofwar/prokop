@@ -196,7 +196,7 @@ pub(super) fn singbox(router: &Router) -> Result<Value> {
         "sing_box_extended":u8::from(extended),"sing_box_service_exist":u8::from(service),
         "sing_box_autostart_disabled":u8::from(service&&!quiet(init,&["enabled"])),
         "sing_box_process_running":u8::from(running),
-        "sing_box_ports_listening":u8::from(state::standard_ports(&output("netstat",&["-ln"])))
+        "sing_box_ports_listening":u8::from(state::ports_ready())
     }))
 }
 pub(super) fn fakeip(router: &Router) -> Result<Value> {

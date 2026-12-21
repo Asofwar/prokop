@@ -367,7 +367,7 @@ impl Runtime<'_> {
     }
     fn running(&self, params: &[&str], min: Option<u64>) -> bool {
         self.ready(min)
-            && quiet("nft", &["-t", "list", "table", "inet", arg(params, 2)])
+            && nft::table_present(arg(params, 2))
             && self.router.check(
                 "nft/apply",
                 &["tproxy-route-rule-present", arg(params, 1), arg(params, 3)],
@@ -378,7 +378,11 @@ impl Runtime<'_> {
 fn core_init() -> String {
     env_or("PROKOP_SING_BOX_INIT", "/etc/init.d/sing-box")
 }
-fn ports_ready() -> bool {
+pub(in crate::router) fn ports_ready() -> bool {
+    #[cfg(target_os = "linux")]
+    if !cfg!(feature = "test-fixtures") && listeners::ready() {
+        return true;
+    }
     standard_ports(&output("netstat", &["-ln"]))
 }
 pub(in crate::router) fn standard_ports(text: &str) -> bool {

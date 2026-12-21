@@ -74,6 +74,18 @@ impl Action<'_> {
     }
     pub(super) fn start_wait(&self, op: &str, token: &str) -> bool {
         let mut cmd = self.cmd(INITD, &["start-and-wait", op]);
+        // The 2.x package set has no prokop-core. A downgrade launched from
+        // the installed binary has just unlinked itself. Use its open inode
+        // for the final wait only. During a 3.x switch prefer the new file.
+        if cmd.get_program() == "/usr/libexec/prokop-core"
+            && !Path::new(cmd.get_program()).exists()
+            && env::current_exe()
+                .is_ok_and(|p| p == Path::new("/usr/libexec/prokop-core (deleted)"))
+        {
+            let mut running = Command::new("/proc/self/exe");
+            running.args(cmd.get_args());
+            cmd = running;
+        }
         if !token.is_empty() {
             cmd.env("PROKOP_START_AFTER_STOP", token);
         }

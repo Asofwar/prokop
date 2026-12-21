@@ -98,8 +98,19 @@ fn exclude(rule: Value, negative: &[Source]) -> Value {
     Value::Object(action)
 }
 
-pub(super) fn dns_sources(sections: &[Value]) -> Vec<Value> {
-    let mut result = vec![];
+#[derive(Default)]
+pub(super) struct DnsSources {
+    ips: Vec<Value>,
+    macs: Vec<Value>,
+}
+impl DnsSources {
+    pub fn is_empty(&self) -> bool {
+        self.ips.is_empty() && self.macs.is_empty()
+    }
+}
+
+pub(super) fn dns_sources(sections: &[Value]) -> DnsSources {
+    let mut result = DnsSources::default();
     let mut seen = HashSet::new();
     for s in sections {
         let data = &s["__inputs"];
@@ -117,9 +128,13 @@ pub(super) fn dns_sources(sections: &[Value]) -> Vec<Value> {
                 continue;
             }
             let devices = &data["devices"][key];
-            for v in devices.items("ips").iter().chain(devices.items("macs")) {
-                if seen.insert(text(v)) {
-                    result.push(v.clone());
+            // The schema already separated addresses and MACs. Preserve
+            // their per-kind order and deduplicate without copying keys.
+            for (kind, output) in [("ips", &mut result.ips), ("macs", &mut result.macs)] {
+                for address in devices.items(kind).iter().filter_map(Value::as_str) {
+                    if seen.insert(address) {
+                        output.push(address.into());
+                    }
                 }
             }
         }
@@ -186,7 +201,7 @@ struct Policy<'a> {
 }
 
 impl Generator<'_> {
-    pub(super) fn source_dns_start(&mut self, _sources: &[Value]) {
+    pub(super) fn source_dns_start(&mut self) {
         array(&mut self.cfg["dns"]["servers"])
             .push(json!({"type":"udp","tag":MASQ,"server":"127.0.0.1","server_port":53}));
     }
@@ -325,23 +340,21 @@ impl Generator<'_> {
         self.route(exclude(rule, &p.excluded));
     }
 
-    fn route_variant(&mut self, p: &Policy, src: Source) {
+    fn route_variant(&mut self, p: &Policy, src: Source, cidrs: Value) {
         let s = p.s;
         let data = &s["__inputs"];
         let mut inline = route_to(s, json!(TPROXY));
         merge(&mut inline, &p.domains);
-        if !data.items("ip_cidr").is_empty() {
-            inline["ip_cidr"] = data["ip_cidr"].clone();
+        let has_cidrs = !values(&cidrs).is_empty();
+        if has_cidrs {
+            inline["ip_cidr"] = cidrs;
         }
         let mut ports = json!({});
         add_ports(
             &mut ports,
             s.list("ports").into_iter().chain(strings(&data["ports"])),
         );
-        if !data.items("ip_cidr").is_empty()
-            || p.domains != json!({})
-            || p.sets.route.is_empty() && ports != json!({})
-        {
+        if has_cidrs || p.domains != json!({}) || p.sets.route.is_empty() && ports != json!({}) {
             self.routed(inline, p, src);
         }
         if !p.sets.route.is_empty() {
@@ -369,6 +382,10 @@ impl Generator<'_> {
         // The last DNS rule can own the parsed lists. Route rules and
         // earlier source variants still need their own copies.
         let mut domains = json!({});
+        let mut cidrs = s["__inputs"]
+            .get_mut("ip_cidr")
+            .map(Value::take)
+            .unwrap_or_default();
         let input = &mut s["__inputs"]["domains"];
         for key in DOMAIN_KEYS {
             if !input.items(key).is_empty() {
@@ -451,7 +468,13 @@ impl Generator<'_> {
         let mut sources = sources.into_iter();
         while let Some(src) = sources.next() {
             if !dns_only {
-                self.route_variant(&p, src);
+                // Only the earlier of the IP/MAC variants needs a copy.
+                let ips = if sources.len() == 0 {
+                    cidrs.take()
+                } else {
+                    cidrs.clone()
+                };
+                self.route_variant(&p, src, ips);
             }
             if has_domains {
                 let rule = if sources.len() == 0 {
@@ -476,7 +499,11 @@ impl Generator<'_> {
         Ok(())
     }
 
-    pub(super) fn routes(&mut self, sections: &mut [Value], sources: &[Value]) -> Result<()> {
+    pub(super) fn routes_and_proxies(
+        &mut self,
+        sections: Vec<Value>,
+        sources: DnsSources,
+    ) -> Result<()> {
         let ttl = self.settings.number("dns_rewrite_ttl", 60);
         if let Some(s) = sections.iter().find(|s| {
             connection(&s.s("action"))
@@ -494,27 +521,29 @@ impl Generator<'_> {
                 json!({"inbound":["native-resolver"],"action":"route","server":MAIN}),
             );
         }
-        for s in sections {
-            self.policy(s, ttl)?;
+        // Remember only the fields needed for the final inbounds. Drop each
+        // section's parsed inputs as soon as its last route has been built.
+        let targets = subscriptions_targets(&sections);
+        let mut mixed = Vec::new();
+        for mut section in sections {
+            self.policy(&mut section, ttl)?;
+            if section.on("mixed_proxy_enabled") {
+                remove(&mut section, "__inputs");
+                mixed.push(section);
+            }
         }
-        let (macs, ips): (Vec<_>, Vec<_>) = sources.iter().cloned().partition(|v| {
-            let s = v.as_str().unwrap_or_default();
-            s.len() == 17
-                && s.split(':').count() == 6
-                && s.split(':')
-                    .all(|p| p.len() == 2 && p.bytes().all(|b| b.is_ascii_hexdigit()))
-        });
-        for (key, addresses) in [("source_ip_cidr", ips), ("source_mac_address", macs)] {
+        let DnsSources { ips, macs } = sources;
+        for (key, mut addresses) in [("source_ip_cidr", ips), ("source_mac_address", macs)] {
             if !addresses.is_empty() {
-                let mut rule = json!({"action":"route","server":MASQ,"rewrite_ttl":ttl});
-                Source {
-                    key,
-                    addresses: &addresses,
-                }
-                .apply(&mut rule, true, true);
+                let mut rule = json!({"action":"route","server":MASQ,"rewrite_ttl":ttl,"inbound":["source-dns-in"]});
+                rule[key] = if addresses.len() == 1 {
+                    addresses.swap_remove(0)
+                } else {
+                    Value::Array(addresses)
+                };
                 self.emit_dns(rule);
             }
         }
-        Ok(())
+        self.proxies(&mixed, &targets)
     }
 }

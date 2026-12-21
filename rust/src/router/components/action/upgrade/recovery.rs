@@ -30,8 +30,8 @@ pub(in crate::router::components::action) fn space_error(new: &[&str], old: &[&s
     String::new()
 }
 
-fn archives(ru: bool, ext: &str) -> Vec<String> {
-    ["core", "backend", "app", "i18n"][..if ru { 4 } else { 3 }]
+fn archives(tag: &str, ru: bool, ext: &str) -> Vec<String> {
+    ["core", "backend", "app", "i18n"][package_range(tag, ru)]
         .iter()
         .map(|name| {
             recovery()
@@ -50,7 +50,7 @@ fn clean() -> bool {
         remove_file(dir.join(name));
     }
     for ext in ["ipk", "apk"] {
-        for file in archives(true, ext) {
+        for file in archives("", true, ext) {
             remove_file(file)
         }
     }
@@ -76,6 +76,9 @@ struct Pending {
     format: String,
     ru: bool,
     running: bool,
+    // Older 3.x journals did not save boot policy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    enabled: Option<bool>,
     hashes: Vec<String>,
     config: String,
 }
@@ -193,15 +196,18 @@ impl Action<'_> {
         )
     }
     pub(in crate::router::components::action) fn matches_set(&self, tag: &str, ru: bool) -> bool {
-        let Some(v) = Version::parse(tag) else {
+        let expected = if tag == v2::TAG {
+            tag.to_owned()
+        } else if let Some(v) = Version::parse(tag) {
+            v.internal(self.ext())
+        } else {
             return false;
         };
-        let expected = v.internal(self.ext());
         let Ok(versions) = self.installed_set() else {
             return false;
         };
         versions.iter().enumerate().all(|(i, actual)| {
-            if i == 3 && !ru {
+            if (i == 3 && !ru) || (i == 0 && tag == v2::TAG) {
                 actual.is_empty()
             } else {
                 actual == &expected
@@ -231,6 +237,15 @@ impl Action<'_> {
         self.clear_marker();
         self.start_wait("start", &token) || service::after_stop().is_none()
     }
+    fn restore_boot(&self, enabled: Option<bool>) -> bool {
+        enabled.is_none_or(|want| {
+            let init = service_init();
+            quiet(&init, &["enabled"]) == want
+                || (quiet(&init, &[if want { "enable" } else { "disable" }])
+                    && quiet(&init, &["enabled"]) == want)
+        })
+    }
+
     fn finish_set(&mut self) -> Outcome<()> {
         self.upgrading = false;
         if clean() {
@@ -251,11 +266,13 @@ impl Action<'_> {
         let pending: Pending = serde_json::from_str(&read(dir.join("pending")))
             .map_err(|_| "Invalid package-set recovery marker")?;
         let previous = &pending.previous;
-        let files = archives(pending.ru, self.ext());
+        let files = archives(previous, pending.ru, self.ext());
         if pending.format != self.ext()
             || pending.arch != platform.arch
-            || Version::parse(previous).is_none()
-            || Version::parse(&pending.next).is_none()
+            || (previous != v2::TAG && Version::parse(previous).is_none())
+            || (pending.next != v2::TAG && Version::parse(&pending.next).is_none())
+            || (previous == v2::TAG
+                && (pending.next == v2::TAG || pending.hashes != v2::hashes(self.apk, pending.ru)))
             || pending.hashes.len() != files.len()
             || !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir())
         {
@@ -274,6 +291,15 @@ impl Action<'_> {
                 .any(|(f, h)| !intact(f, h))
         {
             return Err("Package-set recovery checksum mismatch. Recovery files retained".into());
+        }
+        if uci::pending(&uci::package(), "PROKOP_UPGRADE_UCI_SAVEDIR") {
+            return Err("Save or discard pending Prokop changes before recovery".into());
+        }
+        // A saved edit can land between an interrupted install and --recover.
+        // Preserve it outside the journal before package hooks or rollback
+        // can overwrite the active file.
+        if exists(config_file()) && sha256(&config_file()) != pending.config {
+            backup_as("before-recovery.tar.gz")?;
         }
         if self.running_now() {
             self.stop_for_upgrade()?;
@@ -303,6 +329,9 @@ impl Action<'_> {
                 dir.display()
             ));
         }
+        if previous == v2::TAG {
+            self.remove_v3_core(pending.ru)?;
+        }
         if !self.matches_set(previous, pending.ru) {
             return Err("Installed versions differ after rollback".into());
         }
@@ -310,10 +339,13 @@ impl Action<'_> {
         if sha256(&config_file()) != pending.config {
             durable(config_file(), &bytes, 0o600).map_err(|e| e.to_string())?;
         }
-        if !self.restore_service(pending.running) {
+        if !self.restore_boot(pending.enabled) || !self.restore_service(pending.running) {
             return Err("Service state could not be restored. Recovery files retained".into());
         }
-        self.finish_set()
+        self.finish_set()?;
+        refresh();
+        clear();
+        Ok(())
     }
     pub(super) fn prepare_set(
         &mut self,
@@ -322,7 +354,7 @@ impl Action<'_> {
         previous: &[String],
     ) -> Outcome<Staged> {
         let dir = recovery();
-        let ru = previous.len() == 4;
+        let ru = previous.len() == package_range(current, true).len();
         if exists(dir.join("pending")) {
             return Err("Package recovery is pending".into());
         }
@@ -347,7 +379,7 @@ impl Action<'_> {
             hashes: vec![],
             config: String::new(),
         };
-        let old = archives(ru, self.ext());
+        let old = archives(current, ru, self.ext());
         let save = |from: &str, to: &Path| -> Outcome {
             fs::copy(from, to).map_err(|e| e.to_string())?;
             fs::File::open(to)
@@ -390,11 +422,15 @@ impl Action<'_> {
             format: self.ext().into(),
             ru,
             running: self.running,
+            enabled: (current == v2::TAG || next == v2::TAG)
+                .then(|| quiet(&service_init(), &["enabled"])),
             hashes: stage.hashes.clone(),
             config: stage.config.clone(),
         };
         let data = serde_json::to_vec(&pending).map_err(|e| e.to_string())?;
-        if sha256(&config_file()) != stage.config {
+        if sha256(&config_file()) != stage.config
+            || uci::pending(&uci::package(), "PROKOP_UPGRADE_UCI_SAVEDIR")
+        {
             return Err("Configuration changed during preflight".into());
         }
         publish(
@@ -410,13 +446,25 @@ impl Action<'_> {
             clean();
             return Err(e);
         }
+        if sha256(&config_file()) != stage.config
+            || uci::pending(&uci::package(), "PROKOP_UPGRADE_UCI_SAVEDIR")
+        {
+            clean();
+            return Err("Configuration changed while stopping Prokop".into());
+        }
         self.stage("install");
         let done = self.logged(
             "Installing Prokop package set",
             &mut self.set_cmd(&refs(files), false, false),
         );
         self.stage("check");
-        if done && self.matches_set(next, files.len() == 4) && self.restore_service(self.running) {
+        let next_ru = files.len() == package_range(next, true).len();
+        if done
+            && (next != v2::TAG || self.remove_v3_core(next_ru).is_ok())
+            && self.matches_set(next, next_ru)
+            && self.restore_boot(pending.enabled)
+            && self.restore_service(self.running)
+        {
             return self.finish_set();
         }
         warn("Installation or startup failed. Restoring previous release");

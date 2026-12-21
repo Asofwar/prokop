@@ -75,6 +75,11 @@ pub(super) fn subscriptions_targets(sections: &[Value]) -> Vec<String> {
 fn effective_sections(input: &mut Value, deferred: &HashSet<&str>) {
     array(&mut input["sections"]).retain_mut(|s| {
         s["__inputs"]["app_check"] = probe::profile(s, true).unwrap_or_default();
+        // Policy validation needed the raw filters. The generator only
+        // reads the parsed addresses and MACs under devices.
+        for key in ["source_ip_cidr", "excluded_source_ip_cidr"] {
+            remove(&mut s["__inputs"], key);
+        }
         if !deferred.contains(s.s(".name").as_str()) {
             return true;
         }
@@ -128,7 +133,7 @@ pub(super) fn run(router: &Router, args: &[&str]) -> Result<u8> {
         return Err(invalid("no enabled sections"));
     }
     let sources = if boot {
-        vec![]
+        routes::DnsSources::default()
     } else {
         routes::dns_sources(sections)
     };
@@ -190,7 +195,7 @@ pub(super) fn run(router: &Router, args: &[&str]) -> Result<u8> {
         country: country::Lookup::default(),
     };
     if !sources.is_empty() {
-        g.source_dns_start(&sources);
+        g.source_dns_start();
     }
     g.reserve(sections);
     for section in sections.iter() {
@@ -201,8 +206,7 @@ pub(super) fn run(router: &Router, args: &[&str]) -> Result<u8> {
     } else {
         g.check_privacy(sections)?;
         g.direct_proxy()?;
-        g.routes(sections, &sources)?;
-        g.proxies(sections)?;
+        g.routes_and_proxies(std::mem::take(sections), sources)?;
     }
     drop(rules);
     g.version.finish(&mut g.cfg)?;

@@ -117,7 +117,7 @@ dependencies = [
 
 [[package]]
 name = "prokop-core"
-version = "3.0.0-dev.7"
+version = "3.0.0-dev.8"
 dependencies = [
  "base64",
  "flate2",

@@ -5,6 +5,11 @@
 
 use std::{io, os::unix::process::CommandExt, process::Command};
 
+#[cfg(target_os = "linux")]
+mod nft;
+#[cfg(target_os = "linux")]
+pub use nft::inet_table_confirmed;
+
 /// Never interpret unsigned PID text as a group, all processes or init.
 pub fn signal(pid: u32, name: &str) -> bool {
     let Ok(pid) = libc::pid_t::try_from(pid) else {

@@ -8,7 +8,9 @@ use bundle::{Platform, Version};
 const USAGE: &str = "prokop-core install [--lang en|ru] [--sing-box tiny|stable|extended]
     [--mirror URL] [--allow-low-space-tiny] [--confirm-legacy-migration]
     [--bundle ARCHIVE --sha256 HEX] [--previous ARCHIVE --previous-sha256 HEX]
-    [--verify-only] [--offline] [--recover]";
+    [--verify-only] [--offline] [--recover]
+    --offline --bundle ARCHIVE --sha256 HEX --previous-v2 DIR [--verify-only]
+    --offline --restore-v2 DIR --previous ARCHIVE --previous-sha256 HEX [--verify-only]";
 const TAG: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Default)]
@@ -22,6 +24,7 @@ struct Options<'a> {
     hash: &'a str,
     previous: &'a str,
     previous_hash: &'a str,
+    v2: Option<v2::Transition<'a>>,
     verify: bool,
     offline: bool,
     recover: bool,
@@ -47,6 +50,10 @@ impl<'a> Options<'a> {
                 "--bundle" => opts.bundle = value()?,
                 "--sha256" => opts.hash = value()?,
                 "--previous" => opts.previous = value()?,
+                "--previous-v2" if opts.v2.is_none() => {
+                    opts.v2 = Some(v2::Transition::From(value()?))
+                }
+                "--restore-v2" if opts.v2.is_none() => opts.v2 = Some(v2::Transition::To(value()?)),
                 "--previous-sha256" => opts.previous_hash = value()?,
                 "--allow-low-space-tiny" if inline.is_none() => opts.tiny = true,
                 "--confirm-legacy-migration" if inline.is_none() => opts.migrate = true,
@@ -69,20 +76,25 @@ impl<'a> Options<'a> {
                 return Err("Local archives require a SHA-256 digest".into());
             }
         }
-        if (opts.verify || opts.offline) && opts.bundle.is_empty() && !opts.recover {
+        let settings = opts.migrate
+            || opts.tiny
+            || !opts.language.is_empty()
+            || !opts.variant.is_empty()
+            || opts.mirror.is_some();
+        if let Some(transition) = opts.v2 {
+            let valid = match transition {
+                v2::Transition::From(_) => !opts.bundle.is_empty() && opts.previous.is_empty(),
+                v2::Transition::To(_) => opts.bundle.is_empty() && !opts.previous.is_empty(),
+            };
+            if !valid || !opts.offline || opts.recover || settings {
+                return Err(USAGE.into());
+            }
+        } else if opts.recover {
+            if opts.verify || !opts.bundle.is_empty() || !opts.previous.is_empty() || settings {
+                return Err("Use --recover by itself".into());
+            }
+        } else if (opts.verify || opts.offline) && opts.bundle.is_empty() {
             return Err("A local bundle is required".into());
-        }
-        if opts.recover
-            && (opts.verify
-                || !opts.bundle.is_empty()
-                || !opts.previous.is_empty()
-                || !opts.language.is_empty()
-                || !opts.variant.is_empty()
-                || opts.mirror.is_some()
-                || opts.tiny
-                || opts.migrate)
-        {
-            return Err("Use --recover by itself".into());
         }
         Ok(opts)
     }
@@ -156,6 +168,16 @@ impl Action<'_> {
             if options.recover {
                 return Err("No pending upgrade".into());
             }
+        }
+        if let Some(transition) = options.v2 {
+            if import::pending()?.is_some() {
+                return Err("Finish the pending configuration import first".into());
+            }
+            let (archive, hash) = match transition {
+                v2::Transition::From(_) => (options.bundle, options.hash),
+                v2::Transition::To(_) => (options.previous, options.previous_hash),
+            };
+            return self.v2_transition(&platform, transition, archive, hash, options.verify);
         }
         let files = self.source_set(
             &platform,
@@ -473,4 +495,40 @@ fn ask(prompt: &str) -> Option<String> {
 fn confirm(prompt: &str) -> bool {
     ask(&format!("{prompt} [y/N] "))
         .is_some_and(|a| matches!(a.to_lowercase().as_str(), "y" | "yes" | "д" | "да"))
+}
+
+#[test]
+fn v2_options_require_an_explicit_offline_transition() {
+    let digest = "1".repeat(64);
+    let good = [
+        "--offline",
+        "--bundle",
+        "new",
+        "--sha256",
+        &digest,
+        "--previous-v2",
+        "dir",
+    ];
+    assert!(Options::parse(&good).is_ok());
+    assert!(Options::parse(&good[1..]).is_err());
+    assert!(Options::parse(&["--previous-v2", "dir", "--recover"]).is_err());
+    let down = [
+        "--offline",
+        "--restore-v2",
+        "dir",
+        "--previous",
+        "old",
+        "--previous-sha256",
+        &digest,
+    ];
+    assert!(Options::parse(&down).is_ok());
+    assert!(Options::parse(&down[..3]).is_err());
+    for more in [
+        &["--lang", "ru"][..],
+        &["--recover"],
+        &["--previous-v2", "dir"],
+        &["--bundle", "new", "--sha256", &digest],
+    ] {
+        assert!(Options::parse(&[&down[..], more].concat()).is_err());
+    }
 }

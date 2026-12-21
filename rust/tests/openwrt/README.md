@@ -6,7 +6,7 @@
 
 На Linux нужны Bash, GNU coreutils, e2fsprogs, QEMU с TCG и программами `qemu-system-x86_64` и `qemu-system-aarch64`, а также `fdtput` из device-tree-compiler. Соберите [пакеты Prokop](../../README.md#пакеты-openwrt) на хосте.
 
-Подготовьте по каталогу для [OpenWrt 24.10.6](https://downloads.openwrt.org/releases/24.10.6/targets/) и [25.12.3](https://downloads.openwrt.org/releases/25.12.3/targets/) для целей `x86/64` и `bcm27xx/bcm2710`. Нужны файлы одного выпуска. Проверьте подписи и хеши образов, индексов и пакетов до запуска. Изолированный гость ставит локальные APK без проверки подписи.
+Подготовьте по каталогу для [OpenWrt 24.10.6](https://downloads.openwrt.org/releases/24.10.6/targets/) и [25.12.5](https://downloads.openwrt.org/releases/25.12.5/targets/) для целей `x86/64` и `bcm27xx/bcm2710`. Нужны файлы одного выпуска. Проверьте подписи и хеши образов, индексов и пакетов до запуска. Изолированный гость ставит локальные APK без проверки подписи.
 
 | Файл в каталоге образа | Что положить |
 |---|---|
@@ -27,20 +27,23 @@
 | `rollback` | Пакетный менеджер сообщает ошибку после реальной замены файлов. Восстановлены прежние программы, LuCI, конфигурация и автозапуск. |
 | `remove` | Обновление 3.x и полное удаление через `prokop full_uninstall` с проверкой результата фоновой задачи |
 | `v2` | Переход с установленных пакетов Prokop 2.37.0 с сохранением настроек |
+| `v2-live` | Проверка SHA-256 до остановки, ошибка после замены 2.37.0, автоматический откат и повторное обновление. Явный возврат на 2.37.0 сохраняет правку UCI. |
+| `v2-recover` | Прерывание после замены пакетов без перевода. Повреждённый архив и несохранённая правка блокируют восстановление. После сохранения правки остаётся отдельная копия, восстанавливаются файлы и отключённый автозапуск. |
+| `v2-return` | Установщик dev.8 возвращает прежнюю 3.x на 2.37.0. Проверены неверный архив, прерывание после удаления ядра, восстановление исходной 3.x и повторный переход. |
 | `forkop` | Импорт конфигурации, передача защиты и управляемой службы. [Тестовый пакет](source-package.sh) имитирует старый обработчик удаления. |
 | `podkop-plus` | Импорт подготовленной конфигурации Podkop Plus без установки стороннего бэкенда |
 
-Для `live`, `rollback` и `remove` нужны `OLD_VERSION` и `OLD_BUNDLES`. По умолчанию это `3.0.0-dev.6` и `rust/target/openwrt-3.0.0-dev.6/bundles`. Для `v2` укажите `V2_PACKAGES` или используйте `dist/2.37.0`. Во всех каталогах поставки нужен соответствующий `SHA256SUMS`. Для `forkop` нужны распакованные SDK в `$SDK_DIR/ipk` и `$SDK_DIR/apk`, по умолчанию в `$HOME/prokop/openwrt-sdk/extracted`.
+Для `live`, `rollback`, `v2-return` и `remove` нужны `OLD_VERSION` и `OLD_BUNDLES`. По умолчанию это `3.0.0-dev.7` и `rust/target/openwrt-3.0.0-dev.7/bundles`. Для `v2`, `v2-live`, `v2-recover` и `v2-return` укажите `V2_PACKAGES` или используйте `dist/2.37.0`. Во всех каталогах поставки нужен соответствующий `SHA256SUMS`. Для `forkop` нужны распакованные SDK в `$SDK_DIR/ipk` и `$SDK_DIR/apk`, по умолчанию в `$HOME/prokop/openwrt-sdk/extracted`.
 
-Запуск из корня репозитория с подготовленными каталогами в `$HOME/prokop/lab` выполняет 28 независимых проверок.
+Запуск из корня репозитория с подготовленными каталогами в `$HOME/prokop/lab` выполняет 40 независимых проверок.
 
 ```bash
 set -euo pipefail
 lab="$HOME/prokop/lab"
 logs=$(mktemp -d)
 echo "$logs"
-for target in {24.10.6,25.12.3}-{x86,bcm27xx}; do
-    for mode in fresh live rollback remove v2 forkop podkop-plus; do
+for target in {24.10.6,25.12.5}-{x86,bcm27xx}; do
+    for mode in fresh live rollback remove v2 v2-live v2-recover v2-return forkop podkop-plus; do
         bash rust/tests/openwrt/run.sh "$mode" "$lab/$target" "$logs/$target-$mode.log"
     done
 done

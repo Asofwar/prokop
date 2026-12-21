@@ -44,6 +44,16 @@ mod priority;
 use super::*;
 use priority::Priority;
 
+// Test adapters must see the same nft invocation even when the host has
+// its own table. Production only skips the CLI on a positive kernel reply.
+pub(super) fn table_present(name: &str) -> bool {
+    #[cfg(all(target_os = "linux", not(feature = "test-fixtures")))]
+    if prokop_process::inet_table_confirmed(name) {
+        return true;
+    }
+    quiet("nft", &["-t", "list", "table", "inet", name])
+}
+
 pub(super) fn dispatch(router: &Router, argv: &[&str]) -> Result<u8> {
     let Some((&mode, args)) = argv.split_first() else {
         return Ok(1);

@@ -15,7 +15,7 @@ fn check(init: &str, trigger: &str) -> &'static str {
         return "idle";
     }
     let table = env_or("PROKOP_NFT_TABLE", "ProkopTable");
-    if quiet("nft", &["-t", "list", "table", "inet", &table]) {
+    if nft::table_present(&table) {
         return "present";
     }
     log(

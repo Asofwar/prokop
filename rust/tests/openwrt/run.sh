@@ -7,12 +7,12 @@ mode=$1
 image=$(realpath -e "$2")
 log=$(realpath -m "$3")
 [[ -f $image/base.img && ! -e $log && ! -L $log ]] || exit 2
-case "$mode" in fresh|bench|live|remove|rollback|forkop|podkop-plus|v2) ;; *) exit 2 ;; esac
+case "$mode" in fresh|bench|live|remove|rollback|forkop|podkop-plus|v2|v2-live|v2-recover|v2-return) ;; *) exit 2 ;; esac
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 version=$(cat "$repo/RELEASE_VERSION")
 build=$(realpath -e "${BUNDLES:-$repo/rust/target/openwrt-$version/bundles}")
-old_version=${OLD_VERSION:-3.0.0-dev.6}
+old_version=${OLD_VERSION:-3.0.0-dev.7}
 [[ $version =~ ^3\.[0-9]+\.[0-9]+(-dev\.[0-9]+)?$ && $old_version =~ ^3\.[0-9]+\.[0-9]+(-dev\.[0-9]+)?$ ]]
 previous=$(realpath -m "${OLD_BUNDLES:-$repo/rust/target/openwrt-$old_version/bundles}")
 v2=$(realpath -m "${V2_PACKAGES:-$repo/dist/2.37.0}")
@@ -75,7 +75,7 @@ inject() {
             printf 'old_version=%s\n' "$old_version" >>./env
             inject "$(realpath -e "$BENCH_BASE")" /lab/base
             inject "$repo/rust/benchmarks/compare.sh" /lab/compare.sh ;;
-        live|remove|rollback)
+        live|remove|rollback|v2-return)
             verify "$previous"
             old="$previous/prokop-$old_version-$arch-$ext.tar.gz"
             printf 'oldhash=%s\nold_version=%s\n' "$(digest "$old")" "$old_version" >>./env
@@ -83,7 +83,9 @@ inject() {
         forkop)
             bash "$here/source-package.sh" "$PWD/source" >&2
             inject "$PWD/source/forkop.$ext" "/lab/forkop.$ext" ;;
-        v2)
+    esac
+    case "$mode" in
+        v2|v2-live|v2-recover|v2-return)
             verify "$v2"
             echo 'mkdir /lab/v2'
             for pkg in "$v2"/*."$ext"; do inject "$pkg" "/lab/v2/${pkg##*/}"; done ;;

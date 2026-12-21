@@ -35,7 +35,7 @@ with tempfile.TemporaryDirectory() as tmp:
     old = generate(None)
     baseline = signatures()
     assert generate('fakeip') == old
-    scoped = generate('native', kill_switch='1', source_ip_cidr=['192.168.1.2','02:00:00:00:00:01'],
+    scoped = generate('native', kill_switch='1', source_ip_cidr=['192.168.1.2','10.23.0.2','02:00:00:00:00:01'],
                       excluded_source_ip_cidr=['192.168.1.3','02:00:00:00:00:02'],
                       rule_set_with_subnets=['https://example.com/mixed.srs'])
     assert any('rule_set' in str(r) and r.get('server')=='native-dns-ai' for r in scoped['dns']['rules'])
@@ -101,6 +101,16 @@ add chain inet ProkopTable priority_rules
     cmd=helpers['dns_'+str(port)]['command']
     assert 'ProkopNativeGuard' in cmd[-1] and 'ProkopTable' in cmd[-1]
     if os.getenv('NATIVE_NETNS'):
+        batch.write_text('')
+        run('nft/apply','nft-create-runtime-base','ProkopTable','local4','set4','ports','pairs','lan',
+            'awg_server','0x04000000','0x08000000','198.18.0.0/15','1602','0')
+        # Use the renderer's own interface list and DNS NAT rules. The rest
+        # of the table comes from the scoped fixture below.
+        redirect = [line for line in batch.read_text().splitlines()
+                    if line.startswith(('add element inet ProkopTable lan ',
+                                        'add chain inet ProkopTable dns_redirect ',
+                                        'add rule inet ProkopTable dns_redirect '))]
+        (work/'dns-ingress').write_text('\n'.join(redirect)+'\n')
         (work/'protected').write_text(protected)
         (work/'protected.json').write_text(scoped_fixture)
         (work/'args').write_text('\n'.join(cmd[2:])+'\n')

@@ -15,6 +15,7 @@ mod service;
 mod settings;
 mod torrserver;
 mod upgrade;
+mod v2;
 
 const RUNTIME: &str = "singbox/runtime";
 const STATE: &str = "service/state";
@@ -332,9 +333,12 @@ impl<'a> Action<'a> {
             self.upgrading = true;
             self.progress.begin(self.name, self.op, "rollback");
             self.recover_set()?;
-            self.report.current =
-                bundle::Version::from_installed(&self.installed_version("prokop"), self.ext())
-                    .unwrap_or_default();
+            let installed = self.installed_version("prokop");
+            self.report.current = if installed == v2::TAG {
+                installed
+            } else {
+                bundle::Version::from_installed(&installed, self.ext()).unwrap_or_default()
+            };
             self.report.status = "recovered".into();
             return Ok("Prokop package-set recovery completed; no new update was attempted, and a fresh invocation is required".into());
         }

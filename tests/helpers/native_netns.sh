@@ -50,7 +50,7 @@ mapfile -t args <"$(dirname "$batch")/args"
 "$NATIVE_DNSMASQ" --no-daemon --user=root "${args[@]}" &
 pid=$!
 cleanup() {
-    for child in "$pid" "${sb:-}" "${client:-}"; do
+    for child in "$pid" "${sb:-}" "${client:-}" "${upstream:-}"; do
         if [[ -n "$child" ]]; then
             owned_kill TERM "$child" 2>/dev/null || true
             wait "$child" || true
@@ -58,6 +58,20 @@ cleanup() {
     done
 }
 trap cleanup EXIT
+ns() { nsenter -t "$client" -n "$@"; }
+start_client() {
+    local here other
+    here=$(readlink /proc/self/ns/net)
+    unshare -n sleep 40 &
+    client=$!
+    for _ in {1..100}; do
+        other=$(readlink "/proc/$client/ns/net") || return 1
+        if [[ "$other" != "$here" ]]; then return 0; fi
+        sleep .02
+    done
+    echo 'Client network namespace did not become ready' >&2
+    return 1
+}
 if [[ -n "${NATIVE_SING_BOX:-}" ]]; then
     ip addr add 192.0.2.1/32 dev lo
     ip addr add 192.168.1.2/32 dev lo
@@ -65,7 +79,7 @@ if [[ -n "${NATIVE_SING_BOX:-}" ]]; then
     sb=$!
     kill -0 "$sb"
 fi
-python3 - "$port" <<'PY'
+uv run --offline --no-project python - "$port" <<'PY'
 import os,socket,struct,time,sys
 from pathlib import Path
 server = socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
@@ -111,6 +125,71 @@ print(f'Native DNS relay: {index+1} queries passed')
 PY
 nft list set inet ProkopTable "prokop_native_${port}_4" | grep -q '203.0.113.23'
 nft list set inet ProkopTable "prokop_native_${port}_6" | grep -q '2001:db8::23'
+# The veth represents the decapsulated side of a VPN, not a tunnel or a
+# second LAN bridge. Use the generated DNS redirect and the actual sing-box
+# listener. Only the selected source may reach port 1603 through port 53.
+if [[ -n "${NATIVE_FORWARD_TEST:-}" && -n "${sb:-}" ]]; then
+    start_client
+    ip link add awg_server type veth peer name peer0
+    ip link set peer0 netns "$client"
+    ip addr add 10.23.0.1/24 dev awg_server
+    ip link set awg_server up
+    ns ip link set lo up
+    ns ip link set peer0 up
+    ns ip addr add 10.23.0.2/24 dev peer0
+    ns ip addr add 10.23.0.3/24 dev peer0
+    nft -f "$work/dns-ingress"
+    # Supply a deterministic A record in the isolated namespace.
+    "$NATIVE_DNSMASQ" --no-daemon --user=root --no-resolv --no-hosts --conf-file=/dev/null \
+        --bind-interfaces --listen-address=192.0.2.1 --address=/listed.test/203.0.113.23 &
+    upstream=$!
+    for _ in {1..50}; do
+        if ss -H -lun 'sport = :53' | grep -Fq '192.0.2.1:53'; then break; fi
+        sleep .04
+    done
+    ss -H -lun 'sport = :53' | grep -Fq '192.0.2.1:53'
+    ns uv run --offline --no-project python - <<'PY'
+import socket, struct
+
+question = b"\x06listed\x04test\0" + struct.pack("!HH", 1, 1)
+for kind in (socket.SOCK_DGRAM, socket.SOCK_STREAM):
+    with socket.socket(socket.AF_INET, kind) as s:
+        s.settimeout(3)
+        s.bind(("10.23.0.2", 0))
+        s.connect(("10.23.0.1", 53))
+        query = struct.pack("!6H", 123, 256, 1, 0, 0, 0) + question
+        if kind == socket.SOCK_STREAM:
+            s.sendall(struct.pack("!H", len(query)) + query)
+            size, = struct.unpack("!H", s.recv(2, socket.MSG_WAITALL))
+            reply = s.recv(size, socket.MSG_WAITALL)
+        else:
+            s.send(query)
+            reply = s.recv(4096)
+        assert reply[:2] == query[:2] and socket.inet_aton("203.0.113.23") in reply, kind
+    # No DNS service is bound on this interface at 53.
+    with socket.socket(socket.AF_INET, kind) as s:
+        s.settimeout(.5)
+        s.bind(("10.23.0.3", 0))
+        try:
+            s.connect(("10.23.0.1", 53))
+            s.send(query)
+            s.recv(4096)
+        except (ConnectionRefusedError, TimeoutError):
+            continue
+        raise AssertionError("unselected client reached DNS")
+PY
+    for proto in udp tcp; do
+        nft list chain inet ProkopTable dns_redirect |
+            grep -q "ip saddr @prokop_dns_sources $proto dport 53 counter packets 1 .*redirect to :1603"
+    done
+    owned_kill TERM "$upstream"
+    wait "$upstream" || true
+    upstream=
+    owned_kill TERM "$client"
+    wait "$client" || true
+    client=
+    echo 'VPN ingress: selected UDP and TCP redirected, unselected source unchanged'
+fi
 # A client holding the previous DNS answer must not reach WAN after stop.
 # Exercise IP inclusion, MAC inclusion and both exclusion variants.
 if [[ -n "${NATIVE_FORWARD_TEST:-}" ]]; then
@@ -120,15 +199,12 @@ if [[ -n "${NATIVE_FORWARD_TEST:-}" ]]; then
         sb=
         ip addr del 192.168.1.2/32 dev lo
     fi
-    unshare -n sleep 40 &
-    client=$!
-    sleep .15
+    start_client
     ip link add br-lan type veth peer name lan0
     ip link set lan0 netns "$client"
     ip addr add 192.168.1.1/24 dev br-lan
     ip link set br-lan up
     echo 1 >/proc/sys/net/ipv4/ip_forward
-    ns() { nsenter -t "$client" -n "$@"; }
     ns ip link set lo up
     ns ip link set lan0 up
     for id in 2 3 4; do ns ip addr add "192.168.1.$id/24" dev lan0; done
@@ -137,7 +213,7 @@ if [[ -n "${NATIVE_FORWARD_TEST:-}" ]]; then
     nft 'add rule inet ProkopNativeGuard check_wan oifname "wan" ip daddr 203.0.113.23 counter'
     probe() {
         ns ip link set lan0 address "02:00:00:00:00:$2"
-        ns python3 -c 'import socket,sys
+        ns uv run --offline --no-project python -c 'import socket,sys
 s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
 s.bind(("192.168.1."+sys.argv[1],0))
 s.sendto(b"probe",("203.0.113.23",443))' "$1"

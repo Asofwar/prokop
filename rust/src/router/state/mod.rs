@@ -1,9 +1,11 @@
 //! Service predicates and the persistent reload snapshot. Each signature
 //! must stay byte-compatible with snapshots from an earlier installation.
 use super::*;
+#[cfg(target_os = "linux")]
+mod listeners;
 mod runtime;
 pub(super) use runtime::{
-    core_processes, service as sing_box_pid, service_pid, standard_ports, ui_state,
+    core_processes, ports_ready, service as sing_box_pid, service_pid, standard_ports, ui_state,
 };
 pub(super) mod signature;
 
