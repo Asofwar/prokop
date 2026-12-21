@@ -64,8 +64,12 @@ case "$module" in
                 held=''
                 if [ -e "$RELOAD_LOCK" ]; then held=' (reload.lock held)'; fi
                 ev "state $op$held" ;;
+            sync-time-if-needed) ev "state $op" ;;
+            # Rule-set downloads have their own controlled gates. A startup in
+            # these tests has no list generation to prepare over the network.
+            has-list-update-sources) ev "state $op"; exit 1 ;;
             list-update-signature) real "$@" ;;
-            clear-reload-state|mark-pending-reload|write-current-reload-state-clean|capture-reload-state|has-list-update-sources|has-nft-list-update-sources|write-captured-reload-state)
+            clear-reload-state|mark-pending-reload|write-current-reload-state-clean|capture-reload-state|has-nft-list-update-sources|write-captured-reload-state)
                 ev "state $op" ;;
             *) echo "$op" >>"$UNMODELLED_MODES"; exit 97 ;;
         esac ;;

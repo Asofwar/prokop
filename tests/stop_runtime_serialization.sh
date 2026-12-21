@@ -66,6 +66,8 @@ export STOP_MARKER="$WORK_DIR/run/prokop/stop.requested"
 START_RECORD="$WORK_DIR/run/prokop/start.explicit"
 export PROKOP_RELOAD_LOCK_DIR="$RELOAD_LOCK"
 export PROKOP_SUBSCRIPTION_UPDATE_LOCK_DIR="$WORK_DIR/run/prokop/subscription-update.lock"
+# Isolate br_netfilter from the host, including on WSL with live bridge hooks.
+export PROKOP_PROC_SYS_DIR="$WORK_DIR/proc-sys"
 export PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/run/prokop"
 export PROKOP_PENDING_RELOAD_FILE="$WORK_DIR/run/prokop/reload.pending"
 export PROKOP_SERVICE_INIT="$WORK_DIR/bin/no-init"
@@ -500,6 +502,7 @@ env PROKOP_LIB="$WORK_DIR/fake-lib" "$PROKOP_RUST_CORE" router-v1 service/lifecy
 [ -e "$STOP_MARKER" ] || fail "prokop stop did not record the explicit stop"
 [ ! -e "$START_RECORD" ] || fail "prokop stop kept the explicit start"
 env PROKOP_LIB="$WORK_DIR/fake-lib" "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$REAL_LIB" start >"$WORK_DIR/lifecycle.out" 2>&1 || true
+has_event '^state sync-time-if-needed$' || fail "start did not pass bridge setup"
 [ ! -e "$STOP_MARKER" ] || fail "prokop start did not clear the explicit stop"
 [ -e "$START_RECORD" ] || fail "prokop start did not record the explicit start"
 # A start that finds the runtime already running (a stop that failed and kept

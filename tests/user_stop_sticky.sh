@@ -84,6 +84,8 @@ export PROKOP_SERVICE_INIT="$WORK_DIR/bin/init"
 export PROKOP_SERVICE_NAME=prokop
 export PROKOP_RELOAD_LOCK_DIR="$WORK_DIR/run/prokop.reload.lock"
 export PROKOP_SUBSCRIPTION_UPDATE_LOCK_DIR="$STATE_DIR/subscription-update.lock"
+# Isolate br_netfilter from the host, including on WSL with live bridge hooks.
+export PROKOP_PROC_SYS_DIR="$WORK_DIR/proc-sys"
 export PROKOP_RUNTIME_STATE_DIR="$STATE_DIR"
 export PROKOP_PENDING_RELOAD_FILE="$STATE_DIR/reload.pending"
 export PROKOP_LIST_UPDATE_PID_FILE="$STATE_DIR/list-update.pid"
@@ -402,6 +404,7 @@ reset_case
 runtime_down
 printf 'stop\n' >"$STOP_MARKER"
 lifecycle restart || true
+has_event '^state sync-time-if-needed$' || fail "restart did not pass bridge setup"
 grep -q 'Starting Prokop' "$WORK_DIR/syslog" || fail "prokop restart did not reach the start"
 [ ! -e "$STOP_MARKER" ] || fail "an explicit restart kept the explicit stop"
 [ -e "$START_RECORD" ] || fail "an explicit restart was not recorded as an explicit start"

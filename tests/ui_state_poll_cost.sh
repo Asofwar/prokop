@@ -155,12 +155,10 @@ ui_state() {
   sed -E 's/, "now": [0-9]+ }$/ }/' "$WORK_DIR/ui-state.out"
 }
 
-# The runtime counts as stably running once sing-box is 2 seconds old.
-for _ in $(seq 1 50); do
-  age="$(ps -o etimes= -p "$SING_BOX_PID" 2>/dev/null | tr -d ' ')"
-  [ "${age:-0}" -ge 3 ] && break
-  sleep 0.2
-done
+# A virtualized ps can report an underflowed age for a newborn process.
+# Wait for the same bounded readiness check as start before counting calls.
+"$PROKOP_RUST_CORE" router-v1 service/state "$LIB" wait-prokop-stable-start \
+  prokop ProkopTable "$NFT_FAKEIP_MARK" 2 8 || fail "sing-box did not become ready"
 
 # 1. The UI state of a running Prokop, byte for byte.
 expected='{ "service": { "prokop": { "running": 1, "enabled": 0, "status": "running but disabled", "dns_configured": 0, "dns_complete": 0, "dhcp_user_managed": 0, "stopped_by_user": 0, "not_started": 0, "restart_blocked": 0, "stop_available": 1 }, "sing_box": { "running": 1, "enabled": 0, "status": "running but disabled" } }, "capabilities": { "sing_box_extended": 1, "sing_box_tiny": 0, "sing_box_compressed": 0, "sing_box_tailscale": 1, "sing_box_package": "sing-box-extended", "zapret_installed": 0, "zapret2_installed": 0, "byedpi_installed": 0, "ujail_available": 0, "sing_box_user": "off", "sing_box_user_reason": "" }, "actions": { "service": [ ], "latency": [ ], "component": [ ], "subscription": [ ] } }'
