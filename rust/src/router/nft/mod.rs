@@ -11,6 +11,8 @@ pub(super) use policy::{condition, signature_body, valid_iface};
 mod route;
 mod sets;
 use batch::Nft;
+#[cfg(feature = "test-fixtures")]
+pub(super) use policy::Rule;
 use policy::*;
 use std::collections::HashSet;
 
@@ -46,6 +48,11 @@ pub(super) fn dispatch(router: &Router, argv: &[&str]) -> Result<u8> {
         return Ok(1);
     };
     let ok = match mode {
+        "native-dns-listeners-fixture" => {
+            let (data, _) = network(router, mode, args)?;
+            println!("{}", json_text(&native::listeners(data.items("sections"))));
+            true
+        }
         "killswitch-render" | "killswitch-render-fixture" => {
             let (data, args) = network(router, mode, args)?;
             let result = protection(&data, args);

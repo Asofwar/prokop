@@ -83,8 +83,7 @@ fn ui(router: &Router) -> Value {
             }
         }
     }
-    capture(&mut router.subcommand("service/ui", &["get-ui-state"], router.installed()))
-        .map_or(Value::Null, |s| parsed(&s))
+    capture(&mut router.module("service/ui", &["get-ui-state"])).map_or(Value::Null, |s| parsed(&s))
 }
 fn current(router: &Router) -> Value {
     let ui = ui(router);

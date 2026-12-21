@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Autotune runs on top of the diagnosis (autotune/manager.uc): every tune
+# Autotune runs on top of the diagnosis (autotune/manager): every tune
 # takes the diagnosis probes and the group's provider; tier 2 of the catalog
 # is measured only when tier 1 found nothing stable for a target the
 # diagnosis does not rule out; Zapret2 groups are measured, never applied; a
 # target may name a large object for the 16-20 KB cut check; and nothing is
 # measured, applied or judged while the router clock is not synchronized
-# (core/clock.uc). Stand-ins: tests/helpers/autotune_scheduler.
+# (core/clock). Stand-ins: tests/helpers/autotune_scheduler.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=tests/helpers/autotune_scheduler/setup.sh
@@ -86,7 +86,7 @@ manager run youtube >/dev/null; manager run youtube >/dev/null
 rm -f "$WORK/tune/apply.log"
 if unsynced manager apply youtube >"$WORK/apply.json"; then fail "applied on an unsynchronized clock"; fi
 [ "$(json_get "$WORK/apply.json" reason)" = '"clock_unsynced"' ] || fail "manual apply: $(cat "$WORK/apply.json")"
-[ "$(log_count '^apply ')" = 0 ] || fail "apply.uc called on an unsynchronized clock"
+[ "$(log_count '^apply ')" = 0 ] || fail "apply called on an unsynchronized clock"
 ok "no manual apply on an unsynchronized clock"
 
 # An observation is neither judged nor expired on an unsynchronized clock.

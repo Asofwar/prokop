@@ -190,7 +190,7 @@ impl Health {
                 "+time=1",
                 "+tries=1",
                 &format!("@{}", dns_address()),
-                &env_or("FAKEIP_TEST_DOMAIN", "fakeip.podkop.fyi"),
+                &env_or("FAKEIP_TEST_DOMAIN", FAKEIP_TEST_DOMAIN),
                 "A",
             ],
         ) {
@@ -279,19 +279,12 @@ impl Switch<'_> {
         }
     }
     fn detach(&self, db: &mut uci::Cursor) -> Result<bool> {
-        let key = "dhcp.@dnsmasq[0].serversfile";
         let file = env_or("PROKOP_DNSMASQ_CONFIG_FILE", "/etc/config/dhcp");
-        for _ in 0..5 {
-            require(db.open("dhcp", &file))?;
-            if db.get(key)? != self.servers.to_string_lossy() {
-                return Ok(false);
-            }
-            if db.delete(key)? && db.save() {
-                return Ok(true);
-            }
-            require(db.conflict)?;
-        }
-        Err(failed())
+        db.remove_if(
+            &file,
+            "dhcp.@dnsmasq[0].serversfile",
+            &[&self.servers.to_string_lossy()],
+        )
     }
     fn orphaned(&self, db: &mut uci::Cursor) {
         ks_log("warn","the Prokop package is gone and nothing lifted the kill-switch; removing its protection");
@@ -333,13 +326,8 @@ impl Switch<'_> {
     pub(super) fn watch(&self) -> Result<()> {
         let mut db = self.router.cursor()?;
         db.refresh("dhcp");
-        let owner = if self.router.standalone() {
-            // The mandatory companion can outlive an uninstall. Only the
-            // CLI belongs to the package whose policy the watcher protects.
-            PathBuf::from(prokop_bin())
-        } else {
-            self.router.lib.join("killswitch/runtime.uc")
-        };
+        // The package providing the CLI owns this policy.
+        let owner = PathBuf::from(prokop_bin());
         let mut health = Health {
             standby: self.chain().is_some_and(|s| standby(&s)),
             ..Health::default()

@@ -4,9 +4,9 @@
 # Prokop lists and compares them with that version; new snapshots record
 # prokop_version only.
 set -eu
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
-SCRIPT="$LIB/config/snapshots.uc"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+LIB="$ROOT/rust/src/router"
+SCRIPT=config/snapshots
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 
@@ -56,9 +56,9 @@ write('100_1', 100, { forkop_version: '1.0.26' });
 write('101_1', 101, { forkop_version: '1.0.26; rm -rf /' });
 JS
 
-ucode -L "$LIB" "$SCRIPT" list >"$WORK/list.json" || fail "listing Forkop snapshots failed"
-ucode -L "$LIB" "$SCRIPT" diff 100_1 >"$WORK/diff.json" || fail "a Forkop snapshot could not be compared"
-ucode -L "$LIB" "$SCRIPT" create manual >"$WORK/create.json" || fail "creating a snapshot failed"
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" list >"$WORK/list.json" || fail "listing Forkop snapshots failed"
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" diff 100_1 >"$WORK/diff.json" || fail "a Forkop snapshot could not be compared"
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual >"$WORK/create.json" || fail "creating a snapshot failed"
 
 node - "$WORK" <<'JS' || fail "snapshot versions"
 const fs = require('node:fs');

@@ -100,7 +100,7 @@ const fixtures = {
     kill_switch_dns_exempt: '1', excluded_source_ip_cidr: ['192.168.1.9'] }),
   killswitch_dns_exempt_kept: rule({ action: 'connection', ...routed, domain: 'example.com',
     kill_switch_dns_exempt: '1', excluded_source_ip_cidr: ['192.168.1.9'] }),
-  // Both flags as the CLI may spell them (core/common.uc bool_option).
+  // Both flags as the CLI may spell them (core/common bool_option).
   killswitch_spelled_yes: rule({ action: 'connection', ...routed, domain: 'example.com', kill_switch: 'yes',
     kill_switch_dns_exempt: 'on', excluded_source_ip_cidr: ['192.168.1.9'] }),
   killswitch_spelled_no: rule({ action: 'connection', ...routed, domain: 'example.com', kill_switch: 'true',
@@ -108,7 +108,7 @@ const fixtures = {
 };
 
 // UC-046: DNS rules with Built-in rule sets #2 (only the CLI or an older
-// editor could store them). validator.uc rejects any rule_set_with_subnets
+// editor could store them). validator rejects any rule_set_with_subnets
 // entry on a DNS rule.
 const dnsWithSecondary = {
   dns_rule_secondary_rule_sets: rule({ action: 'dns', dns_type: 'udp', dns_server: '1.1.1.1',

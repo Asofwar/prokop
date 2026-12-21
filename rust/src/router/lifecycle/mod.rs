@@ -45,7 +45,7 @@ struct Transition {
     nft_backup: String,
     nft_committed: bool,
     sb_backup: String,
-    dns_undo: &'static str,
+    dns_undo: network::DnsRollback,
     dpi_guard: bool,
     abandoned: bool,
     paused: bool,
@@ -200,7 +200,7 @@ impl<'a> Lifecycle<'a> {
         self.constants[key].as_str().unwrap_or_default()
     }
     fn cmd(&self, module: &str, args: &[&str]) -> Command {
-        let mut cmd = self.router.subcommand(module, args, self.local);
+        let mut cmd = self.router.module(module, args);
         cmd.envs(&self.vars)
             .env(
                 "PROKOP_NFT_BATCH_FILE",
@@ -317,6 +317,11 @@ impl<'a> Lifecycle<'a> {
                 self.refresh_after_start();
                 0
             }
+            #[cfg(feature = "test-fixtures")]
+            "ensure-secret-fixture" => {
+                self.ensure_secret();
+                0
+            }
             "reload-reason-fixture" => {
                 self.reload_reason_fixture(arg1, arg2);
                 0
@@ -329,7 +334,7 @@ impl<'a> Lifecycle<'a> {
             | "selector-saved-restore-fixture"
             | "selector-restore-pairs-fixture" => self.selector_action(mode, arg1, arg2),
             _ => {
-                eprintln!("Usage: service/lifecycle.uc <start|stop|reload|restart|main|enable|disable|dnsmasq-restore|uninstall> ...");
+                eprintln!("Usage: service/lifecycle <start|stop|reload|restart|main|enable|disable|dnsmasq-restore|uninstall> ...");
                 1
             }
         }

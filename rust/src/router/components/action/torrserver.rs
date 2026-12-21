@@ -148,7 +148,7 @@ impl Action<'_> {
     }
     fn ts_release(&self) -> Outcome<Value> {
         let arch = asset_arch(
-            arch::release(&read("/etc/openwrt_release"), "DISTRIB_ARCH").unwrap_or_default(),
+            arch::release(&arch::system_release(), "DISTRIB_ARCH").unwrap_or_default(),
             output("uname", &["-m"]).trim(),
         );
         if arch.is_empty() {

@@ -27,11 +27,11 @@ set -euo pipefail
 # divert no traffic, and the stop leaves them only when it cannot rewrite
 # the crontab (a full overlay), which no retry and no restart would change.
 #
-# full-uninstall.sh runs against a fixture root with an init.d, nft, ip and a
+# The native worker runs against a fixture root with an init.d, nft, ip and a
 # package manager that record what they are asked to do.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SCRIPT="$ROOT_DIR/prokop/files/usr/lib/full-uninstall.sh"
+CORE=$(realpath "${PROKOP_RUST_CORE:-$ROOT_DIR/rust/target/release/prokop-core}")
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -158,7 +158,7 @@ worker_settled() {
 }
 
 run_removal() {
-  PROKOP_UNINSTALL_ROOT="$ROOT" PATH="$ROOT/bin:$PATH" sh "$SCRIPT" start >"$ROOT/response"
+  PROKOP_UNINSTALL_ROOT="$ROOT" PATH="$ROOT/bin:$PATH" "$CORE" cli full_uninstall >"$ROOT/response"
   wait_until 60 worker_settled || fail "$CASE: the removal did not finish"
   LOG="$(cat "$ROOT"/tmp/prokop-uninstall.*/output.log)"
 }

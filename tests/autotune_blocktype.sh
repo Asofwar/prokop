@@ -2,13 +2,13 @@
 set -euo pipefail
 
 # DPI autotune diagnosis: the probe classifier's certificate, transfer-cut
-# and local-feature classes (autotune/probe.uc), the block type of a target
-# (autotune/blocktype.uc) and the diagnosis slice of a tuning run
-# (isolation.uc tune ... diag=1): an address-blocked target or a clock
+# and local-feature classes (autotune/probe), the block type of a target
+# (autotune/blocktype) and the diagnosis slice of a tuning run
+# (isolation tune ... diag=1): an address-blocked target or a clock
 # problem stops the run before any nfqws starts. Zapret2 candidates run
 # through nfqws2 with the same isolation and identity-checked cleanup.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
+LIB="$ROOT/rust/src/router"
 # shellcheck source=tests/helpers/autotune_stubs.sh
 . "$ROOT/tests/helpers/autotune_stubs.sh"
 # shellcheck source=tests/helpers/wait.sh
@@ -16,8 +16,8 @@ LIB="$ROOT/prokop/files/usr/lib"
 # shellcheck source=tests/helpers/case_groups.sh
 . "$ROOT/tests/helpers/case_groups.sh"
 
-tune() { ucode -L "$LIB" "$LIB/autotune/isolation.uc" tune example.com "$@" > "$WORK/out.json" || true; }
-classify() { ucode -L "$LIB" "$LIB/autotune/probe.uc" classify "$@" > "$WORK/c.json"; }
+tune() { "$PROKOP_RUST_CORE" router-v1 autotune/isolation "$LIB" tune example.com "$@" > "$WORK/out.json" || true; }
+classify() { "$PROKOP_RUST_CORE" router-v1 autotune/probe "$LIB" classify "$@" > "$WORK/c.json"; }
 no_nfqws_started() {
   json 'a.ok(!r.timeline.some((t) => t.step === "T2"), "nfqws started: " + JSON.stringify(r.timeline));' "$WORK/out.json"
   [ ! -s "$STUB_LOG/curl.seq" ] || ! grep -q '^46' "$STUB_LOG/curl.seq" || fail "$1: a candidate was probed"
@@ -50,44 +50,6 @@ classify 0 0.012 0.061 200 ""
 json 'a.equal(r.class, "success"); a.equal(r.cut_check, undefined);' "$WORK/c.json"
 ok "transfer cut: a short body after the handshake is cut, a full one passes, a short success is unverified"
 
-# --- block type (pure) ----------------------------------------------------
-cat > "$WORK/bt.uc" <<'UC'
-let bt = require("autotune.blocktype");
-let P = {
-    ok: { class: "success", connect: "ok", tls: "ok" },
-    cto: { class: "connect_timeout", connect: "timeout", tls: "not_attempted" },
-    rst: { class: "tcp_reset", connect: "ok", tls: "reset" },
-    tlsf: { class: "tls_failure", connect: "ok", tls: "failed" },
-    cut: { class: "transfer_cut", connect: "ok", tls: "ok" },
-    mism: { class: "cert_mismatch", connect: "ok", tls: "failed" },
-    clock: { class: "clock_problem", connect: "ok", tls: "failed" },
-    unsup: { class: "local_unsupported", connect: "not_attempted", tls: "not_attempted" },
-};
-let cases = [
-    [ "ok", null, null, null, "none" ],
-    [ "cto", "cto", null, null, "ip_block" ],
-    [ "cto", "ok", null, null, "unclear" ],
-    [ "rst", "ok", "rst", "rst", "sni_block" ],
-    [ "rst", "mism", "rst", "rst", "sni_block" ],
-    [ "rst", "rst", "rst", "rst", "tls_block" ],
-    [ "rst", "rst", "ok", "rst", "tls12_only" ],
-    [ "rst", "rst", "rst", "ok", "tls13_only" ],
-    [ "rst", "rst", "ok", "unsup", "tls_block" ],
-    [ "cut", null, null, null, "transfer_cut" ],
-    [ "mism", null, null, null, "cert_mismatch" ],
-    [ "clock", null, null, null, "clock_problem" ],
-    [ null, null, null, null, "unclear" ],
-];
-let out = [];
-for (let c in cases) {
-    let v = bt.verdict(P[c[0]], P[c[1]], P[c[2]], P[c[3]]);
-    push(out, { want: c[4], got: v.type, has: index(bt.TYPES, v.type) >= 0 });
-}
-print(sprintf("%J\n", { out, versions: [ bt.needs_versions(P.rst), bt.needs_versions(P.cto), bt.needs_versions(P.cut), bt.needs_versions(P.ok) ] }));
-UC
-ucode -L "$LIB" "$WORK/bt.uc" > "$WORK/bt.json"
-json 'for (const c of r.out) { a.equal(c.got, c.want); a.ok(c.has); } a.deepEqual(r.versions, [true, false, false, false]);' "$WORK/bt.json"
-ok "block type verdicts: ip, sni, tls, version, cut, certificate, clock"
 }
 
 cases_2() {
@@ -228,7 +190,7 @@ ok "the default Zapret2 list is its tier 1, within eight queues"
 # recorded process (pid + start time + command line), again and again.
 for round in 1 2 3; do
   reset_state; export CURL_STUB_SLEEP=2
-  ucode -L "$LIB" "$LIB/autotune/isolation.uc" tune example.com 3 192.0.2.53 z2_fake "" "provider=zapret2" > "$WORK/out.json" &
+  "$PROKOP_RUST_CORE" router-v1 autotune/isolation "$LIB" tune example.com 3 192.0.2.53 z2_fake "" "provider=zapret2" > "$WORK/out.json" &
   runner=$!
   wait_until 30 nfqws_running || fail "nfqws2 did not start (round $round)"
   kill -KILL "$runner"; wait "$runner" 2>/dev/null || true
@@ -238,7 +200,7 @@ for round in 1 2 3; do
   # Round 2: the run's own record of the command line is lost; the pidfile
   # and the run signature of nfqws2 still identify it.
   [ "$round" != 2 ] || rm -f "$PROKOP_AUTOTUNE_STATE_DIR/active.json"
-  ucode -L "$LIB" "$LIB/autotune/isolation.uc" cleanup > "$WORK/out.json" || true
+  "$PROKOP_RUST_CORE" router-v1 autotune/isolation "$LIB" cleanup > "$WORK/out.json" || true
   json 'a.equal(r.status, "clean", JSON.stringify(r)); a.ok(r.actions.some((x) => /^pidfile:(stopped|killed)$/.test(x)), r.actions);' "$WORK/out.json"
   kill -0 "$PROD_NFQWS" || fail "production stand-in signalled (round $round)"
   assert_clean "killed zapret2 tune round $round"
@@ -250,10 +212,10 @@ ok "a killed Zapret2 tune is recovered by the identity-checked cleanup (3 rounds
 for ticks in "" 1; do
   reset_state; mkdir -p "$PROKOP_AUTOTUNE_STATE_DIR"
   sleep 600 & victim=$!; FOREIGN_PIDS+=("$victim")
-  real_ticks="$(ucode -L "$LIB" -e 'print(require("core.process_identity").start_ticks(ARGV[0]))' "$victim")"
+  real_ticks="$("$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" identity "$victim" | cut -d" " -f1)"
   printf '%s\n%s\n' "$victim" "${ticks:-$real_ticks}" > "$PROKOP_AUTOTUNE_STATE_DIR/nfqws-4600.pid"
   printf '{"nfqws":[{"queue":4600,"argv":["%s","--qnum=4600","--fwmark=0x40000000"]}]}\n' "$ZAPRET2_NFQWS2_BIN" > "$PROKOP_AUTOTUNE_STATE_DIR/active.json"
-  ucode -L "$LIB" "$LIB/autotune/isolation.uc" cleanup > "$WORK/out.json" || true
+  "$PROKOP_RUST_CORE" router-v1 autotune/isolation "$LIB" cleanup > "$WORK/out.json" || true
   json 'a.equal(r.status, "clean"); a.ok(r.actions.includes("pidfile:stale"), r.actions);' "$WORK/out.json"
   kill -0 "$victim" || fail "cleanup killed an unrelated process recorded as nfqws2"
   kill "$victim"
@@ -262,10 +224,10 @@ done
 # An argv[0] outside nfqws/nfqws2 is never signalled, whatever the record says.
 reset_state; mkdir -p "$PROKOP_AUTOTUNE_STATE_DIR"
 sleep 600 & victim=$!; FOREIGN_PIDS+=("$victim")
-real_ticks="$(ucode -L "$LIB" -e 'print(require("core.process_identity").start_ticks(ARGV[0]))' "$victim")"
+real_ticks="$("$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" identity "$victim" | cut -d" " -f1)"
 printf '%s\n%s\n' "$victim" "$real_ticks" > "$PROKOP_AUTOTUNE_STATE_DIR/nfqws-4600.pid"
 printf '{"nfqws":[{"queue":4600,"argv":["%s","600"]}]}\n' "$(command -v sleep)" > "$PROKOP_AUTOTUNE_STATE_DIR/active.json"
-ucode -L "$LIB" "$LIB/autotune/isolation.uc" cleanup > "$WORK/out.json" || true
+"$PROKOP_RUST_CORE" router-v1 autotune/isolation "$LIB" cleanup > "$WORK/out.json" || true
 kill -0 "$victim" || fail "cleanup signalled a process recorded with a foreign binary"
 kill "$victim"
 assert_clean "foreign binary record"

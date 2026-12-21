@@ -29,8 +29,9 @@ pub(in crate::router::components::action) fn space_error(new: &[&str], old: &[&s
     }
     String::new()
 }
-fn archives(with_ru: bool, ext: &str) -> Vec<String> {
-    ["backend", "app", "i18n"][..if with_ru { 3 } else { 2 }]
+
+fn archives(ru: bool, ext: &str) -> Vec<String> {
+    ["core", "backend", "app", "i18n"][..if ru { 4 } else { 3 }]
         .iter()
         .map(|name| {
             recovery()
@@ -41,22 +42,25 @@ fn archives(with_ru: bool, ext: &str) -> Vec<String> {
         .collect()
 }
 fn clean() -> bool {
-    // Only remove files belonging to this operation, even with a custom directory.
     let dir = recovery();
     if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
         return !exists(&dir);
     }
-    for name in ["pending", "pending.new", "checksums"] {
+    for name in ["pending", "pending.new", "config", "checksums"] {
         remove_file(dir.join(name));
     }
     for ext in ["ipk", "apk"] {
         for file in archives(true, ext) {
-            remove_file(file);
+            remove_file(file)
         }
     }
     fs::remove_dir(dir).is_ok()
 }
-pub(super) struct Staged;
+pub(super) struct Staged {
+    hashes: Vec<String>,
+    config: String,
+    platform: Platform,
+}
 impl Drop for Staged {
     fn drop(&mut self) {
         if !exists(recovery().join("pending")) {
@@ -64,34 +68,69 @@ impl Drop for Staged {
         }
     }
 }
-fn correct(version: &str, installed: &str) -> bool {
-    installed == version
-        || installed
-            .strip_prefix(version)
-            .and_then(|r| r.strip_prefix("-r"))
-            .and_then(decimal)
-            .is_some()
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Pending {
+    previous: String,
+    next: String,
+    arch: String,
+    format: String,
+    ru: bool,
+    running: bool,
+    hashes: Vec<String>,
+    config: String,
 }
-fn refs(v: &[String]) -> Vec<&str> {
-    v.iter().map(String::as_str).collect()
+fn refs(files: &[String]) -> Vec<&str> {
+    files.iter().map(String::as_str).collect()
 }
-fn metadata() -> Outcome<(String, String, bool, Option<bool>)> {
-    const ERR: &str = "Prokop package-set recovery marker is invalid; manual recovery required";
-    let line = read(recovery().join("pending"));
-    let parts: Vec<_> = line.trim().split('\t').collect();
-    if !(3..=4).contains(&parts.len())
-        || parts[..2].iter().any(|s| arch::stable(s).is_none())
-        || parts[2..].iter().any(|s| !matches!(*s, "0" | "1"))
-    {
-        return Err(ERR.into());
+
+fn parse_installed(list: &str, apk: bool) -> Outcome<[String; 4]> {
+    let mut found: [String; 4] = Default::default();
+    for row in list.lines() {
+        let Some(first) = row.split_ascii_whitespace().next() else {
+            continue;
+        };
+        for (i, name) in PACKAGES.iter().enumerate() {
+            let value = if apk {
+                // 'prokop-core' and e.g. 'prokop-extra' are not 'prokop'.
+                first
+                    .strip_prefix(name)
+                    .and_then(|s| s.strip_prefix('-'))
+                    .filter(|v| v.as_bytes().first().is_some_and(u8::is_ascii_digit))
+                    .and_then(|v| v.split(':').next())
+            } else {
+                row.trim()
+                    .strip_prefix(name)
+                    .and_then(|s| s.strip_prefix(" - "))
+                    .and_then(|s| s.split_ascii_whitespace().next())
+            };
+            if let Some(version) = value {
+                if !found[i].is_empty() {
+                    return Err(format!(
+                        "Duplicate {name} version in installed package list"
+                    ));
+                }
+                found[i] = version.to_owned();
+                break;
+            }
+        }
     }
-    Ok((
-        parts[0].into(),
-        parts[1].into(),
-        parts[2] == "1",
-        parts.get(3).map(|s| *s == "1"),
-    ))
+    Ok(found)
 }
+
+#[test]
+fn release_components_are_distinct() {
+    let list="prokop-core-3.0.0_pre5-r1 arm {prokop}\nprokop-other-1-r1 arm [installed]\nprokop-3.0.0_pre5-r1:arm [installed]\nluci-app-prokop-3.0.0_pre5-r1 arm\n";
+    assert_eq!(
+        parse_installed(list, true).unwrap(),
+        ["3.0.0_pre5-r1", "3.0.0_pre5-r1", "3.0.0_pre5-r1", ""]
+    );
+    assert!(parse_installed(&list.repeat(2), true).is_err());
+    assert_eq!(
+        parse_installed("prokop-core - 3.0.0~dev5-1\nprokop - 2.37.0-1\n", false).unwrap(),
+        ["3.0.0~dev5-1", "2.37.0-1", "", ""]
+    );
+}
+
 impl Action<'_> {
     pub(in crate::router::components::action) fn set_cmd(
         &self,
@@ -104,6 +143,12 @@ impl Action<'_> {
         } else {
             Command::new("opkg")
         };
+        if self.offline {
+            cmd.env("PROKOP_INSTALL_OFFLINE", "1");
+            if self.apk {
+                cmd.arg("--no-network");
+            }
+        }
         if dry {
             cmd.arg(if self.apk { "--simulate" } else { "--noaction" });
         }
@@ -111,18 +156,63 @@ impl Action<'_> {
             cmd.args(["--allow-untrusted", "--force-overwrite"]);
         } else {
             cmd.args(["install", "--force-overwrite", "--force-downgrade"]);
-        }
-        if force {
-            cmd.arg("--force-reinstall");
+            if force {
+                cmd.arg("--force-reinstall");
+            }
         }
         cmd.args(files).stdin(Stdio::null());
+        if let Some(base) = self.constants["PROKOP_MIRROR_BASE_URL"].as_str() {
+            cmd.env("PROKOP_MIRROR_BASE_URL", base);
+        }
         cmd
     }
-    fn matches_set(&self, v: &str, ru: bool) -> bool {
-        PACKAGES[..if ru { 3 } else { 2 }]
-            .iter()
-            .all(|pkg| correct(v, &self.installed_version(pkg)))
+
+    /// Read a single package database snapshot. Separate queries can disagree
+    /// during a concurrent index refresh, and a failed lookup must never turn
+    /// an upgrade into a first installation without rollback files.
+    pub(in crate::router::components::action) fn installed_set(&self) -> Outcome<[String; 4]> {
+        let mut manager = if self.apk {
+            command("apk", &["list", "--installed"])
+        } else {
+            command("opkg", &["list-installed"])
+        };
+        if self.offline && self.apk {
+            manager.arg("--no-network");
+        }
+        for retry in 0..3 {
+            if retry > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            if let Some(list) = capture(&mut manager).filter(|s| !s.trim().is_empty()) {
+                return parse_installed(&list, self.apk);
+            }
+        }
+        Err(
+            "Could not read the installed package list. Retry after the package manager finishes"
+                .into(),
+        )
     }
+    pub(in crate::router::components::action) fn matches_set(&self, tag: &str, ru: bool) -> bool {
+        let Some(v) = Version::parse(tag) else {
+            return false;
+        };
+        let expected = v.internal(self.ext());
+        let Ok(versions) = self.installed_set() else {
+            return false;
+        };
+        versions.iter().enumerate().all(|(i, actual)| {
+            if i == 3 && !ru {
+                actual.is_empty()
+            } else {
+                actual == &expected
+            }
+        })
+    }
+    #[cfg(feature = "test-fixtures")]
+    pub(in crate::router::components::action) fn test_restore_service(&mut self) -> bool {
+        self.restore_service(true)
+    }
+
     fn restore_service(&mut self, was_running: bool) -> bool {
         let live = self.running_now();
         if !was_running {
@@ -135,134 +225,152 @@ impl Action<'_> {
             return true;
         }
         let Some(token) = service::after_stop() else {
-            info("Prokop was stopped by the user; the restored release is not started");
+            info("Prokop was stopped by the user during upgrade");
             return true;
         };
         self.clear_marker();
         self.start_wait("start", &token) || service::after_stop().is_none()
     }
-    fn finish_set(&mut self, state: Option<bool>) -> Outcome<()> {
-        let was_running=state.ok_or("Prokop package-set service state is unknown; recovery archives retained for manual recovery")?;
-        if !self.restore_service(was_running) {
-            return Err(format!("Prokop package-set service state could not be restored; recovery archives retained in {}",recovery().display()));
-        }
-        if !clean() {
-            return Err("Prokop package-set recovery metadata could not be cleared".into());
-        }
+    fn finish_set(&mut self) -> Outcome<()> {
         self.upgrading = false;
-        Ok(())
+        if clean() {
+            Ok(())
+        } else {
+            Err("Could not remove recovery files".into())
+        }
     }
-    pub(in crate::router::components::action) fn recover_opkg(&mut self) -> Outcome<()> {
-        let (prev, next, ru, state) = metadata()?;
-        if !self.matches_set(&next, ru) && !self.matches_set(&prev, ru) {
-            let mut files = archives(ru, self.ext());
-            if size(&files[0]) == 0 {
-                files = archives(ru, "ipk")
-            }
-            if files
+    pub(in crate::router::components::action) fn recover_set(&mut self) -> Outcome<()> {
+        // An uncommitted change, including an interrupted service start,
+        // is always rolled back. Never start an inconsistent package set.
+        // All previous packages have already been staged. During recovery
+        // DNS or the uplink may still be down, including after a reboot.
+        self.offline = true;
+        self.upgrading = false;
+        let dir = recovery();
+        let platform = Platform::detect(self.ext())?;
+        let pending: Pending = serde_json::from_str(&read(dir.join("pending")))
+            .map_err(|_| "Invalid package-set recovery marker")?;
+        let previous = &pending.previous;
+        let files = archives(pending.ru, self.ext());
+        if pending.format != self.ext()
+            || pending.arch != platform.arch
+            || Version::parse(previous).is_none()
+            || Version::parse(&pending.next).is_none()
+            || pending.hashes.len() != files.len()
+            || !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir())
+        {
+            return Err("Recovery set is incompatible with this router".into());
+        }
+        let intact = |path: &str, hash: &str| {
+            check_hash(hash)
+                && fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0)
+                && sha256(path) == hash
+        };
+        let config = dir.join("config");
+        if !intact(&config.to_string_lossy(), &pending.config)
+            || files
                 .iter()
-                .any(|p| !fs::symlink_metadata(p).is_ok_and(|m| m.is_file() && m.len() > 0))
-            {
-                return Err(
-                    "Prokop package-set recovery archive is missing; manual recovery required"
-                        .into(),
-                );
+                .zip(&pending.hashes)
+                .any(|(f, h)| !intact(f, h))
+        {
+            return Err("Package-set recovery checksum mismatch. Recovery files retained".into());
+        }
+        if self.running_now() {
+            self.stop_for_upgrade()?;
+            self.upgrading = false;
+        }
+        if !pending.ru && !self.installed_set()?[3].is_empty() {
+            let mut cmd = if self.apk {
+                command("apk", &["del", PACKAGES[3]])
+            } else {
+                command("opkg", &["remove", PACKAGES[3]])
+            };
+            if self.apk && self.offline {
+                cmd.arg("--no-network");
             }
-            let hashes = recovery().join("checksums");
-            // Older releases had no digest sidecar. New transactions check
-            // every archive again after a power loss, before modifying opkg.
-            if exists(&hashes) {
-                let sums = read(hashes);
-                if sums.lines().count() != files.len()
-                    || sums
-                        .lines()
-                        .zip(&files)
-                        .any(|(hash, path)| !check_hash(hash) || sha256(path) != hash)
-                {
-                    return Err("Prokop package-set recovery archive checksum mismatch; manual recovery required".into());
-                }
-            }
-            let mut restored = true;
-            for f in files.iter().rev() {
-                restored &= self.logged(
-                    &format!("Restoring Prokop release package {}", process::base(f)),
-                    &mut self.set_cmd(&[f], false, true),
-                );
-            }
-            if !restored || !self.matches_set(&prev, ru) {
-                return Err(format!(
-                    "Prokop package-set rollback failed; recovery archives retained in {}",
-                    recovery().display()
-                ));
+            if !self.logged("Removing added translation", &mut cmd) {
+                return Err("Could not revert translation".into());
             }
         }
-        self.finish_set(state)
+        if !self.matches_set(previous, pending.ru)
+            && !self.logged(
+                "Restoring Prokop package set",
+                &mut self.set_cmd(&refs(&files), false, true),
+            )
+        {
+            return Err(format!(
+                "Package rollback failed. Recovery files retained in {}",
+                dir.display()
+            ));
+        }
+        if !self.matches_set(previous, pending.ru) {
+            return Err("Installed versions differ after rollback".into());
+        }
+        let bytes = fs::read(&config).map_err(|e| e.to_string())?;
+        if sha256(&config_file()) != pending.config {
+            durable(config_file(), &bytes, 0o600).map_err(|e| e.to_string())?;
+        }
+        if !self.restore_service(pending.running) {
+            return Err("Service state could not be restored. Recovery files retained".into());
+        }
+        self.finish_set()
     }
-    pub(super) fn prepare_set(&mut self, current: &str, files: &[String]) -> Outcome<Staged> {
+    pub(super) fn prepare_set(
+        &mut self,
+        current: &str,
+        files: &[String],
+        previous: &[String],
+    ) -> Outcome<Staged> {
         let dir = recovery();
-        let ru = files.len() == 3;
+        let ru = previous.len() == 4;
         if exists(dir.join("pending")) {
-            return Err(
-                "Prokop package-set recovery is pending; a fresh component action is required"
-                    .into(),
-            );
+            return Err("Package recovery is pending".into());
         }
         if !self.matches_set(current, ru) {
-            return Err(
-                "Installed Prokop package versions are inconsistent; automatic upgrade refused"
-                    .into(),
-            );
+            return Err("Installed Prokop package versions are inconsistent".into());
         }
-        let previous = self
-            .previous(current, ru)
-            .ok_or_else(|| self.unpublished(current))?;
+        let platform = Platform::detect(self.ext())?;
+        let budget = space_error(&refs(files), &refs(previous));
+        if !budget.is_empty() {
+            return Err(budget);
+        }
         if !clean() {
-            return Err("Failed to clear incomplete Prokop package-set staging".into());
+            return Err("Failed to clear incomplete package staging".into());
         }
-        ensure_parent(&dir).map_err(|_| "Failed to prepare Prokop package-set recovery storage")?;
+        ensure_parent(&dir).map_err(|_| "Cannot create package-set directory")?;
         fs::DirBuilder::new()
             .mode(0o700)
             .create(&dir)
-            .map_err(|_| "Failed to reserve Prokop package-set recovery storage")?;
-        let staged = Staged;
+            .map_err(|_| "Cannot reserve package-set directory")?;
+        let mut staged = Staged {
+            platform,
+            hashes: vec![],
+            config: String::new(),
+        };
         let old = archives(ru, self.ext());
-        let mut sums = String::new();
-        for (i, (asset, path)) in previous.iter().zip(&old).enumerate() {
-            if !self.download(
-                &asset.url,
-                path,
-                &asset.name,
-                asset.size,
-                i + 1,
-                previous.len(),
-            ) {
-                return Err(
-                    "Failed to stage previous Prokop release packages; automatic upgrade refused"
-                        .into(),
-                );
+        let save = |from: &str, to: &Path| -> Outcome {
+            fs::copy(from, to).map_err(|e| e.to_string())?;
+            fs::File::open(to)
+                .and_then(|f| f.sync_all())
+                .map_err(|e| e.to_string())?;
+            let hash = sha256(&to.to_string_lossy());
+            if hash.is_empty() || hash != sha256(from) {
+                return Err("Staged rollback file differs from source".into());
             }
-            let hash = sha256(path);
-            if hash.is_empty() || (!asset.hash.is_empty() && hash != asset.hash) {
-                return Err(format!("Previous Prokop release package checksum mismatch for {}; automatic upgrade refused",asset.name));
-            }
-            sums.push_str(&hash);
-            sums.push('\n');
+            Ok(hash)
+        };
+        for (src, dest) in previous.iter().zip(&old) {
+            staged.hashes.push(save(src, Path::new(dest))?);
         }
-        replace(&dir.join("checksums"), sums.as_bytes(), 0o600)
-            .map_err(|_| "Failed to save recovery checksums")?;
-        let (new, old) = (refs(files), refs(&old));
+        staged.config = save(&config_file(), &dir.join("config"))?;
         if !self.logged(
             "Checking new Prokop package set",
-            &mut self.set_cmd(&new, true, false),
+            &mut self.set_cmd(&refs(files), true, false),
         ) || !self.logged(
             "Checking previous Prokop package set",
-            &mut self.set_cmd(&old, true, true),
+            &mut self.set_cmd(&refs(&old), true, true),
         ) {
-            return Err("Prokop package-set preflight failed; automatic upgrade refused".into());
-        }
-        let budget = space_error(&new, &old);
-        if !budget.is_empty() {
-            return Err(budget);
+            return Err("Prokop package-set preflight failed before stop".into());
         }
         Ok(staged)
     }
@@ -271,46 +379,49 @@ impl Action<'_> {
         current: &str,
         next: &str,
         files: &[String],
+        ru: bool,
+        stage: &Staged,
     ) -> Outcome<()> {
-        let ru = files.len() == 3;
-        let data = format!("{current}\t{next}\t{}\t{}\n", bit(ru), bit(self.running));
         let dir = recovery();
+        let pending = Pending {
+            previous: current.into(),
+            next: next.into(),
+            arch: stage.platform.arch.clone(),
+            format: self.ext().into(),
+            ru,
+            running: self.running,
+            hashes: stage.hashes.clone(),
+            config: stage.config.clone(),
+        };
+        let data = serde_json::to_vec(&pending).map_err(|e| e.to_string())?;
+        if sha256(&config_file()) != stage.config {
+            return Err("Configuration changed during preflight".into());
+        }
         publish(
             &dir.join("pending"),
             &dir.join("pending.new"),
-            data.as_bytes(),
+            &data,
             0o600,
             true,
         )
-        .map_err(|_| "Failed to record Prokop package-set recovery state")?;
-        let done = if self.apk {
-            let mut ordered = refs(files);
-            ordered.rotate_left(1);
-            self.logged(
-                "Installing Prokop release packages",
-                &mut self.set_cmd(&ordered, false, false),
-            )
-        } else {
-            files.iter().all(|file| {
-                self.logged(
-                    &format!("Installing Prokop release package {}", process::base(file)),
-                    &mut self.set_cmd(&[file], false, false),
-                )
-            })
-        };
-        if self.matches_set(next, ru) {
-            self.finish_set(Some(self.running))?;
-            if !done {
-                return Err(
-                    "OPKG reported an error after the complete Prokop package set was installed"
-                        .into(),
-                );
-            }
-            return Ok(());
+        .map_err(|_| "Failed to record package-set recovery state")?;
+        self.stage("stop");
+        if let Err(e) = self.stop_for_upgrade() {
+            clean();
+            return Err(e);
         }
-        warn("Prokop package-set upgrade failed; restoring previous release");
+        self.stage("install");
+        let done = self.logged(
+            "Installing Prokop package set",
+            &mut self.set_cmd(&refs(files), false, false),
+        );
+        self.stage("check");
+        if done && self.matches_set(next, files.len() == 4) && self.restore_service(self.running) {
+            return self.finish_set();
+        }
+        warn("Installation or startup failed. Restoring previous release");
         self.stage("rollback");
-        self.recover_opkg()?;
-        Err("Prokop package-set upgrade failed; previous release restored".into())
+        self.recover_set()?;
+        Err("Prokop upgrade failed. Previous release and configuration restored".into())
     }
 }

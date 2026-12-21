@@ -277,7 +277,6 @@ pub(super) fn action(router: &Router, mode: &str, list: &str, dirs: Paths) -> Re
     let worker = process::Worker::new(
         router,
         MODULE,
-        "PROKOP_SUBSCRIPTION_CACHE_UC",
         "PROKOP_SUBSCRIPTION_BOOTSTRAP_RETRY_PID_FILE",
         "subscription-bootstrap-retry.pid",
     );

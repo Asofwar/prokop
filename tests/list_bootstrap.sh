@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -46,11 +46,11 @@ bootstrap_cmd() {
     PROKOP_RUNTIME_LIST_GENERATION_DIR="$case_dir/generation" \
     PROKOP_PERSISTENT_LIST_CACHE_AVAILABLE_BYTES=0 \
     PROKOP_SERVICE_INIT="$WORK_DIR/bin/init-prokop" \
-    ucode -L "$PROKOP_LIB" "$PROKOP_LIB/components/updates.uc" "$@"
+    "$PROKOP_RUST_CORE" router-v1 components/updates "$PROKOP_LIB" "$@"
 }
 
-# The lock and its owner go through service/state.uc (core/runtime_lock.uc).
-state() { ucode -L "$PROKOP_LIB" "$PROKOP_LIB/service/state.uc" "$@"; }
+# The lock and its owner go through service/state (core/runtime_lock).
+state() { "$PROKOP_RUST_CORE" router-v1 service/state "$PROKOP_LIB" "$@"; }
 
 for bootstrap_fail in 0 1; do
   case_dir="$WORK_DIR/case-$bootstrap_fail"

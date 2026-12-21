@@ -39,7 +39,7 @@ export ZAPRET_NFQWS_BIN="$WORK/bin/nfqws"
 export ZAPRET_CHILD_PID_DIR="$WORK/child-pid"
 export NFT_STATE="$WORK/nft" STUB_LOG="$WORK/log"
 export PATH="$WORK/bin:$PATH"
-# A clock NTP synchronized this boot (core/clock.uc), whatever the host runs.
+# A clock NTP synchronized this boot (clock state), whatever the host runs.
 export PROKOP_CLOCK_MARKER="$WORK/time-synced" PROKOP_CLOCK_PROC="$WORK/clock-proc" PROKOP_CLOCK_SYSTEM_CONFIG="$WORK/clock-system"
 printf 'stratum=2\nat=%s\naction=stratum\n' "$(date +%s)" > "$PROKOP_CLOCK_MARKER"
 PROD_QUEUE_LINE=" 4000  29676     0 2 65531     0     0       51  1"
@@ -369,7 +369,7 @@ try {'"$1"'} catch (e) { console.error("result: status=%s reason=%s", r && r.sta
 
 # Production stand-ins that must survive every scenario untouched.
 sleep 600 & PROD_NFQWS=$!; disown; FOREIGN_PIDS+=("$PROD_NFQWS")
-ucode -L "$LIB" "$LIB/core/pidfile_cli.uc" record "$PROD_NFQWS" "$WORK/child-pid/WardogsGame.pid"
+"$PROKOP_RUST_CORE" router-v1 "core/pidfile_cli" "$LIB" record "$PROD_NFQWS" "$WORK/child-pid/WardogsGame.pid"
 # The ProkopTable listing (hashed and contract-checked by the run) as the
 # production part of the current terse ruleset.
 production_from_ruleset() {
@@ -423,7 +423,7 @@ reset_state() {
   cp "$FIXTURES/iprule.json" "$NFT_STATE/iprule.json"
   production_from_ruleset
 }
-iso() { ucode -L "$LIB" "$LIB/autotune/isolation.uc" "$@" > "$WORK/out.json" || true; }
+iso() { "$PROKOP_RUST_CORE" router-v1 "autotune/isolation" "$LIB" "$@" > "$WORK/out.json" || true; }
 run_probe() { iso run "$1" example.com "${2:-3}" 192.0.2.53; }
 assert_clean() {
   [ ! -e "$NFT_STATE/tables/ProkopAutotuneProbe" ] || fail "$1: temporary table left behind"

@@ -19,9 +19,9 @@ set -euo pipefail
 # running, and its restart counts as an explicit start; so does a runtime
 # that runs across an upgrade whose previous version kept no record.
 #
-# The init.d script (behind an rc.common stand-in), service/initd.uc,
-# config/snapshots.uc, the final reload of components/updates.uc and
-# service/package.uc are real. The Prokop runtime (`prokop` start, stop,
+# The init.d script (behind an rc.common stand-in), service/initd,
+# config/snapshots, the final reload of components/updates and
+# service/package are real. The Prokop runtime (`prokop` start, stop,
 # reload, get_status), the restore guard, the validator, health and the UI
 # are modelled. A reboot empties the modelled /var/run and takes the runtime
 # down; the configuration, the snapshots and /etc/rc.d survive it.
@@ -29,8 +29,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT/tests/helpers/owned_processes.sh"
-LIB="$ROOT/prokop/files/usr/lib"
-REAL_UCODE="$(command -v ucode)"
+LIB="$ROOT/rust/src/router"
 WORK="$(mktemp -d)"
 holder=
 trap '[ -z "$holder" ] || owned_kill TERM "$holder" || true; rm -rf "$WORK"' EXIT
@@ -47,7 +46,7 @@ fail() {
 }
 
 mkdir -p "$WORK/bin" "$STATE" "$RUN/prokop" "$ETC/config" "$ETC/rc.d" "$WORK/proc"
-export STATE REAL_UCODE TEST_LIB="$LIB" REAL_INITD="$ROOT/prokop/files/etc/init.d/prokop"
+export STATE PROKOP_RUST_CORE TEST_LIB="$LIB" REAL_INITD="$ROOT/prokop/files/etc/init.d/prokop"
 export PATH="$WORK/bin:$PATH"
 export TMPDIR="$WORK"
 export PROKOP_LIB="$LIB" PROKOP_BIN="$WORK/bin/prokop"
@@ -67,11 +66,11 @@ export PROKOP_LIST_UPDATE_RELOAD_FILE="$RUN/prokop/list-update.reload"
 export PROKOP_RULESET_REFRESH_AFTER_LIST_FILE="$RUN/prokop/ruleset-refresh-after-list"
 export PROKOP_INTERNAL_CONFIG_TRIGGER_GUARD="$RUN/prokop.internal-config-change"
 export PROKOP_RELOAD_COMMAND="$WORK/init.d" PROKOP_SERVICE_INIT="$WORK/init.d" PROKOP_INIT="$WORK/init.d"
-# service/package.uc: the hand-off lives in /tmp, which a reboot empties too.
+# service/package: the hand-off lives in /tmp, which a reboot empties too.
 export PROKOP_PACKAGE_UPGRADE_STATE="$RUN/prokop-package-was-running"
 export PROKOP_CONFIG_PATH="$ETC/config/prokop" PROKOP_DEFAULT_CONFIG_PATH="$ETC/config/prokop"
 export PROKOP_RT_TABLES="$WORK/rt_tables" PROKOP_PROC_DIR="$WORK/proc"
-export PROKOP_DNS_APPLY_UC="$WORK/missing-dns-apply.uc"
+export PROKOP_DNS_APPLY_MODULE="$WORK/missing-dns-apply"
 export PROKOP_SING_BOX_INIT="$WORK/missing-sing-box-init" PROKOP_SING_BOX_BIN="$WORK/missing-sing-box"
 export PROKOP_SING_BOX_CRONET="$WORK/missing-cronet"
 export PROKOP_COMPONENT_UPDATE_CHECK_CACHE_DIR="$RUN/prokop/component-update-checks"
@@ -94,24 +93,25 @@ EOF
 . "$ROOT/tests/helpers/migrated_config.sh"
 migrated_settings_state "$LIB" "$WORK" >>"$WORK/uci.state" || fail "could not describe a migrated configuration"
 
-# ucode: the restore guard, the validator, health and the UI are modelled;
+# Rust: the restore guard, the validator, health and the UI are modelled;
 # everything else is the real code.
-cat >"$WORK/bin/ucode" <<'STUB'
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat >"$WORK/bin/peer" <<'STUB'
 #!/bin/sh
-case "${3:-}" in
-  */nft/apply.uc)
+case "${2:-}" in
+  nft/apply)
     case "$4" in
       ensure-dpi-transition-guard) echo valid > "$STATE/guard" ;;
       remove-dpi-transition-guard) echo absent > "$STATE/guard" ;;
       dpi-transition-guard-state) cat "$STATE/guard" ;;
     esac
     exit 0 ;;
-  */config/validator.uc) exit 0 ;;
-  */diagnostics/health.uc) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
-  */service/ui.uc|*/dns/apply.uc) exit 0 ;;
-  */singbox/ruleset_cache.uc) exit 1 ;;
+  config/validator) exit 0 ;;
+  diagnostics/health) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
+  service/ui|dns/apply) exit 0 ;;
+  singbox/ruleset_cache) exit 1 ;;
 esac
-exec "$REAL_UCODE" "$@"
+exec "$PROKOP_RUST_CORE" "$@"
 STUB
 # prokop: the runtime. A reload repairs a runtime that is down, as the
 # lifecycle does once init.d lets it run (its own gate under reload.lock:
@@ -144,8 +144,8 @@ cat >"$WORK/init.d" <<'STUB'
 action="$1"; shift
 initscript="$REAL_INITD"
 . "$REAL_INITD"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 PROKOP_LIB="$TEST_LIB"
-PROKOP_INITD_UC="$TEST_LIB/service/initd.uc"
 echo "init.d-$action:${1:-}" >> "$STATE/events"
 case "$action" in
   boot|start) start_service "$@" ;;
@@ -158,11 +158,11 @@ case "$action" in
 esac
 STUB
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\n' "$STATE/syslog" >"$WORK/bin/logger"
-chmod +x "$WORK/bin/ucode" "$WORK/bin/prokop" "$WORK/init.d" "$WORK/bin/logger"
+chmod +x "$WORK/bin/peer" "$WORK/bin/prokop" "$WORK/init.d" "$WORK/bin/logger"
 
 config() { printf "config settings 'settings'\n option dns_server '1.1.1.1'\n option marker '%s'\n" "$1" >"$PROKOP_CONFIG_FILE"; }
 field() { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=r[process.argv[2]];console.log(v===undefined?"":v)' "$1" "$2"; }
-snap() { "$REAL_UCODE" -L "$LIB" "$LIB/config/snapshots.uc" "$@"; }
+snap() { "$PROKOP_RUST_CORE" router-v1 "config/snapshots" "$LIB" "$@"; }
 snap_id() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))'; }
 lkg() { cat "$PROKOP_SNAPSHOT_DIR/last-known-working" 2>/dev/null || true; }
 marker() { grep -o "marker '[a-z]*'" "$PROKOP_CONFIG_FILE"; }
@@ -251,7 +251,7 @@ no_event '^runtime-reload:' || fail "the autotune apply started a Prokop that wa
 # 1d. A list update commits its generation; its final reload does not start
 #     Prokop, and the generation stays marked for the next start.
 list_update_finish() {
-  "$REAL_UCODE" -L "$LIB" "$LIB/components/updates.uc" finish-list-update-fixture 0 1 1 >/dev/null 2>&1
+  "$PROKOP_RUST_CORE" router-v1 "components/updates" "$LIB" finish-list-update-fixture 0 1 1 >/dev/null 2>&1
 }
 clear_events
 rm -f "$PROKOP_LIST_UPDATE_RELOAD_FILE"
@@ -347,11 +347,11 @@ rm -f "$ETC/rc.d/S99prokop"
 hold_reload_lock() {
   sleep 300 &
   holder=$!
-  "$REAL_UCODE" -L "$LIB" -e 'exit(require("core.runtime_lock").acquire(ARGV[0], ARGV[1]) ? 0 : 1);' \
+  "$PROKOP_RUST_CORE" router-v1 service/state "$LIB" acquire-runtime-dir-lock \
     "$PROKOP_RELOAD_LOCK_DIR" "$holder" || fail "fixture: could not hold reload.lock"
 }
 release_reload_lock() {
-  "$REAL_UCODE" -L "$LIB" -e 'exit(require("core.runtime_lock").release(ARGV[0], ARGV[1]) ? 0 : 1);' \
+  "$PROKOP_RUST_CORE" router-v1 service/state "$LIB" release-runtime-dir-lock \
     "$PROKOP_RELOAD_LOCK_DIR" "$holder" || fail "fixture: could not release reload.lock"
   owned_kill TERM "$holder" || true
   wait "$holder" 2>/dev/null || true
@@ -433,11 +433,11 @@ no_event '^runtime-reload:' || fail "a reload started Prokop after the user's st
 printf '100 main\n105 prokop\n' >"$PROKOP_RT_TABLES"
 reboot
 echo up >"$STATE/runtime"
-"$REAL_UCODE" -L "$LIB" "$LIB/service/package.uc" prerm upgrade || fail "prerm of the upgrade failed"
+"$PROKOP_RUST_CORE" router-v1 "service/package" "$LIB" prerm upgrade || fail "prerm of the upgrade failed"
 [ -e "$PROKOP_PACKAGE_UPGRADE_STATE" ] || fail "prerm did not hand the restart of the running Prokop to postinst"
 [ "$(runtime)" = down ] || fail "fixture: prerm did not stop Prokop"
 clear_events
-"$REAL_UCODE" -L "$LIB" "$LIB/service/package.uc" postinst || fail "postinst of the upgrade failed"
+"$PROKOP_RUST_CORE" router-v1 "service/package" "$LIB" postinst || fail "postinst of the upgrade failed"
 has_event '^runtime-start:' || fail "postinst did not start Prokop again"
 [ "$(runtime)" = up ] || fail "Prokop does not run after the upgrade"
 [ -e "$START_RECORD" ] || fail "the restart after the upgrade was not recorded as an explicit start"
@@ -451,7 +451,7 @@ has_event '^runtime-reload:' || fail "a reload did not repair a runtime that wen
 #     postinst records it, so a crash is still repaired.
 reboot
 echo up >"$STATE/runtime"
-"$REAL_UCODE" -L "$LIB" "$LIB/service/package.uc" postinst || fail "postinst without a hand-off failed"
+"$PROKOP_RUST_CORE" router-v1 "service/package" "$LIB" postinst || fail "postinst without a hand-off failed"
 [ -e "$START_RECORD" ] || fail "postinst did not record the running Prokop as explicitly started"
 crash
 initd reload "" >/dev/null || fail "the reload after a crash following the upgrade failed"
@@ -460,10 +460,10 @@ has_event '^runtime-reload:' || fail "a reload did not repair the runtime that r
 # 5c. An upgrade of a Prokop that was not started since boot starts nothing
 #     and records no start: it stays not started.
 reboot
-"$REAL_UCODE" -L "$LIB" "$LIB/service/package.uc" prerm upgrade || fail "prerm of a Prokop not started failed"
+"$PROKOP_RUST_CORE" router-v1 "service/package" "$LIB" prerm upgrade || fail "prerm of a Prokop not started failed"
 [ ! -e "$PROKOP_PACKAGE_UPGRADE_STATE" ] || fail "prerm handed a restart of a Prokop that was not running to postinst"
 clear_events
-"$REAL_UCODE" -L "$LIB" "$LIB/service/package.uc" postinst || fail "postinst of a Prokop not started failed"
+"$PROKOP_RUST_CORE" router-v1 "service/package" "$LIB" postinst || fail "postinst of a Prokop not started failed"
 no_event '^runtime-start:' || fail "the upgrade started a Prokop that was not started since boot"
 [ ! -e "$START_RECORD" ] || fail "the upgrade recorded a start of a Prokop that was not started since boot"
 initd reload "" >/dev/null || fail "the reload after the upgrade failed"
@@ -475,11 +475,11 @@ no_event '^runtime-reload:' || fail "a reload after the upgrade started a Prokop
 reboot
 initd start >/dev/null || fail "the start before the removal failed: $(cat "$WORK/init.d.err")"
 [ -e "$START_RECORD" ] || fail "fixture: the start before the removal was not recorded"
-"$REAL_UCODE" -L "$LIB" "$LIB/service/package.uc" prerm remove || fail "prerm of the removal failed"
+"$PROKOP_RUST_CORE" router-v1 "service/package" "$LIB" prerm remove || fail "prerm of the removal failed"
 [ "$(runtime)" = down ] || fail "fixture: prerm of the removal did not stop Prokop"
 [ ! -e "$START_RECORD" ] || fail "the removal of the package kept the record of an explicit start"
 clear_events
-"$REAL_UCODE" -L "$LIB" "$LIB/service/package.uc" postinst || fail "postinst of the reinstall failed"
+"$PROKOP_RUST_CORE" router-v1 "service/package" "$LIB" postinst || fail "postinst of the reinstall failed"
 no_event '^runtime-start:' || fail "the reinstall started Prokop"
 [ ! -e "$START_RECORD" ] || fail "the reinstall recorded an explicit start"
 initd reload "" >/dev/null || fail "the reload after the reinstall failed"

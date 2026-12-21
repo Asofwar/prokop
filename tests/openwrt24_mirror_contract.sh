@@ -38,9 +38,8 @@ grep -Fq 'rockchip/armv8 aarch64_generic' "$PLATFORMS" ||
 grep -Fq 'EnvironmentFile=-/etc/default/prokop-openwrt-mirror' "$SERVICE" ||
   fail "OpenWrt mirror service does not load its optional environment file"
 
-for package in prokop luci-app-prokop luci-i18n-prokop-ru; do
-  grep -Fq "${package}_\$VERSION.ipk" "$PUBLISH" ||
-    fail "release metadata does not publish $package IPK"
-done
+grep -Fq -- '--unpack' "$PUBLISH" || fail "missing verified bundle extraction"
+grep -Fq 'x86_64 aarch64_cortex-a53' "$PUBLISH" || fail "missing architecture-specific feeds"
+grep -Fq 'mkndx' "$PUBLISH" || fail "APK feed is not signed"
 
 printf 'OpenWrt 24 mirror contract tests passed\n'

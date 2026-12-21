@@ -5,15 +5,15 @@ set -euo pipefail
 # expired subscription ("Subscription expired", address 0.0.0.0 or ::, any
 # all-zero spelling) are dropped in every format and counted as placeholders
 # in the parse losses, so the import summary says why. Loopback stays: it may
-# be a real local server. subscription/parser.uc runs for real.
+# be a real local server. subscription/parser runs for real.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-PARSER="$LIB/subscription/parser.uc"
+LIB="$ROOT_DIR/rust/src/router"
+PARSER=subscription/parser
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
-parse() { ucode -L "$LIB" "$PARSER" "$@"; }
+parse() { "$PROKOP_RUST_CORE" router-v1 "$PARSER" "$LIB" "$@"; }
 uuid=00000000-0000-4000-8000-000000000060
 b64() { printf '%s' "$1" | base64 -w0; }
 
@@ -83,15 +83,12 @@ parse normalize-content "$WORK/xray.json" "$WORK/xray-out.json" || fail "the Xra
 # A subscription of placeholders only is refused (the last working cache
 # stays) and the module tells the cache why.
 printf 'vless://%s@0.0.0.0:443?security=tls#Expired\n' "$uuid" >"$WORK/only.txt"
-cat >"$WORK/only.uc" <<'UC'
-let p = require("subscription.parser");
-if (p.normalize_content_validated(ARGV[0], ARGV[1])) exit(1);
-print(p.normalized_placeholders_only(), "\n");
-UC
-ucode -L "$LIB" "$WORK/only.uc" "$WORK/only.txt" "$WORK/only.json" >"$WORK/only.out" ||
+if "$PROKOP_RUST_CORE" router-v1 subscription/parser "$LIB" normalize-content-validated "$WORK/only.txt" "$WORK/only.json"; then
   fail "a subscription of placeholders only was accepted"
-[ "$(cat "$WORK/only.out")" = 1 ] || fail "placeholders-only count: $(cat "$WORK/only.out")"
-grep -Fq 'returned only' "$LIB/subscription/cache.uc" || fail "the cache does not log a placeholders-only subscription"
+fi
+"$PROKOP_RUST_CORE" normalize-v1 validated 16777216 "$WORK/only.txt" >"$WORK/only.out"
+grep -Eq '^done 0 [0-9]+ 1 0$' "$WORK/only.out" || fail "placeholders-only count: $(cat "$WORK/only.out")"
+grep -Fq 'returned only' "$LIB/subscriptions/update.rs" || fail "no placeholders-only warning"
 
 # A manual link to a placeholder is skipped with that reason.
 cat >"$WORK/manual.json" <<JSON
@@ -101,7 +98,7 @@ cat >"$WORK/manual.json" <<JSON
 JSON
 mkdir -p "$WORK/subs"
 TMP_SUBSCRIPTION_FOLDER="$WORK/subs" PROKOP_SECTION_CACHE_DIR="$WORK/sc" \
-  ucode -L "$LIB" "$LIB/singbox/generator.uc" generate-config-fixture "$WORK/manual.json" "$WORK/gen.json" 127.0.0.1 0 \
+  "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" generate-config-fixture "$WORK/manual.json" "$WORK/gen.json" 127.0.0.1 0 \
   2>"$WORK/gen.err" || fail "the manual configuration was not generated: $(cat "$WORK/gen.err")"
 grep -Fq "its server address is 0.0.0.0 or ::" "$WORK/gen.err" || fail "manual placeholder reason: $(cat "$WORK/gen.err")"
 jq -e '[.outbounds[] | select(.type=="trojan")] | length == 1 and .[0].server == "example.com"' "$WORK/gen.json" >/dev/null ||

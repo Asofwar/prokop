@@ -1,12 +1,11 @@
 use super::*;
 pub(super) mod apply;
 mod groups;
-mod interrupt;
 pub(super) mod isolation;
 pub(super) mod manager;
 mod policy;
 mod watch;
-use interrupt::Interrupt;
+use super::interrupt::Interrupt;
 pub(super) mod catalog;
 pub(super) mod contract;
 pub(super) mod guard;

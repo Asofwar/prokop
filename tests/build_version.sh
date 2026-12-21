@@ -1,43 +1,42 @@
 #!/usr/bin/env bash
 set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+export PATH="$WORK/bin:$PATH" TMPDIR="$WORK" PROKOP_RUNTIME_STATE_DIR="$WORK/runtime"
+mkdir -p "$WORK/bin" "$PROKOP_RUNTIME_STATE_DIR"
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BUILD="$ROOT_DIR/build.sh"
-WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "$WORK_DIR"' EXIT
-
-fail() {
-  printf 'FAIL: %s\n' "$1" >&2
-  exit 1
-}
-
-[ "$(bash "$BUILD" --check-version 1.3.9)" = "1.3.9" ] ||
-  fail "plain release version was rejected"
-
-# x.y.z-N was accepted here but refused by the updater, the installer and the
-# release catalog (UPD-8): a package that could never be installed.
-for version in 1.3.9-7 1.3.9-qa.urltest 1.3.9-rc1 1.3.9- 1.3 1.3.9.1; do
-  if bash "$BUILD" --check-version "$version" >"/dev/null" 2>"$WORK_DIR/error"; then
-    fail "invalid version '$version' was accepted"
+build="$ROOT/build.sh"
+tag="$(cat "$ROOT/RELEASE_VERSION")"
+grep -Fqx "version = \"$tag\"" "$ROOT/rust/Cargo.toml"
+grep -Fxq "version=$tag" "$ROOT/install.sh"
+# Check the tag before reading binaries or contacting package servers.
+mkdir "$WORK/rust"
+cp "$ROOT"/rust/{Cargo.toml,versions.sh,package.sh} "$WORK/rust/"
+cp "$ROOT"/{RELEASE_VERSION,install.sh} "$WORK/"
+for name in RELEASE_VERSION install.sh; do
+  printf 'version=3.4.99\n' >"$WORK/$name"
+  rc=0
+  bash "$WORK/rust/package.sh" "$tag" >"$WORK/log" 2>&1 || rc=$?
+  if [[ $rc != 2 ]] || ! grep -Fq "Mismatched $name" "$WORK/log"; then
+    echo "inconsistent $name accepted or checked too late" >&2
+    exit 1
   fi
-  grep -Fq 'in the form x.y.z' "$WORK_DIR/error" || {
-    fail "invalid version '$version' did not receive the early validation error"
-  }
+  cp "$ROOT/$name" "$WORK/"
 done
-
-# Preview builds must never clean a previous (potentially stable) output.
-mkdir "$WORK_DIR/stable"
-echo "keep" >"$WORK_DIR/stable/prokop_2.37.0.ipk"
-for version in 3.0.0 3.0.0-dev.0 3.0.0-dev.01 3.0.0-dev.3suffix; do
-  if bash "$BUILD" --dev "$version" "$WORK_DIR/stable" >/dev/null 2>"$WORK_DIR/error"; then
-    fail "invalid preview version '$version' was accepted"
+for version in "$tag" 3.0.0 3.1.9 3.1.0-dev.3 3.3.0-dev.4294967295; do
+  [ "$(bash "$build" --check-version "$version")" = "$version" ]
+done
+for version in 2.37.0 3.0.0-7 3.0.0-dev.0 3.0.0-dev.01 3.3.0-dev.4294967296 \
+  3.3.0-dev.1suffix 3.0.0-rc1 3.0 3.01.9 3.0.0.1 '3.0.0/..'; do
+  if bash "$build" --check-version "$version"; then
+    echo "invalid version $version was accepted" >&2
+    exit 1
   fi
-  grep -Fq 'Expected preview version' "$WORK_DIR/error" || fail "late preview validation"
 done
-if bash "$BUILD" --dev 3.0.0-dev.3 "$WORK_DIR/stable" >/dev/null 2>"$WORK_DIR/error"; then
-  fail "existing preview destination accepted"
-fi
-grep -Fq 'new output directory' "$WORK_DIR/error" || fail "preview reached the SDK setup"
-grep -Fxq keep "$WORK_DIR/stable/prokop_2.37.0.ipk" || fail "stable output lost"
-
-printf 'build version checks passed\n'
+mkdir "$WORK/out"
+printf 'keep\n' >"$WORK/out/old.ipk"
+if bash "$build" "$tag" "$WORK/out" 2>"$WORK/error"; then exit 1; fi
+grep -q 'new output directory' "$WORK/error"
+grep -Fxq keep "$WORK/out/old.ipk"
+echo 'release and preview versions passed'

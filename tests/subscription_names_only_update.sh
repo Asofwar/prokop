@@ -6,12 +6,12 @@ set -eo pipefail
 # list: no sing-box reload drops the proxied connections for that. A manual
 # update applies the names, and a scheduled one any real change.
 #
-# subscription/cache.uc runs for real; curl is a stub that answers with one
+# subscription/cache runs for real; curl is a stub that answers with one
 # VLESS link whose name and port come from files.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-CACHE_UC="$PROKOP_LIB/subscription/cache.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+CACHE_MODULE=subscription/cache
 WORK_DIR="$(mktemp -d)"
 
 cleanup() { rm -rf "$WORK_DIR"; }
@@ -53,7 +53,7 @@ export PROKOP_LIB
   printf 'prokop.s1.subscription_update_interval=1m\n'
 } >"$WORK_DIR/uci.state"
 
-cache() { ucode -L "$PROKOP_LIB" "$CACHE_UC" "$@"; }
+cache() { "$PROKOP_RUST_CORE" router-v1 "$CACHE_MODULE" "$PROKOP_LIB" "$@"; }
 # request FORCE: "updated failed unchanged superseded" of an update request;
 # a scheduled one (0) is made due by forgetting its last run.
 request() {

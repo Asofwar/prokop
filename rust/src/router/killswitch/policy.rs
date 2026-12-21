@@ -9,6 +9,72 @@ const OLD_KEEP: &str = "/lib/upgrade/keep.d/forkop-killswitch";
 const NATIVE: &str = "ProkopNativeGuard";
 const OLD_GUARD: &str = "ForkopVpnGuard";
 
+/// The source package's removal hook must not release persistent protection.
+/// The small keep file belongs to the package and can disappear on removal.
+/// Journal it with the import, so retry after an interrupted removal is safe.
+#[derive(Default, serde::Deserialize, serde::Serialize)]
+pub(in crate::router) struct PreviousGuard {
+    active: bool,
+    keep: Option<Vec<u8>>,
+}
+impl PreviousGuard {
+    pub(in crate::router) fn capture() -> io::Result<Self> {
+        let active = listed_table(OLD_TABLE);
+        let file = legacy(OLD_KEEP);
+        let keep =
+            if Path::new(&legacy(OLD_INCLUDE)).try_exists()? && Path::new(&file).try_exists()? {
+                let meta = fs::symlink_metadata(&file)?;
+                if !meta.is_file() || meta.len() > 65536 {
+                    return Err(io::Error::other("Invalid previous sysupgrade keep file"));
+                }
+                Some(fs::read(file)?)
+            } else {
+                None
+            };
+        Ok(Self { active, keep })
+    }
+
+    pub(in crate::router) fn before_removal(&self, installed: bool) -> io::Result<()> {
+        if self.active && !listed_table(OLD_TABLE) {
+            return Err(io::Error::other(
+                "Previous kill-switch disappeared during migration",
+            ));
+        }
+        if installed {
+            // Only after committing to removal. Old prerm releases the table
+            // when this file exists. Never load or run the obsolete module.
+            let entry = legacy("/usr/lib/forkop/killswitch/runtime.uc");
+            match fs::remove_file(entry) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+        }
+        if quiet("nft", &["list", "chain", "inet", OLD_TABLE, "ks_dns"]) {
+            if !quiet("nft", &["flush", "chain", "inet", OLD_TABLE, "ks_dns"]) {
+                return Err(io::Error::other("Cannot detach previous DNS redirect"));
+            }
+            watch::clear_dns();
+        }
+        Ok(())
+    }
+
+    pub(in crate::router) fn after_removal(&self) -> io::Result<()> {
+        if let Some(data) = &self.keep {
+            let file = PathBuf::from(legacy(OLD_KEEP));
+            if !file.try_exists()? && Path::new(&legacy(OLD_INCLUDE)).try_exists()? {
+                fs::create_dir_all(file.parent().unwrap())?;
+                durable(file, data, 0o644)?;
+            }
+        }
+        if self.active && !listed_table(OLD_TABLE) {
+            return Err(io::Error::other(
+                "Previous kill-switch did not survive package removal",
+            ));
+        }
+        Ok(())
+    }
+}
+
 fn native_guard() -> bool {
     output("nft", &["list", "chain", "inet", NATIVE, "guard"]).contains("chain guard {")
 }
@@ -168,23 +234,10 @@ impl Switch<'_> {
             &*self.live,
             &*self.table,
             &*tmp.0,
-            &env_or("SB_FAKEIP_INET4_RANGE", "198.18.0.0/15"),
-            &env_or("SB_FAKEIP_INET6_RANGE", "fc00::/18"),
+            &env_or("SB_FAKEIP_INET4_RANGE", FAKEIP_IPV4),
+            &env_or("SB_FAKEIP_INET6_RANGE", FAKEIP_IPV6),
         ];
-        let summary = if self.router.local_modules() {
-            nft::protection(data, &args)
-        } else {
-            let mut cmd = self.router.module("nft/apply", &["killswitch-render"]);
-            cmd.args(args);
-            let out = cmd
-                .output()
-                .map_err(|_| "nft render failed: unknown error".to_owned())?;
-            let mut json: Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
-            if !out.status.success() && json.is_object() {
-                json["ok"] = false.into();
-            }
-            json
-        };
+        let summary = nft::protection(data, &args);
         if summary["ok"] != true {
             let why = summary.s("error");
             return Err(format!(

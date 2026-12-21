@@ -22,12 +22,12 @@ set -euo pipefail
 # with the current ones, or only removed when TorrServer Direct is switched
 # off.
 #
-# The real service/package.uc runs against init scripts that record what they
+# The real service/package runs against init scripts that record what they
 # are asked to do and keep their rc.d links as rc.common does.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-PACKAGE_UC="$LIB/service/package.uc"
+LIB="$ROOT_DIR/rust/src/router"
+PACKAGE_MODULE=service/package
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -53,8 +53,8 @@ export PROKOP_INIT="$WORK_DIR/prokop-init"
 export PROKOP_TORRSERVER_DIRECT_INIT="$WORK_DIR/torrserver-init"
 export PROKOP_RC_D_DIR="$RC_D"
 export PROKOP_BIN="$WORK_DIR/bin/prokop"
-export PROKOP_DNS_APPLY_UC="$WORK_DIR/missing-dns-apply.uc"
-export PROKOP_KILLSWITCH_UC="$WORK_DIR/missing-killswitch.uc"
+export PROKOP_DNS_APPLY_MODULE="$WORK_DIR/missing-dns-apply"
+export PROKOP_KILLSWITCH_MODULE="$WORK_DIR/missing-killswitch"
 export PROKOP_SING_BOX_INIT="$WORK_DIR/missing-sing-box-init"
 export PROKOP_SING_BOX_BIN="$WORK_DIR/missing-sing-box"
 export PROKOP_SING_BOX_CRONET="$WORK_DIR/missing-libcronet.so"
@@ -119,8 +119,8 @@ legacy_links() {
 }
 links_of() { find "$RC_D" -mindepth 1 -name "[SK]*$1" -printf '%f\n' | LC_ALL=C sort | tr '\n' ' '; }
 called() { grep -Fqx "$1" "$EVENTS"; }
-prerm() { ucode -L "$LIB" "$PACKAGE_UC" prerm "$@" >>"$EVENTS" 2>&1 || true; }
-postinst() { ucode -L "$LIB" "$PACKAGE_UC" postinst >>"$EVENTS" 2>&1 || fail "postinst failed"; }
+prerm() { "$PROKOP_RUST_CORE" router-v1 "$PACKAGE_MODULE" "$LIB" prerm "$@" >>"$EVENTS" 2>&1 || true; }
+postinst() { "$PROKOP_RUST_CORE" router-v1 "$PACKAGE_MODULE" "$LIB" postinst >>"$EVENTS" 2>&1 || fail "postinst failed"; }
 
 # 1. A removal stops TorrServer Direct and keeps the rc.d links of both
 #    services, as a reinstall needs them.

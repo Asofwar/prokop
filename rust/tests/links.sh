@@ -1,24 +1,15 @@
 #!/usr/bin/env bash
-# Mixed provider responses, including an interrupted stream after a valid node.
+# Mixed URI lists, CRLF, Base64 and representative transport combinations.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-export CORE TRACE
 CORE=$(realpath "${1:-rust/target/release/prokop-core}")
 test -x "$CORE"
-lib="$PWD/prokop/files/usr/lib"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-TRACE="$tmp/trace"
+lib="$tmp/lib"
+mkdir "$lib"
+export PROKOP_LIB="$lib"
 input="$tmp/nodes '1'"
-cat >"$tmp/worker" <<'SH'
-#!/bin/sh
-# Exercise the standalone v1 protocol of a pre-router worker.
-[ "$1" != router-v1 ] || exit 2
-case "$*" in *sentinel*) exit 99 ;; esac
-printf '%s\n' "$1" >>"$TRACE"
-exec "$CORE" "$@"
-SH
-chmod +x "$tmp/worker"
 cat >"$input" <<'LINKS'
 # profile-title: example
 // profile-title: title
@@ -48,17 +39,13 @@ printf 'tuic://abc:def@tuic.example:443?pinSHA256=%064d\n' 0 >>"$input"
 sed -i 's/$/\r/' "$input"
 truncate -s -2 "$input"
 normalize() {
-    PROKOP_RUST_CORE="$1" ucode -L "$lib" "$lib/subscription/parser.uc" "$2" "$input" "$3"
-    [[ $(stat -c '%a' "$3") == 600 ]]
+    "$CORE" router-v1 subscription/parser "$lib" "$1" "$input" "$2"
+    [[ $(stat -c '%a' "$2") == 600 ]]
 }
 for operation in normalize-uri-list normalize-content normalize-content-validated; do
-    : >"$TRACE"
-    normalize off "$operation" "$tmp/old"
-    normalize "$tmp/worker" "$operation" "$tmp/new"
-    cmp "$tmp/old" "$tmp/new"
-    grep -qx normalize-v1 "$TRACE"
+    normalize "$operation" "$tmp/$operation"
+    jq -e '.outbounds|length==16' "$tmp/$operation" >/dev/null
 done
-# Exercise real conversion rather than falling back for every protocol.
 "$CORE" normalize-v1 content 16777216 "$input" | node -e '
 const lines=require("fs").readFileSync(0,"utf8").trimEnd().split("\n");
 const first=lines.shift(), last=lines.pop();
@@ -70,13 +57,8 @@ if (nodes.length!==16 || !nodes.some(n=>n.transport?.type==="xhttp")) process.ex
 '
 base64 "$input" >"$tmp/base64"
 mv "$tmp/base64" "$input"
-: >"$TRACE"
-normalize off normalize-content-validated "$tmp/old"
-normalize "$tmp/worker" normalize-content-validated "$tmp/new"
-cmp "$tmp/old" "$tmp/new"
-grep -qx normalize-v1 "$TRACE"
-# Compare the direct full Rust result to ucode too. A rejected helper or
-# an accidental fallback cannot conceal a discrepancy between parsers.
+normalize normalize-content-validated "$tmp/base64-content"
+cmp "$tmp/normalize-content-validated" "$tmp/base64-content"
 node <<'JS' >"$input"
 const names=["vless","trojan","socks","socks4a","socks5h","hy2","tuic","anytls"];
 const types=["ws","http","grpc","xhttp","splithttp","httpupgrade","h2","tcp","kcp"];
@@ -104,9 +86,7 @@ for (const host of ["node.test","[::1]"]) {
         console.log("ss://"+link+"?plugin=obfs%3Bmode%3Dhttp#S");
 }
 JS
-normalize off normalize-content "$tmp/ref-uris"
-normalize "$tmp/worker" normalize-content "$tmp/all-uris"
-cmp "$tmp/ref-uris" "$tmp/all-uris"
+normalize normalize-content "$tmp/ref-uris"
 "$CORE" normalize-v1 content 16777216 "$input" >"$tmp/records"
 node - "$tmp/records" "$tmp/ref-uris" <<'JS'
 const fs=require("fs"), assert=require("assert/strict");
@@ -118,29 +98,4 @@ for (const [i,line] of lines.entries()) assert.deepEqual(JSON.parse(line),ref.ou
 assert.equal(lines.length,ref.outbounds.length);
 JS
 
-echo 'socks5://127.0.0.1:1080#Original' >"$input"
-normalize off normalize-content "$tmp/expected"
-cat >"$tmp/worker" <<'SH'
-#!/bin/sh
-# Exercise the standalone v1 protocol of a pre-router worker.
-[ "$1" != router-v1 ] || exit 2
-echo normalize-v1 uri-list
-echo '{"type":"socks","server":"127.0.0.1","server_port":1080,"tag":"Worker","share_link":"socks5://127.0.0.1:1080#Original","version":"5"}'
-case "$FAILURE" in
-    truncated) exit 0 ;;
-    wrong-count) echo 'done 2 0 0 1' ;;
-    extra) echo 'done 1 0 0 1'; echo extra ;;
-    crash) echo 'done 1 0 0 1'; exit 1 ;;
-    good) echo 'done 1 0 0 1' ;;
-esac
-SH
-for failure in truncated wrong-count extra crash good; do
-    export FAILURE=$failure
-    normalize "$tmp/worker" normalize-content "$tmp/retried"
-    if [[ $failure == good ]]; then
-        grep -qF '"Worker"' "$tmp/retried"
-    else
-        cmp "$tmp/expected" "$tmp/retried"
-    fi
-done
-echo 'Rust/ucode URI subscriptions: PASS'
+echo 'Native URI subscriptions: PASS'

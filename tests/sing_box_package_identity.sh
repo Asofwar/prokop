@@ -1,90 +1,52 @@
 #!/usr/bin/env bash
 set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+LIB="$ROOT/rust/src/router"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+export PATH="$WORK/bin:$PATH" TMPDIR="$WORK" PROKOP_RUNTIME_STATE_DIR="$WORK/runtime"
+mkdir -p "$WORK/bin" "$PROKOP_RUNTIME_STATE_DIR"
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "$WORK_DIR"' EXIT
-
-# Run the actual diagnostics functions with deterministic package-manager and
-# marker doubles. No installed package or live daemon is touched by this test.
-python3 - "$ROOT_DIR" "$WORK_DIR/probe.uc" <<'PY'
-import pathlib
-import re
-import sys
-
-source = (pathlib.Path(sys.argv[1]) / 'prokop/files/usr/lib/diagnostics/runtime.uc').read_text()
-functions = []
-for name in ['sing_box_package_from_manifest', 'sing_box_installed_package_name',
-             'sing_box_live_probe_disabled', 'sing_box_capability_flags']:
-    match = re.search(r'^function ' + name + r'\([^\n]*\) \{\n.*?^\}', source, re.M | re.S)
-    if not match:
-        raise SystemExit('missing diagnostics function: ' + name)
-    functions.append(match.group())
-
-prelude = r'''
-const SINGBOX_RUNTIME_UC = "singbox/runtime.uc";
-let marker = "";
-let action_running = false;
-let apk_manifest = "";
-let opkg_manifest = "";
-function as_string(value) { return value == null ? "" : "" + value; }
-function sing_box_marker_is(value) { return marker == value; }
-function sing_box_component_action_running() { return action_running; }
-function module_success(path, args) {
-    if (path == SINGBOX_RUNTIME_UC && args[0] == "is-extended")
-        return index(as_string(args[1]), "extended") >= 0;
-    die("unexpected diagnostics helper");
+export PROKOP_TEST_DRIVER="$WORK/bin/peer" PROKOP_UCI_STATE_FILE="$WORK/config" PROKOP_SYSTEM_INFO_CACHE_FILE="$WORK/cache"
+export PROBES="$WORK/live"
+printf 'prokop.settings=settings\n' >"$PROKOP_UCI_STATE_FILE"
+printf '#!/bin/sh\necho "$APK_DB"\n' >"$WORK/bin/apk"
+printf '#!/bin/sh\necho "$OPKG_DB"\n' >"$WORK/bin/opkg"
+printf '#!/bin/sh\nexit 1\n' >"$WORK/bin/sing-box"
+cat >"$PROKOP_TEST_DRIVER" <<'SH'
+#!/bin/sh
+case "$2 $4" in
+  "singbox/runtime marker-is") [ "$5" = "$MARKER" ] ;;
+  "singbox/runtime version-output") echo version >>"$PROBES"; printf 'sing-box version 1.13.14\nTags: %s\n' "$TAGS" ;;
+  "singbox/runtime read-version-state") echo 1.14.0 ;;
+  "service/ui component-action-running-for") [ "$ACTIVE" = 1 ] ;;
+  *) exit 1 ;;
+esac
+SH
+chmod +x "$WORK/bin/"*
+export MARKER='' ACTIVE=0 TAGS=with_quic APK_DB='sing-box-helper 1.0-r1' OPKG_DB=''
+check() {
+  rm -f "$PROKOP_SYSTEM_INFO_CACHE_FILE" "$PROBES"
+  "$PROKOP_RUST_CORE" router-v1 diagnostics/runtime "$LIB" get-system-info >"$WORK/info"
+  node - "$WORK/info" "$@" <<'NODE'
+const a = require("node:assert/strict"), fs = require("node:fs")
+const [file,pkg,extended,tiny,tailscale,probed] = process.argv.slice(2)
+const info = JSON.parse(fs.readFileSync(file))
+a.deepEqual([info.sing_box_package,info.sing_box_extended,info.sing_box_tiny,info.sing_box_tailscale,
+  +fs.existsSync(process.env.PROBES)],[pkg,+extended,+tiny,+tailscale,+probed])
+NODE
 }
-function command_output_from_args(args) {
-    if (join(" ", args) == "apk list --installed --manifest") return apk_manifest;
-    if (join(" ", args) == "opkg list-installed") return opkg_manifest;
-    die("unexpected package-manager command");
-}
-function check(condition, message) { if (!condition) die(message); }
-'''
-cases = r'''
-apk_manifest = "sing-box-tiny 1.13.14-r1\nsing-box-tools 1.0-r1\n";
-check(sing_box_installed_package_name() == "sing-box-tiny", "virtual provides confused Tiny identity");
-apk_manifest = "sing-box-helper 1.0-r1\n";
-opkg_manifest = "sing-box - 1.13.14-r1\n";
-check(sing_box_installed_package_name() == "sing-box", "OPKG exact package fallback failed");
-opkg_manifest = "sing-box-extended - 1.14-r1\n";
-check(sing_box_installed_package_name() == "sing-box-extended", "OPKG extended identity failed");
-opkg_manifest = "";
-check(sing_box_installed_package_name() == "", "package prefix accepted as exact identity");
-
-for (let package_name in [ "sing-box", "sing-box-tiny", "sing-box-extended", "" ]) {
-    action_running = true;
-    check(sing_box_live_probe_disabled(package_name), "component replacement allowed a live probe");
-}
-action_running = false;
-for (let old_marker in [ "tiny", "extended", "extended-compressed" ]) {
-    marker = old_marker;
-    check(!sing_box_live_probe_disabled("sing-box"), "stale marker suppressed regular-package discovery");
-    let regular = sing_box_capability_flags("1.13.14", "Tags: with_quic\n", "sing-box");
-    check(regular.extended == 0 && regular.tiny == 0 && regular.tailscale == 0,
-        "stale marker overrode regular-package capabilities");
-    let tiny = sing_box_capability_flags("1.13.14", "Tags: with_quic,with_tailscale\n", "sing-box-tiny");
-    check(tiny.extended == 0 && tiny.tiny == 1 && tiny.tailscale == 0,
-        "stale marker or output overrode Tiny identity");
-    let extended = sing_box_capability_flags("1.14-extended", "", "sing-box-extended");
-    check(extended.extended == 1 && extended.tiny == 0 && extended.tailscale == 1,
-        "exact Extended package was not recognized");
-}
-marker = "extended-compressed";
-check(sing_box_live_probe_disabled(""), "unmanaged compressed variant was probed");
-let compressed = sing_box_capability_flags("1.14-extended", "", "");
-check(compressed.extended == 1 && compressed.tiny == 0 && compressed.tailscale == 1,
-    "unmanaged compressed variant fallback was lost");
-marker = "";
-let unknown = sing_box_capability_flags("1.13.14", "Tags: with_quic\n", "");
-check(unknown.extended == 0 && unknown.tiny == 0 && unknown.tailscale == 0,
-    "absence of Tailscale was incorrectly interpreted as Tiny");
-let measured = sing_box_capability_flags("1.13.14", "Tags: with_quic,with_tailscale\n", "sing-box");
-check(measured.tailscale == 1, "measured Tailscale tag was lost");
-print("sing-box package identity checks passed\n");
-'''
-pathlib.Path(sys.argv[2]).write_text(prelude + '\n\n'.join(functions) + cases)
-PY
-
-ucode "$WORK_DIR/probe.uc"
+for MARKER in tiny extended extended-compressed; do
+  OPKG_DB='sing-box - 1.13.14' check sing-box 0 0 0 1
+  APK_DB=$'sing-box-tiny 1-r1\nsing-box-tools 1-r1' TAGS=with_tailscale check sing-box-tiny 0 1 0 1
+  OPKG_DB='sing-box-extended - 1.14-r1' check sing-box-extended 1 0 1 0
+done
+MARKER=extended-compressed check '' 1 0 1 0
+MARKER='' check '' 0 0 0 1
+TAGS=with_quic,with_tailscale OPKG_DB='sing-box - 1' check sing-box 0 0 1 1
+for pkg in sing-box sing-box-extended sing-box-tiny ''; do
+  rm -f "$PROKOP_SYSTEM_INFO_CACHE_FILE" "$PROBES"
+  APK_DB="$pkg 1-r1" MARKER='' ACTIVE=1 "$PROKOP_RUST_CORE" router-v1 diagnostics/runtime "$LIB" get-system-info >/dev/null
+  [ ! -e "$PROBES" ]
+done
+echo "sing-box package identification passed"

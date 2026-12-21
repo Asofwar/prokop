@@ -646,7 +646,7 @@ function showTargetEditor(target?: Prokop.AutotuneTarget) {
     autocomplete: 'off',
   }) as HTMLInputElement;
   // A large object of the site: the check fetches its first 64 KB, so a
-  // transfer the DPI cuts after 16-20 KB shows (autotune/probe.uc).
+  // transfer the DPI cuts after 16-20 KB shows (autotune/probe).
   const largePath = E('input', {
     class: 'cbi-input-text',
     type: 'text',

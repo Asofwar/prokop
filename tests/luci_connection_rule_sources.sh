@@ -4,9 +4,9 @@ set -euo pipefail
 # The rule modal refuses to save an enabled Connection rule without a
 # connection (a connection URL, a subscription, a network interface or a
 # JSON outbound), before anything is written: the sing-box generator refuses
-# such a rule, and config/validator.uc refuses it before the reload
+# such a rule, and config/validator refuses it before the reload
 # (UC-092). It counts the sources the backend counts
-# (config/connections.uc has_connection_sources), legacy options included,
+# (config/connections has_connection_sources), legacy options included,
 # as the save leaves them: removing the last interface item also removes the
 # legacy `list interfaces` those items shadowed. A disabled rule may keep
 # none, and another action needs none. The Enable checkbox of the rules grid

@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# routing/resolve.uc and rules limited to devices (source_ip_cidr). A target
+# routing/resolve and rules limited to devices (source_ip_cidr). A target
 # that names no source stays undecidable at such a rule, unless the caller
 # asks "for the devices of that rule" (assume_rule_source): the route is then
 # calculated for an address of the first source-scoped rule that takes the
 # destination, and the answer names that address (source_scope).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 
@@ -21,19 +20,19 @@ config section 'main'
 	option action 'connection'
 EOF
 
-cat >"$WORK/cases.uc" <<'EOF'
-let fs = require("fs"), r = require("routing.resolve");
-let sections = r.parse_config(fs.readfile(ARGV[0]));
+node - "$ROOT_DIR/tests/helpers/route_owner/query.js" "$WORK/prokop" <<'NODE'
+const { resolve } = require(process.argv[2]);
+const sections = require("node:fs").readFileSync(process.argv[3], "utf8");
 let config = (rules) => ({ route: { final: "direct-out", rules },
     outbounds: [ { type: "direct", tag: "direct-out" }, { type: "vless", tag: "main-out" },
         { type: "direct", tag: "youtube-out", routing_mark: 16777217 } ] });
 let rule = (outbound, more) => ({ action: "route", inbound: [ "tproxy-in" ], domain_suffix: [ "youtube.com" ], outbound, ...more });
 let ask = (rules, opts) => {
-    let g = r.resolve(config(rules), sections, r.target("www.youtube.com", "198.18.0.9", { fakeip: true, ...opts }));
+    let g = resolve(config(rules), sections, { host:"www.youtube.com", ip:"198.18.0.9", fakeip:true, ...opts });
     return { status: g.status, reason: g.reason, rule: g.route_rule, section: g.section, scope: g.source_scope };
 };
-let device = { source_ip_cidr: [ "192.168.1.50" ] }, assume = { assume_rule_source: true };
-print(sprintf("%J\n", {
+let device = { source_ip_cidr: [ "192.168.1.50" ] }, assume = { assume: true };
+const c = {
     no_source: ask([ rule("youtube-out", device) ], {}),
     assumed: ask([ rule("youtube-out", device) ], assume),
     assumed_subnet: ask([ rule("youtube-out", { source_ip_cidr: [ "fd00::/8", "10.20.0.0/16" ] }) ], assume),
@@ -44,13 +43,8 @@ print(sprintf("%J\n", {
         source_ip_cidr: [ "192.168.1.60" ], outbound: "main-out" }, rule("youtube-out", {}) ], assume),
     unscoped: ask([ rule("youtube-out", {}) ], assume),
     ipv6_only: ask([ rule("youtube-out", { source_ip_cidr: [ "fd00::/8" ] }) ], assume)
-}));
-EOF
-PROKOP_LIB="$LIB" ucode -L "$LIB" "$WORK/cases.uc" "$WORK/prokop" >"$WORK/out.json"
-
-node - "$WORK/out.json" <<'NODE'
+};
 const assert = require('node:assert/strict');
-const c = require(process.argv[2]);
 const undecided = { status: 'undecidable', reason: 'source_scoped_rule', rule: 0, section: null, scope: null };
 
 assert.deepEqual(c.no_source, undecided, 'without a source a device-limited rule is not guessed');

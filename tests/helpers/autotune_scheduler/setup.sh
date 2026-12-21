@@ -1,37 +1,29 @@
 # shellcheck shell=bash
 # Shared setup of the autotune scheduler suites (sourced after ROOT_DIR is
 # set): a library tree with the real modules and stand-ins for
-# autotune/isolation.uc and autotune/apply.uc, two DPI groups (youtube:
+# autotune/isolation and autotune/apply, two DPI groups (youtube:
 # yt + ytimg, discord: dc), a target outside any group, and helpers.
-REAL_LIB="$ROOT_DIR/prokop/files/usr/lib"
 STUBS="$ROOT_DIR/tests/helpers/autotune_scheduler"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
 WORK="$(mktemp -d)"
 BG_PIDS=()
-# A call the uci test shim refused fails the test, even one it tolerated.
 cleanup() {
   local rc=$?
   owned_kill KILL "${BG_PIDS[@]}" || true
-  uci_cli_report || [ "$rc" != 0 ] || rc=1
   rm -rf "$WORK"
   exit "$rc"
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
-# The manager writes policy and targets through the uci CLI (UC-009).
-# shellcheck source=tests/helpers/uci_cli/select.sh
-source "$ROOT_DIR/tests/helpers/uci_cli/select.sh"
-
-# A library tree with the real modules and the two stand-ins.
+# Only the external probe and apply workers are simulated.
 LIB="$WORK/lib"
 mkdir -p "$LIB/autotune"
-for entry in "$REAL_LIB"/*; do [ "${entry##*/}" = autotune ] || ln -s "$entry" "$LIB/${entry##*/}"; done
-for entry in "$REAL_LIB"/autotune/*; do ln -s "$entry" "$LIB/autotune/${entry##*/}"; done
-ln -sf "$STUBS/isolation.uc" "$LIB/autotune/isolation.uc"
-ln -sf "$STUBS/apply.uc" "$LIB/autotune/apply.uc"
-
+for peer in isolation apply; do
+  install -m 0755 "$STUBS/peer.js" "$LIB/autotune/$peer"
+done
+export PROKOP_TEST_MODULES="$LIB"
 export PROKOP_LIB="$LIB"
 export PROKOP_AUTOTUNE_STATE_FILE="$WORK/etc/autotune/state.json"
 export PROKOP_AUTOTUNE_LAST_DIR="$WORK/run/last"
@@ -44,13 +36,13 @@ export PROKOP_HISTORY_FILE="$WORK/etc/history.jsonl" PROKOP_RUNTIME_STATE_DIR="$
 export PROKOP_CRONTAB_FILE="$WORK/crontab" PROKOP_AUTOTUNE_CRONTAB="$WORK/crontab-cmd"
 export STUB_TUNE_DIR="$WORK/tune" STUB_APPLY_STATUS="$WORK/apply-status.json"
 mkdir -p "$WORK/config" "$WORK/uci-save" "$WORK/tmp" "$WORK/tune" "$PROKOP_RUNTIME_STATE_DIR"
-# A clock NTP synchronized this boot (core/clock.uc), whatever the host runs.
+# A clock NTP synchronized this boot (core/clock), whatever the host runs.
 export PROKOP_CLOCK_MARKER="$WORK/time-synced" PROKOP_CLOCK_PROC="$WORK/clock-proc" PROKOP_CLOCK_SYSTEM_CONFIG="$WORK/clock-system"
 printf 'stratum=2\nat=%s\naction=stratum\n' "$(date +%s)" >"$PROKOP_CLOCK_MARKER"
 # Prokop was started (the scheduled run waits for a start, OBS-4).
 : >"$PROKOP_RUNTIME_STATE_DIR/start.explicit"
 
-manager() { ucode -L "$LIB" "$LIB/autotune/manager.uc" "$@"; }
+manager() { "$PROKOP_RUST_CORE" router-v1 autotune/manager "$LIB" "$@"; }
 calls() { if [ -e "$WORK/tune/calls.log" ]; then awk '{print $2}' "$WORK/tune/calls.log" | tr '\n' ' '; fi; }
 reset_calls() { rm -f "$WORK/tune/calls.log"; }
 json_get() { node -e 'const v=require(process.argv[1]); const r=process.argv[2].split(".").reduce((o,k)=>o==null?o:o[k],v); console.log(r===undefined?"null":JSON.stringify(r))' "$1" "$2"; }

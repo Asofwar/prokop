@@ -59,7 +59,21 @@ fn encrypted(v: &Value) -> bool {
     v.s("type").eq_ignore_ascii_case("vless") && !matches!(v.s("encryption").as_str(), "" | "none")
 }
 
-pub(super) fn encryption_error(value: &str) -> &'static str {
+// Extended 2.7.4 parses a short triplet as padding before decoding keys.
+// Keep the older grammar for unknown versions and after the first key.
+fn numeric_padding(s: &str) -> bool {
+    if s.len() >= 20 {
+        return false;
+    }
+    let mut fields = s.split('-');
+    (0..3).all(|_| {
+        fields
+            .next()
+            .is_some_and(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+    }) && fields.next().is_none()
+}
+
+pub(super) fn encryption_error(value: &str, version: &Version) -> &'static str {
     let fields: Vec<_> = value.trim().split('.').collect();
     if fields.len() < 4 {
         return "missing components";
@@ -73,11 +87,15 @@ pub(super) fn encryption_error(value: &str) -> &'static str {
     if !matches!(fields[2], "0rtt" | "1rtt") {
         return "unsupported RTT value";
     }
+    let modern = version.extended([2, 7, 4], false);
     let mut seen = false;
     for field in &fields[3..] {
         let key = field.trim();
         if key.is_empty() {
             return "empty segment";
+        }
+        if !seen && modern && numeric_padding(key) {
+            continue;
         }
         if key.len() % 4 != 1
             && key
@@ -212,7 +230,7 @@ impl Version {
         if !self.extended([2, 0, 0], true) {
             return Some("VLESS encryption requires sing-box-extended 2.0.0 or newer".into());
         }
-        let err = encryption_error(&v.s("encryption"));
+        let err = encryption_error(&v.s("encryption"), self);
         (!err.is_empty()).then(|| format!("invalid VLESS encryption value ({err})"))
     }
 
@@ -382,5 +400,41 @@ impl Version {
             }
         }
         result
+    }
+}
+
+#[test]
+fn literal_sni_and_fallback_intervals() {
+    for input in [
+        "example.com",
+        "vk.com",
+        "a-b.c.example.org",
+        "xn--80ak6aa92e.xn--p1ai",
+    ] {
+        assert!(sni_valid(input), "{input}");
+    }
+    for input in [
+        "",
+        "com",
+        "Example.com",
+        "1.2.3.4",
+        "example.com.",
+        ".example.com",
+        "https://x.com",
+        "x.com:443",
+        "x.com/p",
+        "-x.com",
+        "x-.com",
+        "x..com",
+        "exa mple.com",
+        "x.123",
+    ] {
+        assert!(!sni_valid(input), "{input}");
+    }
+    for valid in ["500ms", "1s", "10s"] {
+        assert!(fragment_delay(valid), "{valid}");
+    }
+    for invalid in ["", "0ms", "11s", "500", "1.5s", "1m", "-1ms", " 5ms"] {
+        assert!(!fragment_delay(invalid), "{invalid}");
     }
 }

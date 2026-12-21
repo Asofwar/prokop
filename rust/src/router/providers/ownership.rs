@@ -73,14 +73,7 @@ impl Provider<'_> {
         if strict && id.ticks.is_empty() {
             return None;
         }
-        if !id.module(
-            self.router,
-            &self.module,
-            &self.script(),
-            "supervisor",
-            false,
-            false,
-        ) {
+        if !id.module(self.router, &self.module, "supervisor", false, false) {
             return None;
         }
         let args = argv(&id.pid);
@@ -144,31 +137,17 @@ impl Provider<'_> {
                 continue;
             }
             let rule = self.command_line(&name, &id, false).ok_or_else(failed)?;
-            let args = if self.router.standalone() {
-                json!([
-                    env::current_exe()?,
-                    "router-v1",
-                    self.module,
-                    self.router.modules(),
-                    "supervisor",
-                    name,
-                    rule.number.to_string(),
-                    rule.options,
-                    self.child(&name)
-                ])
-            } else {
-                json!([
-                    "ucode",
-                    "-L",
-                    self.router.modules(),
-                    self.script(),
-                    "supervisor",
-                    name,
-                    rule.number.to_string(),
-                    rule.options,
-                    self.child(&name)
-                ])
-            };
+            let args = json!([
+                env::current_exe()?,
+                "router-v1",
+                self.module,
+                self.router.modules(),
+                "supervisor",
+                name,
+                rule.number.to_string(),
+                rule.options,
+                self.child(&name)
+            ]);
             data.push(json!({"name":name,"args":args}));
         }
         private_json(file, &Value::Array(data))?;

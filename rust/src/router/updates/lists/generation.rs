@@ -51,15 +51,10 @@ pub(super) fn mark_success(time: u64, sig: &str) {
     }
 }
 pub(super) fn signature(router: &Router) -> Result<String> {
-    capture(&mut optional_module(
-        router,
-        "PROKOP_STATE_UC",
-        STATE,
-        &["list-update-signature"],
-    ))
-    .map(|s| s.trim().to_owned())
-    .filter(|s| !s.is_empty())
-    .ok_or_else(failed)
+    capture(&mut router.module(STATE, &["list-update-signature"]))
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(failed)
 }
 fn log_once(key: &str, level: &str, msg: &str) {
     let file = runtime_file(

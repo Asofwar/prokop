@@ -4,6 +4,8 @@ use super::*;
 mod action;
 mod config;
 mod decision;
+#[cfg(feature = "test-fixtures")]
+pub(in crate::router) mod fixtures;
 mod jobs;
 mod lists;
 mod manual;
@@ -151,7 +153,7 @@ impl Manager<'_> {
             "run-async"|"apply-async"=>self.start_job(mode=="apply-async",a),
             "run-job"|"apply-job"=>self.job(a,b,mode=="apply-job"),
             "run-status"=>self.job_status(a),
-            _=>return Err(invalid("Usage: autotune/manager.uc <status|target|groups|policy-set|target-set|target-remove|list-domains|run|apply|if-due|run-async|apply-async|run-status|rollback|cron-sync|cron-remove>"))
+            _=>return Err(invalid("Usage: autotune/manager <status|target|groups|policy-set|target-set|target-remove|list-domains|run|apply|if-due|run-async|apply-async|run-status|rollback|cron-sync|cron-remove>"))
         })
     }
 }

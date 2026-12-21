@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-export PROKOP_RUST_CORE PROKOP_LIB="$PWD/prokop/files/usr/lib"
+export PROKOP_RUST_CORE PROKOP_LIB="$tmp/lib"
 PROKOP_RUST_CORE=$(realpath "${1:-rust/target/release/prokop-core}")
 export PROKOP_UCI_STATE_FILE="$tmp/uci" PROKOP_UCI_LOG_FILE="$tmp/log"
 export PROKOP_CONFIG_FILE="$tmp/prokop" PROKOP_RUNTIME_STATE_DIR="$tmp/run"
@@ -53,28 +53,8 @@ cat >"$tmp/matchers" <<'JSON'
   "ip_cidr_text":"192.0.2.0/24","source_ip_cidr":["192.0.2.5","AA:BB:CC:DD:EE:01"],
   "excluded_source_ip_cidr":["192.0.2.8","aa-bb-cc-dd-ee-02"]}]}
 JSON
-snapshot() {
-    jq -nc --arg fixture "${2:-$tmp/matchers}" --argjson validation "$1" '{fixture:$fixture,validation:$validation}' |
-        ucode -L "$PROKOP_LIB" "$PROKOP_LIB/core/router.uc" settings
-}
-snapshot false "$tmp/fixture" | jq -e '.sections[0] |
-    (has("selector_proxy_links") | not) and (.__inputs.urls | length)==2' >/dev/null
-snapshot false | jq -e '
-    (.sections | length)==2 and
-    (.sections[0] | (has("domain_suffix")|not) and
-        .__inputs.domains=={domain:["exact.test"],domain_suffix:[".a-b.test","xn--e1afmkfd.xn--p1ai"]} and
-        (.__inputs | has("devices")|not)) and
-    (.sections[1] | (has("domain") or has("ip_cidr_text")|not) and
-        .__inputs.has_dns_matchers and .__inputs.devices.source_ip_cidr.ips==["192.0.2.5"])' >/dev/null
-snapshot true | jq -e '(.sections | length)==3 and .sections[1].domain_suffix[0]==".A-B.test" and
-    .sections[2].ip_cidr_text=="192.0.2.0/24"' >/dev/null
-generate() {
-    ucode -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/generator.uc" generate-config-fixture \
-        "$tmp/matchers" "$tmp/$1" 127.0.0.1 0 1 '' 1.14.1
-}
-PROKOP_RUST_CORE=off generate reference
-generate actual
-jq -e --slurpfile ref "$tmp/reference" '.==$ref[0]' "$tmp/actual" >/dev/null
+worker singbox/generator generate-config-fixture "$tmp/matchers" "$tmp/actual" 127.0.0.1 0 1 '' 1.14.1
+jq -e '([.. | strings] | index("exact.test") != null and index("xn--e1afmkfd.xn--p1ai") != null and index("disabled.test") == null)' "$tmp/actual" >/dev/null
 
 jq '.settings.dns_server=["[2001:0db8:0001:0:0:0:0:1]:53"]' "$tmp/fixture" >"$tmp/loop"
 if worker config/validator validate-runtime-fixture "$tmp/loop" >"$tmp/error"; then exit 1; fi
@@ -86,10 +66,4 @@ node -e 'process.stdout.write("#"+"\\\\".repeat(610000)+"\n")' >>"$PROKOP_CONFIG
 id=$(worker config/snapshots create manual | jq -er '.snapshot.id')
 [[ $(stat -c %s "$tmp/snapshots/$id.json") -gt 2105344 ]]
 worker config/snapshots list | jq -e --arg id "$id" 'any(.[]; .id==$id)' >/dev/null
-PROKOP_RUST_CORE=/dev/null ucode -L "$PROKOP_LIB" "$PROKOP_LIB/config/snapshots.uc" list |
-    jq -e --arg id "$id" 'any(.[]; .id==$id)' >/dev/null
-
-# Compare both implementations on the same generated legacy configs, including migrations without markers.
-unset PROKOP_UCI_STATE_FILE PROKOP_UCI_LOG_FILE
-PROPERTY_RUST_PARITY=1 bash tests/property_config_migration.sh
 echo 'Validation, snapshot compatibility and UCI migration: PASS'

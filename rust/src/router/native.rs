@@ -156,6 +156,15 @@ fn install(program: &str, row: &Value, known: bool) -> Result<()> {
     }
     Ok(())
 }
+#[cfg(feature = "test-fixtures")]
+pub(super) fn test_routes(sections: &[Value]) -> Result<Value> {
+    if sections.is_empty() {
+        rollback(&json!({}))?;
+        return Ok(json!({}));
+    }
+    prepare_routes(sections).map(|(_, wanted)| wanted)
+}
+
 fn prepare_routes(sections: &[Value]) -> Result<(Value, Value)> {
     let before = routes()?;
     let mut all = before.clone();
@@ -189,7 +198,7 @@ fn prepare_routes(sections: &[Value]) -> Result<(Value, Value)> {
     Ok((before, wanted))
 }
 
-fn listeners(sections: &[Value]) -> Value {
+pub(super) fn listeners(sections: &[Value]) -> Value {
     let mut result = json!({});
     let table = env_or("NFT_TABLE_NAME", "ProkopTable");
     for s in sections.iter().filter(|s| active(s)) {

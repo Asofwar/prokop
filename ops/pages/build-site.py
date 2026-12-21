@@ -8,12 +8,10 @@ for a plain static host:
 
     install.sh  LATEST  index.html
     updates/latest.json  updates/releases.json
-    releases/<X.Y.Z>/{prokop,luci-app-prokop,luci-i18n-prokop-ru}_<X.Y.Z>.{ipk,apk}
-    releases/<X.Y.Z>/SHA256SUMS
+    releases/<3.X.Y>/  (4 platform archives, 2 bootstrap binaries, install.sh, SHA256SUMS)
 
-Every package is downloaded, checked against the digest GitHub declares for
-the asset when there is one, and hashed again here; the hashes written into
-latest.json and releases.json are always the ones computed here. The newest
+Check each asset against the GitHub digest and verify the complete manifest.
+The checksums in latest.json and releases.json are always the ones computed here. The newest
 release must be complete and valid: a missing package or a size or digest
 mismatch there, a failed download of any release, or no qualifying release
 fails the run before the output directory appears, so a partial site is never
@@ -43,14 +41,12 @@ from pathlib import Path
 FORK_REPO = "Asofwar/prokop"
 FORK_RELEASE_BASE = "https://asofwar.github.io/prokop"
 API_URL = "https://api.github.com"
-RAW_URL = "https://raw.githubusercontent.com"
 DEFAULT_LIMIT = 8
 TIMEOUT = 60
 MAX_ASSET_SIZE = 64 * 1024 * 1024
 MAX_RELEASE_PAGES = 10
 INSTALLER = "install.sh"
 REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-SHA256 = re.compile(r"^[a-f0-9]{64}$")
 USER_AGENT = "prokop-pages"
 
 # The catalog module is imported from its file; it must not leave byte code
@@ -124,23 +120,8 @@ def stable_releases(releases):
     return sorted(selected.values(), key=catalog.version_key, reverse=True)
 
 
-def release_asset(release, name):
-    for asset in release.get("assets") or []:
-        if isinstance(asset, dict) and asset.get("name") == name:
-            return asset
-    return None
-
-
-def sha256_file(path):
-    digest = hashlib.sha256()
-    with open(path, "rb") as stream:
-        while chunk := stream.read(1024 * 1024):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def download(url, destination):
-    if urllib.parse.urlsplit(url).scheme not in ("https", "file"):
+    if urllib.parse.urlsplit(url).scheme != "https":
         raise SiteError(f"refusing to download {url}")
     total = 0
     with open_url(url) as response, open(destination, "wb") as output:
@@ -152,7 +133,7 @@ def download(url, destination):
 
 
 def fetch_asset(release, asset, repository, assets_dir, destination):
-    """Copy or download one release asset and return its verified sha256."""
+    """Copy or download one release asset and check its GitHub digest."""
     tag, name = release["tag_name"], asset["name"]
     if assets_dir is not None:
         source = assets_dir / tag / name
@@ -163,78 +144,32 @@ def fetch_asset(release, asset, repository, assets_dir, destination):
         url = str(asset.get("browser_download_url", ""))
         expected = f"/{repository}/releases/download/{tag}/{name}"
         parsed = urllib.parse.urlsplit(url)
-        if parsed.scheme != "https" or parsed.path != expected:
+        if parsed.scheme != "https" or parsed.netloc != "github.com" or parsed.path != expected:
             raise ReleaseRejected(f"{tag}: unexpected download URL for {name}: {url}")
         download(url, destination)
 
-    digest = sha256_file(destination)
     size = asset.get("size")
-    if isinstance(size, int) and size != destination.stat().st_size:
-        raise ReleaseRejected(f"{tag}: {name} is {destination.stat().st_size} bytes, "
-                              f"GitHub declares {size}")
-    declared = asset.get("digest")
-    if declared:
-        declared = str(declared)
-        if not declared.startswith("sha256:") or not SHA256.fullmatch(declared[7:]):
-            raise ReleaseRejected(f"{tag}: unsupported digest for {name}: {declared}")
-        if declared[7:] != digest:
-            raise ReleaseRejected(f"{tag}: {name} does not match its GitHub digest")
-    return digest
+    if not isinstance(size, int) or not 0 < size <= MAX_ASSET_SIZE or size != destination.stat().st_size:
+        raise ReleaseRejected(f"{tag}: wrong size for {name}")
+    with destination.open("rb") as source:
+        digest = hashlib.file_digest(source, "sha256").hexdigest()
+    if asset.get("digest") != f"sha256:{digest}":
+        raise ReleaseRejected(f"{tag}: {name} does not match its GitHub digest")
 
 
 def fetch_release(release, repository, assets_dir, release_dir):
     tag = release["tag_name"]
-    names = catalog.package_names(tag)
-    missing = [name for name in names if release_asset(release, name) is None]
-    if missing:
-        raise ReleaseRejected(f"{tag}: release is missing {', '.join(missing)}")
     release_dir.mkdir(parents=True)
-    digests = {}
-    for name in names:
+    for name in catalog.package_names(tag) + ["SHA256SUMS"]:
+        assets = [a for a in release.get("assets", []) if isinstance(a, dict) and a.get("name") == name]
+        if len(assets) != 1:
+            raise ReleaseRejected(f"{tag}: missing or duplicate {name}")
         print(f"{tag}: {name}", flush=True)
-        digests[name] = fetch_asset(release, release_asset(release, name),
-                                    repository, assets_dir, release_dir / name)
-    with open(release_dir / "SHA256SUMS", "w", encoding="utf-8", newline="\n") as sums:
-        for name in names:
-            sums.write(f"{digests[name]}  {name}\n")
-    return digests
-
-
-def fetch_installer(release, repository, assets_dir, raw_url, destination):
-    """install.sh of the newest release: its release asset, else the tagged file."""
-    tag = release["tag_name"]
-    asset = release_asset(release, INSTALLER)
-    if asset is not None:
-        fetch_asset(release, asset, repository, assets_dir, destination)
-        source = "release asset"
-    else:
-        url = f"{raw_url}/{repository}/{tag}/{INSTALLER}"
-        print(f"{tag}: no {INSTALLER} release asset, using {url}", file=sys.stderr)
-        download(url, destination)
-        source = url
-    data = destination.read_bytes()
-    if not data.startswith(b"#!") or b"\0" in data:
-        raise SiteError(f"{tag}: {INSTALLER} from {source} is not a shell script")
-
-
-def latest_document(version, base_url, digests):
-    """updates/latest.json, in the shape ops/hosting/prepare-release.sh writes."""
-    def asset(name):
-        return {
-            "name": name,
-            "browser_download_url": f"{base_url}/releases/{version}/{name}",
-            "sha256": digests[name],
-            "digest": f"sha256:{digests[name]}",
-        }
-
-    return {
-        "tag_name": version,
-        "name": version,
-        "html_url": f"{base_url}/releases/{version}/",
-        "draft": False,
-        "prerelease": False,
-        "assets": [asset(name) for name in catalog.package_names(version)],
-    }
+        fetch_asset(release, assets[0], repository, assets_dir, release_dir / name)
+    try:
+        return catalog.current_digests(release_dir, tag)
+    except ValueError as error:
+        raise ReleaseRejected(f"{tag}: {error}") from error
 
 
 def index_page(version, base_url, repository):
@@ -255,25 +190,19 @@ pre {{ padding: .75rem 1rem; overflow-x: auto; border: 1px solid rgba(127, 127, 
 </head>
 <body>
 <h1>Prokop</h1>
-<p>Текущая версия: <strong>{escape(version)}</strong></p>
+<p>Текущая версия <strong>{escape(version)}</strong></p>
 <h2>Установка и обновление</h2>
 <p>Выполните на роутере с OpenWrt (по SSH):</p>
 <pre><code>wget -qO- {escape(base_url)}/{INSTALLER} | sh</code></pre>
-<p>Если этот сайт недоступен, тот же установщик лежит в GitHub Releases:</p>
+<p>Установщик также доступен в GitHub Releases.</p>
 <pre><code>wget -qO- {escape(fallback)} | sh</code></pre>
-<p>Зеркало зависимостей по умолчанию выключено. Своё зеркало включается явно:
+<p>Зеркало зависимостей по умолчанию выключено. Для своего зеркала укажите адрес.
 <code>… | sh -s -- --mirror https://ваше-зеркало</code></p>
-<p>Исходный код, релизы и обратная связь:
+<p>Исходный код, релизы и обратная связь на
 <a href="{escape(page)}">{escape(page)}</a></p>
 </body>
 </html>
 """
-
-
-def write_json(path, document):
-    with open(path, "w", encoding="utf-8", newline="\n") as output:
-        json.dump(document, output, ensure_ascii=False, indent=2)
-        output.write("\n")
 
 
 def build_site(site, releases, arguments):
@@ -303,11 +232,10 @@ def build_site(site, releases, arguments):
             print(f"WARNING: skipping {error}", file=sys.stderr, flush=True)
     print("Publishing " + ", ".join(digests), flush=True)
 
-    fetch_installer(newest, arguments.repository, arguments.assets_dir,
-                    arguments.raw_url, site / INSTALLER)
+    shutil.copyfile(site / "releases" / version / INSTALLER, site / INSTALLER)
     (site / "updates").mkdir()
-    write_json(site / "updates" / "latest.json",
-               latest_document(version, arguments.base_url, digests[version]))
+    catalog.write_json(site / "updates" / "latest.json",
+                       catalog.release_entry(version, arguments.base_url, digests[version]))
     catalog.write_catalog(site / "updates" / "releases.json", [
         catalog.release_entry(tag, arguments.base_url, digests[tag])
         for tag in digests
@@ -330,8 +258,6 @@ def parse_arguments():
     parser.add_argument("--limit", type=int, default=DEFAULT_LIMIT,
                         help=f"newest complete releases to publish (default {DEFAULT_LIMIT})")
     parser.add_argument("--api-url", default=os.environ.get("GITHUB_API_URL") or API_URL)
-    parser.add_argument("--raw-url", default=RAW_URL,
-                        help="where install.sh is read from when a release lacks it")
     parser.add_argument("--releases-json", type=Path,
                         help="read the release list from this file instead of the API")
     parser.add_argument("--assets-dir", type=Path,
@@ -341,12 +267,11 @@ def parse_arguments():
     if not REPOSITORY.fullmatch(arguments.repository):
         parser.error(f"invalid repository: {arguments.repository}")
     arguments.base_url = arguments.base_url.rstrip("/")
-    if not re.fullmatch(r"https?://[^\s/]+(/\S*)?", arguments.base_url):
+    if not re.fullmatch(r"https://[^\s/]+(/\S*)?", arguments.base_url):
         parser.error("--base-url must be an http:// or https:// URL")
     if arguments.limit < 1:
         parser.error("--limit must be at least 1")
     arguments.api_url = arguments.api_url.rstrip("/")
-    arguments.raw_url = arguments.raw_url.rstrip("/")
     return arguments
 
 

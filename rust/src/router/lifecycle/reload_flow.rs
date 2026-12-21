@@ -466,7 +466,7 @@ impl Lifecycle<'_> {
         self.keep_cron(&self.state);
         remove_backup(&self.tx.sb_backup);
         self.discard_dpi();
-        self.tx.dns_undo = "";
+        self.tx.dns_undo = Default::default();
         self.finish_native(true);
         self.after_reload(plan, reason);
         0

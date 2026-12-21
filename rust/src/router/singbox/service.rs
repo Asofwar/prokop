@@ -190,6 +190,23 @@ pub(in crate::router) fn parse_version(s: &str) -> &str {
 fn ensure_main(db: &mut uci::Cursor) -> Result<()> {
     require(db.exists("sing-box.main")? || db.set("sing-box.main", "sing-box")?)
 }
+// Transfer only an explicitly managed unit. The previous package's removal
+// hook uses this exact marker to decide whether it should delete the unit.
+pub(in crate::router) fn transfer_unit() -> io::Result<()> {
+    if Path::new(INIT).try_exists()? {
+        let data = fs::read(INIT)?;
+        if let Ok(text) = std::str::from_utf8(&data) {
+            if text.contains(OLD) {
+                durable(
+                    INIT,
+                    text.replace(OLD, "Prokop managed sing-box service for binary variants"),
+                    0o755,
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
 pub(in crate::router) fn installed() -> bool {
     let data = read(INIT);
     data.contains(&env_or(
@@ -365,12 +382,7 @@ pub(super) fn action(router: &Router, mode: &str, args: &[&str]) -> Result<u8> {
             require(!ip.is_empty())?;
             ip
         }
-        _ => {
-            return Err(Failure(
-                1,
-                "Usage: singbox/runtime.uc <operation> ...".into(),
-            ))
-        }
+        _ => return Err(Failure(1, "Usage: singbox/runtime <operation> ...".into())),
     };
     println!("{result}");
     Ok(0)

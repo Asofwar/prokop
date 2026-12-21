@@ -11,7 +11,7 @@ set -euo pipefail
 # silently; a large unlimited source gets an advisory notice.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -40,7 +40,7 @@ JSON
 generate() {
   rm -rf "$WORK/gen.json.section-cache"
   TMP_SUBSCRIPTION_FOLDER="$WORK/subs" PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK/persistent" \
-    ucode -L "$LIB" "$LIB/singbox/generator.uc" generate-config-fixture "$WORK/fixture.json" "$WORK/gen.json" 127.0.0.1 0 1 '' 1.14.2 \
+    "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" generate-config-fixture "$WORK/fixture.json" "$WORK/gen.json" 127.0.0.1 0 1 '' 1.14.2 \
     2>"$WORK/gen.err" || fail "not generated: $(cat "$WORK/gen.err")"
 }
 trojans() { jq -r '[.outbounds[] | select(.type == "trojan") | .server] | "\(length) \(.[0]) \(.[-1])"' "$WORK/gen.json"; }
@@ -65,7 +65,7 @@ generate
 [ "$(trojans)" = "595 s1.example.com s595.example.com" ] || fail "limit 595: $(trojans)"
 jq -e '[.outbounds[] | select(.tag == "chained")] | length == 0' "$WORK/gen.json" >/dev/null || fail "the chained node survived its detour"
 
-# 0: no limit (what config/migration.uc gives existing sources), with an
+# 0: no limit (what config/migration gives existing sources), with an
 # advisory notice for a large source.
 fixture ', "max_nodes": "0"'
 generate
@@ -81,21 +81,18 @@ generate
 [ "$(notices)" = '[{"sourceIndex":1,"kind":"placeholders","count":2}]' ] || fail "limit 1000 notices: $(notices)"
 
 # The value check, the migration and the UI.
-cat >"$WORK/values.uc" <<'UC'
-let c = require("config.connections");
-let out = [];
-for (let v in [ "", "0", "10", "100000", "100001", "-1", "abc", " 7 " ])
-    push(out, c.subscription_max_nodes_value(v));
-print(sprintf("%J", out), "\n");
-UC
-[ "$(ucode -L "$LIB" "$WORK/values.uc")" = '[ 500, 0, 10, 100000, null, null, null, 7 ]' ] ||
-  fail "values: $(ucode -L "$LIB" "$WORK/values.uc")"
+jq -nc '["","0","10","100000","100001","-1","abc"," 7 "] | to_entries |
+  {settings:{},section:[{".name":"vpn",action:"connection"}],
+   subscription_url:map({".name":("s"+(.key|tostring)),section:"vpn",url:("https://example.com/"+(.key|tostring)),max_nodes:.value})}' >"$WORK/values.json"
+"$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" subscription-sources "$WORK/values.json" |
+  jq -e '[.[0].__inputs.sources[].max_nodes] == [500,0,10,100000,500,500,500,7]' >/dev/null ||
+    fail "subscription limits and safe defaults"
 cat >"$WORK/bad.json" <<'JSON'
 { "settings": { ".name": "settings", ".type": "settings", "dns_server": [ "77.88.8.8" ], "bootstrap_dns_server": [ "77.88.8.8" ], "yacd_secret_key": "s" },
   "section": [ { ".name": "proxy", ".type": "section", "enabled": "1", "action": "connection" } ],
   "subscription_url": [ { ".name": "s1", ".type": "subscription_url", "section": "proxy", "url": "https://example.com/sub", "max_nodes": "lots" } ] }
 JSON
-if out="$(PROKOP_LIB="$LIB" ucode -L "$LIB" "$LIB/config/validator.uc" validate-runtime-fixture "$WORK/bad.json" '{}' 2>/dev/null)"; then
+if out="$(PROKOP_LIB="$LIB" "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" validate-runtime-fixture "$WORK/bad.json" '{}' 2>/dev/null)"; then
   fail "the validator accepted max_nodes 'lots'"
 fi
 grep -Fq "Invalid server limit 'lots'" <<<"$out" || fail "validator message: $out"
@@ -109,14 +106,14 @@ cat >"$WORK/upgrade.json" <<'JSON'
     { ".name": "old", ".type": "subscription_url", "section": "proxy", "url": "https://example.com/a" },
     { ".name": "set", ".type": "subscription_url", "section": "proxy", "url": "https://example.com/b", "max_nodes": "50" } ] }
 JSON
-PROKOP_LIB="$LIB" ucode -L "$LIB" "$LIB/config/migration.uc" migrate-fixture "$WORK/upgrade.json" >"$WORK/upgrade-out.json" ||
+PROKOP_LIB="$LIB" "$PROKOP_RUST_CORE" router-v1 config/migration "$LIB" migrate-fixture "$WORK/upgrade.json" >"$WORK/upgrade-out.json" ||
   fail "the migration failed"
 [ "$(jq -c '[.config.subscription_url[] | .max_nodes]' "$WORK/upgrade-out.json")" = '["0","50"]' ] ||
   fail "migration: $(jq -c '.config.subscription_url' "$WORK/upgrade-out.json")"
 jq -e '.config.settings.applied_migrations | index("subscription_max_nodes_v1")' "$WORK/upgrade-out.json" >/dev/null ||
   fail "the migration was not recorded"
 jq '.config | .subscription_url[0] |= del(.max_nodes)' "$WORK/upgrade-out.json" >"$WORK/again.json"
-PROKOP_LIB="$LIB" ucode -L "$LIB" "$LIB/config/migration.uc" migrate-fixture "$WORK/again.json" >"$WORK/again-out.json" ||
+PROKOP_LIB="$LIB" "$PROKOP_RUST_CORE" router-v1 config/migration "$LIB" migrate-fixture "$WORK/again.json" >"$WORK/again-out.json" ||
   fail "the second migration failed"
 [ "$(jq -c '.config.subscription_url[0].max_nodes' "$WORK/again-out.json")" = null ] ||
   fail "a source added after the upgrade was given no limit"
@@ -124,6 +121,6 @@ grep -Fq "list applied_migrations 'subscription_max_nodes_v1'" "$ROOT_DIR/prokop
   fail "the shipped configuration must mark subscription_max_nodes_v1 as applied"
 SECTION_JS="$ROOT_DIR/luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js"
 grep -q '"max_nodes",' "$SECTION_JS" || fail "the subscription settings have no server limit"
-grep -q 'max_nodes: true' "$LIB/diagnostics/status.uc" || fail "max_nodes is not in the diagnostics allowlist"
+grep -Fq '"max_nodes"' "$LIB/diagnostics/status/keys.rs" || fail "max_nodes is not in the diagnostics allowlist"
 
 printf 'subscription node limit checks passed\n'

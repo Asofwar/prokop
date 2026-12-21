@@ -5,8 +5,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
-HEALTH="$LIB/diagnostics/health.uc"
+LIB="$ROOT/rust/src/router"
+HEALTH=diagnostics/health
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT/tests/helpers/owned_processes.sh"
 WORK="$(mktemp -d)"
@@ -17,10 +17,10 @@ fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 mkdir -p "$WORK/bin" "$WORK/etc" "$WORK/run"
 export PROKOP_RUNTIME_STATE_DIR="$WORK/run"
 export PROKOP_HISTORY_FILE="$WORK/etc/history.jsonl"
-record() { ucode -L "$LIB" "$HEALTH" record "$@"; }
+record() { "$PROKOP_RUST_CORE" router-v1 "$HEALTH" "$LIB" record "$@"; }
 # kinds: the kind:status:candidate of every event the history shows, in order.
 kinds() {
-  ucode -L "$LIB" "$HEALTH" history | node -e '
+  "$PROKOP_RUST_CORE" router-v1 "$HEALTH" "$LIB" history | node -e '
     const value = JSON.parse(require("fs").readFileSync(0, "utf8"));
     for (const e of value.events) console.log([e.kind, e.status, e.candidate || ""].join(":"));'
 }
@@ -45,10 +45,11 @@ record snapshot_create success
 
 # ---- concurrent records around the rotation ----------------------------------
 # A journal at the cap: the next record rotates it to the newest records.
-# sync (core/durable.uc, before and after the rename) takes SYNC_SLEEP: the
+# sync (core/durable, before and after the rename) takes SYNC_SLEEP: the
 # first rotation to read the journal is the last to replace it, as on a
 # router whose flush is slow. Without serialization that rotation drops
 # every record appended after its read.
+export PROKOP_TEST_FLUSH="$WORK/bin/sync"
 cat > "$WORK/bin/sync" <<'SH'
 #!/bin/sh
 sleep "${SYNC_SLEEP:-0}"
@@ -88,7 +89,7 @@ while [ "$i" -lt 200 ]; do
   i=$((i + 1))
 done
 LOCK="$PROKOP_RUNTIME_STATE_DIR/history.lock" READY="$WORK/holder.ready" \
-  ucode -e 'let fs = require("fs"); let f = fs.open(getenv("LOCK"), "a"); f.lock("x"); fs.writefile(getenv("READY"), "1"); sleep(30000);' &
+  bash -c 'exec 9>>"$LOCK"; flock -x 9; touch "$READY"; exec sleep 30' &
 holder=$!
 n=0
 until [ -e "$WORK/holder.ready" ]; do
@@ -97,7 +98,7 @@ until [ -e "$WORK/holder.ready" ]; do
   sleep 0.05
 done
 status=0
-PROKOP_HISTORY_LOCK_WAIT_MS=300 timeout 10 ucode -L "$LIB" "$HEALTH" record restore success || status=$?
+PROKOP_HISTORY_LOCK_WAIT_MS=300 timeout 10 "$PROKOP_RUST_CORE" router-v1 "$HEALTH" "$LIB" record restore success || status=$?
 [ "$status" -eq 0 ] || fail "a record behind a held lock did not finish (status $status)"
 owned_kill TERM "$holder" || true
 wait "$holder" 2>/dev/null || true

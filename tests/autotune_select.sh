@@ -2,10 +2,10 @@
 set -euo pipefail
 
 # DPI autotune stage 4: measurement aggregation, deterministic scoring and
-# selection (autotune/select.uc), and the interleaved tuning run through the
-# isolated path (isolation.uc tune). Nothing is ever applied to Prokop.
+# selection (autotune/select), and the interleaved tuning run through the
+# isolated path (isolation tune). Nothing is ever applied to Prokop.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
+LIB="$ROOT/rust/src/router"
 # shellcheck source=tests/helpers/autotune_stubs.sh
 . "$ROOT/tests/helpers/autotune_stubs.sh"
 # shellcheck source=tests/helpers/case_groups.sh
@@ -34,7 +34,7 @@ function measured(spec) {
 }
 function evaluate(list) {
   fs.writeFileSync(`${WORK}/measured.json`, JSON.stringify(list));
-  return JSON.parse(execFileSync('ucode', ['-L', LIB, `${LIB}/autotune/select.uc`, 'evaluate', `${WORK}/measured.json`], { encoding: 'utf8' }));
+  return JSON.parse(execFileSync(process.env.PROKOP_RUST_CORE, ['router-v1', 'autotune/select', LIB, 'evaluate', `${WORK}/measured.json`], { encoding: 'utf8' }));
 }
 const cand = (r, id) => r.candidates.find((c) => c.id === id);
 const S3 = (t) => [t, t, t];
@@ -128,13 +128,13 @@ node "$WORK/cases.js" "$LIB" "$WORK"
 pass=$((pass + $(cat "$WORK/pure.count")))
 
 # Schedule: interleaved rounds, rotated, reproducible.
-ucode -L "$LIB" "$LIB/autotune/select.uc" schedule direct,multisplit,fake,fakedsplit 3 > "$WORK/sched.json"
+"$PROKOP_RUST_CORE" router-v1 autotune/select "$LIB" schedule direct,multisplit,fake,fakedsplit 3 > "$WORK/sched.json"
 json 'a.deepEqual(r, [["direct","multisplit","fake","fakedsplit"],["multisplit","fake","fakedsplit","direct"],["fake","fakedsplit","direct","multisplit"]]);' "$WORK/sched.json"
 ok "schedule rotates the base order each round"
 }
 
 # --- tuning runs through the isolated path ------------------------------------
-tune() { ucode -L "$LIB" "$LIB/autotune/isolation.uc" tune example.com "$@" > "$WORK/out.json" || true; }
+tune() { "$PROKOP_RUST_CORE" router-v1 autotune/isolation "$LIB" tune example.com "$@" > "$WORK/out.json" || true; }
 
 cases_2() {
 # 13. one resolution, one pinned IP for every candidate; interleaving; selection
@@ -315,7 +315,7 @@ ok "all candidates failed -> inconclusive"
 
 # A candidate failed whatever its remaining probes give is not probed
 # further; the control is always measured in full, and the outcome is the
-# full run's (select.uc settled_failed).
+# full run's (select settled_failed).
 reset_state; CURL_STUB_PLAN="direct=reset,4600=success:120,4601=reset" PROKOP_AUTOTUNE_PROGRESS="$WORK/progress.json" tune 3 192.0.2.53 multisplit,fake
 json '
 a.equal(r.status, "selected"); a.equal(r.selected, "multisplit"); a.equal(r.confidence, "high");
@@ -327,13 +327,6 @@ a.equal(r.candidates.find((c) => c.id === "fake").stability, "failed");
 node -e 'const p=require(process.argv[1]); if (p.done !== 8 || p.total !== 8) process.exit(1)' "$WORK/progress.json" ||
   fail "pruned progress: $(cat "$WORK/progress.json" 2>/dev/null)"
 assert_clean "tune pruned"
-cat >"$WORK/settled.uc" <<'UC'
-let s = require("autotune.select");
-let f = { class: "tcp_reset", connect: "ok" }, ok = { class: "success", connect: "ok" }, net = { class: "connect_timeout", connect: "timeout" };
-print(join(",", [ s.settled_failed([ f ], 2), s.settled_failed([ f, f ], 1), s.settled_failed([ net, net ], 1),
-    s.settled_failed([ ok, f, f, f ], 3), s.settled_failed([ ok, f, f, f, f ], 2) ]));
-UC
-[ "$(ucode -L "$LIB" "$WORK/settled.uc")" = "false,true,false,false,true" ] || fail "settled_failed bounds"
 ok "a candidate that can only fail is not probed further; the control is measured in full"
 }
 cases_4() {
@@ -385,7 +378,7 @@ ok "the whole catalog at 7 probes fits the source ports of one run"
 cases_6() {
 # 14. interruption -> cleanup, no selection
 reset_state; export CURL_STUB_SLEEP=1
-ucode -L "$LIB" "$LIB/autotune/isolation.uc" tune example.com 3 192.0.2.53 multisplit,fake > "$WORK/out.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/isolation "$LIB" tune example.com 3 192.0.2.53 multisplit,fake > "$WORK/out.json" &
 runner=$!
 for _ in $(seq 1 100); do [ -e "$STUB_LOG/curl.seq" ] && break; sleep 0.1; done
 kill -TERM "$runner"; wait "$runner" || true

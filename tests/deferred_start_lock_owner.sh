@@ -10,14 +10,13 @@ set -euo pipefail
 # next contender, and a reload then runs next to the start.
 #
 # rc.common is emulated as in OpenWrt: fd 1000 is open and flocked when the
-# real init script's start_service runs. service/initd.uc, service/state.uc,
-# config/snapshots.uc and autotune/apply.uc are real; `prokop start` blocks
+# real init script's start_service runs. service/initd, service/state,
+# config/snapshots and autotune/apply are real; `prokop start` blocks
 # until the test releases it.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 REAL_INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
-REAL_UCODE="$(command -v ucode)"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -46,7 +45,7 @@ printf 'prokop.settings=settings\n' >"$WORK_DIR/uci.state"
 
 export TMPDIR="$WORK_DIR/tmp"
 export PATH="$WORK_DIR/bin:$PATH"
-export TEST_WORK="$WORK_DIR" EVENTS REAL_INITD REAL_UCODE
+export TEST_WORK="$WORK_DIR" EVENTS REAL_INITD PROKOP_RUST_CORE
 export TEST_LIB="$LIB"
 export LOCK="$WORK_DIR/run/prokop.reload.lock"
 export RC_PROCD_LOCK="$WORK_DIR/procd_prokop.lock"
@@ -80,10 +79,11 @@ SH
 
 # The UI job tracker records the pid the start registers for its job; DNS
 # failsafe, nft guards, validation and history are outside this contract.
-cat >"$WORK_DIR/bin/ucode" <<'SH'
+export PROKOP_TEST_DRIVER="$WORK_DIR/bin/peer"
+cat >"$WORK_DIR/bin/peer" <<'SH'
 #!/bin/sh
-case "${3:-}" in
-  */service/ui.uc)
+case "${2:-}" in
+  service/ui)
     case "${4:-}" in
       service-action-begin-if-idle) printf 'job-%s\n' "$5" ;;
       service-action-update-pid) printf '%s\n' "$6" >"$TEST_WORK/ui-$5.pid" ;;
@@ -91,9 +91,9 @@ case "${3:-}" in
     esac
     exit 0
     ;;
-  */dns/apply.uc | */nft/apply.uc | */config/validator.uc | */diagnostics/health.uc) exit 0 ;;
+  dns/apply | nft/apply | config/validator | diagnostics/health) exit 0 ;;
 esac
-exec "$REAL_UCODE" "$@"
+exec "$PROKOP_RUST_CORE" "$@"
 SH
 
 # `prokop start` runs until START_GATE exists; a reload records whether it
@@ -137,19 +137,19 @@ initscript="$REAL_INITD"
 # shellcheck disable=SC1090
 . "$REAL_INITD"
 PROKOP_LIB="$TEST_LIB"
-PROKOP_INITD_UC="$TEST_LIB/service/initd.uc"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 case "$action" in
   start) start_service "$@" ;;
   reload) reload_service "$@" ;;
   *) exit 64 ;;
 esac
 SH
-chmod +x "$WORK_DIR/bin/ucode" "$WORK_DIR/bin/prokop" "$WORK_DIR/bin/logger" \
+chmod +x "$WORK_DIR/bin/peer" "$WORK_DIR/bin/prokop" "$WORK_DIR/bin/logger" \
   "$WORK_DIR/bin/no-init" "$WORK_DIR/bin/nft" "$WORK_DIR/bin/init" "$WORK_DIR/rc"
 
 has_event() { grep -q "$1" "$EVENTS" 2>/dev/null; }
-# The live reload.lock owner, read through the lock helper (core/runtime_lock.uc).
-lock_owner() { "$REAL_UCODE" -L "$LIB" "$LIB/service/state.uc" runtime-dir-lock-owner "$LOCK" 2>/dev/null || true; }
+# The live reload.lock owner, read through the lock helper (core/runtime_lock).
+lock_owner() { "$PROKOP_RUST_CORE" router-v1 "service/state" "$LIB" runtime-dir-lock-owner "$LOCK" 2>/dev/null || true; }
 start_ticks() {
   local stat
   IFS= read -r stat <"/proc/$1/stat" || return 1
@@ -195,7 +195,7 @@ owner_holds_lock() {
   process_running "$owner" || fail "$label: reload.lock owner $owner is dead while the start runs"
   [ -e "$LOCK/owner.$owner.$(start_ticks "$owner")" ] ||
     fail "$label: reload.lock records no owner with the start ticks of $owner: $(ls -A "$LOCK" | tr '\n' ' ')"
-  tr '\0' ' ' <"/proc/$owner/cmdline" | grep -q 'service/initd.uc start-service' ||
+  tr '\0' ' ' <"/proc/$owner/cmdline" | grep -q 'router-v1 service/initd .* start-service' ||
     fail "$label: reload.lock owner $owner is not the start worker"
   descends_from "$BACKEND_PID" "$owner" || fail "$label: \`prokop start\` does not run under the lock owner"
   OWNER="$owner"
@@ -214,7 +214,7 @@ flock -n "$RC_PROCD_LOCK" true || fail "the detached start holds procd's service
 
 # 2. A contender (the list worker, a subscription update, the latency test)
 #    cannot take the lock while the start runs.
-if "$REAL_UCODE" -L "$LIB" "$LIB/service/state.uc" acquire-runtime-dir-lock "$LOCK" "$$"; then
+if "$PROKOP_RUST_CORE" router-v1 "service/state" "$LIB" acquire-runtime-dir-lock "$LOCK" "$$"; then
   fail "a contender took reload.lock from the running start"
 fi
 [ "$(lock_owner)" = "$OWNER" ] || fail "a failed contender changed the reload.lock owner"
@@ -224,10 +224,10 @@ fi
 printf 'config settings\n' >"$PROKOP_CONFIG_FILE"
 printf 'config settings\n\toption changed 1\n' >"$WORK_DIR/candidate"
 config_hash="$(sha256sum "$PROKOP_CONFIG_FILE" | cut -d' ' -f1)"
-answer="$("$REAL_UCODE" -L "$LIB" "$LIB/config/snapshots.uc" apply "$WORK_DIR/candidate" "$config_hash")" || true
+answer="$("$PROKOP_RUST_CORE" router-v1 "config/snapshots" "$LIB" apply "$WORK_DIR/candidate" "$config_hash")" || true
 [ "$answer" = '{ "status": "stale", "reason": "service_action_in_progress" }' ] ||
   fail "snapshot apply did not see the running start: $answer"
-answer="$("$REAL_UCODE" -L "$LIB" "$LIB/autotune/apply.uc" status | grep -o '"service_action": *"[a-z_]*"' || true)"
+answer="$("$PROKOP_RUST_CORE" router-v1 "autotune/apply" "$LIB" status | grep -o '"service_action": *"[a-z_]*"' || true)"
 [ "$answer" = '"service_action": "service_action_in_progress"' ] ||
   fail "autotune apply did not see the running start: '$answer'"
 
@@ -264,38 +264,38 @@ sleep 300 >/dev/null 2>&1 &
 other=$!
 actors+=("$other")
 rm -rf "$LOCK"
-"$REAL_UCODE" -L "$LIB" "$LIB/service/state.uc" acquire-runtime-dir-lock "$LOCK" "$other" ||
+"$PROKOP_RUST_CORE" router-v1 "service/state" "$LIB" acquire-runtime-dir-lock "$LOCK" "$other" ||
   fail "the contender could not take the broken reload.lock"
 touch "$WORK_DIR/start.gate"
 wait_until 20 start_finished || fail "the second start did not finish"
 wait_until 10 process_gone "$OWNER" || fail "the second start worker did not exit"
 [ "$(lock_owner)" = "$other" ] || fail "the start's release removed another owner's reload.lock"
-"$REAL_UCODE" -L "$LIB" "$LIB/service/state.uc" release-runtime-dir-lock "$LOCK" "$other"
+"$PROKOP_RUST_CORE" router-v1 "service/state" "$LIB" release-runtime-dir-lock "$LOCK" "$other"
 owned_kill TERM "$other" || true
 [ ! -e "$LOCK" ] || fail "the contender's release left reload.lock behind"
 
 # 7. The start ticks make the record name one process: a record whose pid now
-#    belongs to another process is stale for service/state.uc and for
-#    service/initd.uc, and a matching one is not. The record here is one of
+#    belongs to another process is stale for service/state and for
+#    service/initd, and a matching one is not. The record here is one of
 #    the previous package version (<lock>/pid), which an upgrade can leave.
 reload_begin() {
-  "$REAL_UCODE" -L "$LIB" "$LIB/service/initd.uc" reload-begin-fixture badwan_interface_up "$$" 1 1 "" >/dev/null
+  "$PROKOP_RUST_CORE" router-v1 "service/initd" "$LIB" reload-begin-fixture badwan_interface_up "$$" 1 1 "" >/dev/null
 }
 for implementation in state initd; do
   mkdir "$LOCK"
   printf '%s\n%s\n' "$$" "$(start_ticks "$$")" >"$LOCK/pid"
   if [ "$implementation" = state ]; then
-    ! "$REAL_UCODE" -L "$LIB" "$LIB/service/state.uc" acquire-runtime-dir-lock "$LOCK" "$$" ||
-      fail "state.uc took a lock whose owner still runs"
+    ! "$PROKOP_RUST_CORE" router-v1 "service/state" "$LIB" acquire-runtime-dir-lock "$LOCK" "$$" ||
+      fail "state took a lock whose owner still runs"
   else
-    ! reload_begin || fail "initd.uc took a lock whose owner still runs"
+    ! reload_begin || fail "initd took a lock whose owner still runs"
   fi
   printf '%s\n%s\n' "$$" "$(($(start_ticks "$$") + 1))" >"$LOCK/pid"
   if [ "$implementation" = state ]; then
-    "$REAL_UCODE" -L "$LIB" "$LIB/service/state.uc" acquire-runtime-dir-lock "$LOCK" "$$" ||
-      fail "state.uc kept a lock whose owner pid was reused"
+    "$PROKOP_RUST_CORE" router-v1 "service/state" "$LIB" acquire-runtime-dir-lock "$LOCK" "$$" ||
+      fail "state kept a lock whose owner pid was reused"
   else
-    reload_begin || fail "initd.uc kept a lock whose owner pid was reused"
+    reload_begin || fail "initd kept a lock whose owner pid was reused"
   fi
   rm -rf "$LOCK"
 done

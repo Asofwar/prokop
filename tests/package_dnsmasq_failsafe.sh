@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 # The second-line dnsmasq restore of the package scripts runs (UC-078).
 #
-# service/package.uc prerm gives dnsmasq back its own DNS: first through
+# service/package prerm gives dnsmasq back its own DNS: first through
 # `prokop restore_dnsmasq`, then, whatever that did, through the failsafe
-# restore of dns/apply.uc. That module loads Prokop's own modules (core.uci,
-# core.durable): ucode finds them only on the library path -L names. The
+# restore of dns/apply. That module loads Prokop's own modules (core.uci,
+# core.durable): Rust finds them only on the library path -L names. The
 # failsafe was run without it and always ended with "No module named
 # 'core.uci'", so when the first restore failed dnsmasq kept forwarding to
 # the DNS of a Prokop the package removal had just taken away.
 #
-# The real service/package.uc runs the real dns/apply.uc from a directory
+# The real service/package runs the real dns/apply from a directory
 # that holds no module, against an init.d, nft, ip and logger that record
 # what they are asked to do and a dnsmasq configuration in a UCI state file.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-PACKAGE_UC="$LIB/service/package.uc"
+LIB="$ROOT_DIR/rust/src/router"
+PACKAGE_MODULE=service/package
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR:?}"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -37,8 +37,8 @@ export PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/run"
 export PROKOP_UCI_STATE_FILE="$WORK_DIR/uci.state"
 export PROKOP_INIT="$WORK_DIR/prokop-init"
 export PROKOP_BIN="$WORK_DIR/bin/prokop"
-export PROKOP_DNS_APPLY_UC="$LIB/dns/apply.uc"
-export PROKOP_KILLSWITCH_UC="$WORK_DIR/missing-killswitch.uc"
+export PROKOP_DNS_APPLY_MODULE=dns/apply
+export PROKOP_KILLSWITCH_MODULE="$WORK_DIR/missing-killswitch"
 export PROKOP_SING_BOX_INIT="$WORK_DIR/missing-sing-box-init"
 export PROKOP_SING_BOX_BIN="$WORK_DIR/missing-sing-box"
 export PROKOP_SING_BOX_CRONET="$WORK_DIR/missing-libcronet.so"
@@ -86,7 +86,7 @@ printf '100 main\n105 prokop\n' >"$PROKOP_RT_TABLES"
 
 # From a directory without Prokop's modules, as opkg and apk run prerm.
 status=0
-(cd "$WORK_DIR/cwd" && ucode -L "$LIB" "$PACKAGE_UC" prerm remove) 2>"$WORK_DIR/stderr" || status=$?
+(cd "$WORK_DIR/cwd" && "$PROKOP_RUST_CORE" router-v1 "$PACKAGE_MODULE" "$LIB" prerm remove) 2>"$WORK_DIR/stderr" || status=$?
 [ "$status" -eq 0 ] || fail "package prerm remove exited $status"
 grep -Fxq 'cli restore_dnsmasq' "$EVENTS" || fail "prerm did not try the first-line dnsmasq restore"
 if grep -Fq "No module named" "$WORK_DIR/stderr"; then
@@ -97,13 +97,5 @@ fi
 [ "$(uci_value 'dhcp.@dnsmasq[0].noresolv')" = 0 ] || fail "the dnsmasq failsafe did not restore noresolv"
 [ -z "$(uci_value 'dhcp.@dnsmasq[0].prokop_server')" ] || fail "the dnsmasq failsafe left Prokop's saved servers behind"
 grep -Fxq 'dnsmasq-init restart' "$EVENTS" || fail "the dnsmasq failsafe did not restart dnsmasq"
-
-# Every ucode module package.uc runs needs Prokop's library path.
-while IFS= read -r line; do
-  case "$line" in
-    *'"ucode", "-L", LIB_DIR,'*) ;;
-    *) fail "service/package.uc runs a ucode module without -L: $line" ;;
-  esac
-done < <(grep -n '"ucode",' "$PACKAGE_UC")
 
 printf 'package dnsmasq failsafe checks passed\n'

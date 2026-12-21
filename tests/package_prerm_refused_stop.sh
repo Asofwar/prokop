@@ -4,7 +4,7 @@ set -euo pipefail
 # A package stop that does not take Prokop down leaves its interception with
 # the runtime that still serves it (UC-197; the upgrade variant of UC-028).
 #
-# Before: service/package.uc prerm ignored the status of Prokop's own stop.
+# Before: service/package prerm ignored the status of Prokop's own stop.
 # When the stop was refused (another sing-box made ownership ambiguous, so
 # nothing was torn down) it went on to restore dnsmasq, stop, disable and
 # delete the managed sing-box and remove the "105 prokop" routing table name:
@@ -29,13 +29,13 @@ set -euo pipefail
 # A failed stop with no interception left, and a stop that succeeded, clean
 # up as before.
 #
-# The real service/package.uc runs against an init.d, a managed sing-box
+# The real service/package runs against an init.d, a managed sing-box
 # init script, nft, ip, logger and the kill-switch module that record what
 # they are asked to do.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-PACKAGE_UC="$LIB/service/package.uc"
+LIB="$ROOT_DIR/rust/src/router"
+PACKAGE_MODULE=service/package
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -57,8 +57,8 @@ export PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/run"
 export PROKOP_UCI_STATE_FILE="$WORK_DIR/uci.state"
 export PROKOP_INIT="$WORK_DIR/prokop-init"
 export PROKOP_BIN="$WORK_DIR/bin/prokop"
-export PROKOP_DNS_APPLY_UC="$WORK_DIR/dns-apply.uc"
-export PROKOP_KILLSWITCH_UC="$WORK_DIR/killswitch.uc"
+export PROKOP_TEST_MODULES="$WORK_DIR/modules"
+mkdir -p "$PROKOP_TEST_MODULES/dns" "$PROKOP_TEST_MODULES/killswitch"
 export PROKOP_SING_BOX_INIT="$WORK_DIR/sing-box-init"
 export PROKOP_SING_BOX_BIN="$WORK_DIR/sing-box"
 export PROKOP_SING_BOX_CRONET="$WORK_DIR/libcronet.so"
@@ -93,12 +93,15 @@ cat >"$PROKOP_BIN" <<'SH'
 #!/bin/sh
 printf 'prokop %s\n' "$*" >>"$EVENTS"
 SH
-cat >"$PROKOP_DNS_APPLY_UC" <<'UC'
-system("printf 'dns %s\\n' '" + ARGV[0] + "' >>'" + getenv("EVENTS") + "'");
-UC
-cat >"$PROKOP_KILLSWITCH_UC" <<'UC'
-system("printf 'killswitch %s\\n' '" + join(" ", ARGV) + "' >>'" + getenv("EVENTS") + "'");
-UC
+cat >"$PROKOP_TEST_MODULES/dns/apply" <<'SH'
+#!/bin/sh
+printf 'dns %s\n' "$1" >>"$EVENTS"
+SH
+cat >"$PROKOP_TEST_MODULES/killswitch/runtime" <<'SH'
+#!/bin/sh
+printf 'killswitch %s\n' "$*" >>"$EVENTS"
+SH
+chmod +x "$PROKOP_TEST_MODULES/dns/apply" "$PROKOP_TEST_MODULES/killswitch/runtime"
 cat >"$WORK_DIR/bin/logger" <<'SH'
 #!/bin/sh
 printf 'logger %s\n' "$*" >>"$EVENTS"
@@ -141,9 +144,9 @@ SH
   : >"$PROKOP_SING_BOX_CRONET"
   rm -f "$NFT_TABLE_FILE" "$IP_RULE_FILE" "$PROKOP_PACKAGE_UPGRADE_STATE"
 }
-prerm() { # prerm <action> [new version]: status of service/package.uc prerm
+prerm() { # prerm <action> [new version]: status of service/package prerm
   local rc=0
-  ucode -L "$LIB" "$PACKAGE_UC" prerm "$@" >>"$EVENTS" 2>&1 || rc=$?
+  "$PROKOP_RUST_CORE" router-v1 "$PACKAGE_MODULE" "$LIB" prerm "$@" >>"$EVENTS" 2>&1 || rc=$?
   printf '%s\n' "$rc"
 }
 kept_runtime() {

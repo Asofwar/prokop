@@ -36,7 +36,7 @@ pub(super) fn enqueue(router: &Router, category: &str, mut event: Value) -> Resu
     event["time"] = now().as_secs().into();
     private_json(queue.join(format!("{}.json", stamp())), &event)?;
     if env_or("PROKOP_NOTIFY_NO_FLUSH", "") != "1" {
-        spawn_background(&router.subcommand("notify/manager", &["flush"], router.installed()));
+        spawn_background(&router.module("notify/manager", &["flush"]));
     }
     Ok(true)
 }

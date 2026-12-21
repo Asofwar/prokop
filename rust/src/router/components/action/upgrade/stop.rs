@@ -65,7 +65,7 @@ fn stop_remaining() -> bool {
     false
 }
 impl Action<'_> {
-    pub(super) fn stop_for_upgrade(&mut self) -> Outcome<()> {
+    pub(in crate::router::components::action) fn stop_for_upgrade(&mut self) -> Outcome<()> {
         let init = service_init();
         if exists(&init) {
             let code = bounded(&init, true);
@@ -73,6 +73,9 @@ impl Action<'_> {
                 return Err("Prokop was not stopped: another sing-box process makes the ownership of its runtime ambiguous; the upgrade was not started".into());
             }
             self.upgrading = true;
+            if code != 0 && code != 124 {
+                return Err(format!("Prokop stop failed ({code})"));
+            }
             if code == 124 {
                 return Err("Timed out stopping Prokop; the upgrade was not started".into());
             }

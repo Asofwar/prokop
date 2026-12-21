@@ -10,8 +10,8 @@ set -eu
 # before the change. Both are automatic snapshots and reuse a snapshot that
 # already holds the same configuration; the list keeps both reasons.
 ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
-SCRIPT="$LIB/config/snapshots.uc"
+LIB="$ROOT/rust/src/router"
+SCRIPT=config/snapshots
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -33,7 +33,7 @@ chmod +x "$WORK/bin/prokop"
 config() {
   printf "config settings 'settings'\n\toption dns_rewrite_ttl '%s'\n" "$1" > "$PROKOP_CONFIG_FILE"
 }
-snapshot() { ucode -L "$LIB" "$SCRIPT" create "$1" || true; }
+snapshot() { "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create "$1" || true; }
 field() { node -e 'let v=JSON.parse(require("fs").readFileSync(0,"utf8"));for(const k of process.argv[1].split("."))v=v?.[k];console.log(v===undefined?"":v)' "$1"; }
 
 # Save & Apply: the configuration as it is before LuCI applies the change.
@@ -53,7 +53,7 @@ config 30
 reload="$(snapshot automatic)"
 [ "$(printf '%s' "$reload" | field snapshot.reason)" = before-reload ] || fail "reload snapshot reason: $reload"
 reload_id="$(printf '%s' "$reload" | field snapshot.id)"
-ucode -L "$LIB" "$SCRIPT" list > "$WORK/list.json"
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" list > "$WORK/list.json"
 node -e '
 const list = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
 const reason = (id) => list.find((item) => item.id === id)?.reason;

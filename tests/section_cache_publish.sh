@@ -2,20 +2,20 @@
 set -euo pipefail
 
 # The section caches of a generation are published as one set, together
-# with its config.json (singbox/runtime.uc publish_section_cache).
+# with its config.json (singbox/runtime publish_section_cache).
 #
 # 1. A publish that failed on one file left the files before it new and the
 #    rest old: a mixed set the dashboard, Priority and DNS failover read.
 # 2. The caches of sections the new generation no longer has were never
-#    removed: service/lifecycle.uc priority_group_selectors reads every
+#    removed: service/lifecycle priority_group_selectors reads every
 #    *.json and saw Priority groups of a removed rule.
 # 3. A failed reload rolled back with restore-config-stage got the previous
 #    config.json back but kept the rejected generation's section caches.
 #
-# singbox/runtime.uc runs for real; only the stage is made by hand.
+# singbox/runtime runs for real; only the stage is made by hand.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 W="$(mktemp -d)"
 trap 'rm -rf "$W"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; [ ! -s "$W/logger.log" ] || sed 's/^/  log: /' "$W/logger.log" >&2; exit 1; }
@@ -31,7 +31,7 @@ E() {
   env PATH="$W/bin:$PATH" PROKOP_LIB="$LIB" PROKOP_UCI_STATE_FILE="$W/uci.state" PROKOP_RUNTIME_STATE_DIR="$W/run" \
     TMP_SING_BOX_FOLDER="$W/tmp" TMPDIR="$W/tmp" "$@"
 }
-runtime() { E ucode -L "$LIB" "$LIB/singbox/runtime.uc" "$@"; }
+runtime() { E "$PROKOP_RUST_CORE" router-v1 singbox/runtime "$LIB" "$@"; }
 live="$W/run/section-cache"
 
 # The running generation: rules a, b and gone (gone has a Priority group).
@@ -55,7 +55,7 @@ set_of() {
   local dir="$1" out="" f
   for f in "$dir"/*.json; do
     [ -e "$f" ] || continue
-    out="$out $(basename "$f"):$(ucode -e 'print(json(require("fs").readfile(ARGV[0])).gen)' -- "$f")"
+    out="$out $(basename "$f"):$(node -e 'process.stdout.write([JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).gen].join(""));' -- "$f")"
   done
   printf '%s\n' "${out# }"
 }
@@ -105,11 +105,12 @@ grep -q new "$W/config.json" || fail "the commit did not publish config.json"
 [ "$(stat -c %a "$live")" = 700 ] || fail "the section-cache directory is not private: $(stat -c %a "$live")"
 [ "$(stat -c %a "$live/a.json")" = 600 ] || fail "a section cache is not private: $(stat -c %a "$live/a.json")"
 [ ! -e "$W/stage.json.section-cache" ] || fail "the published section caches stayed next to the stage"
-selectors="$(E PROKOP_SECTION_CACHE_DIR="$live" ucode -e '
-  let fs = require("fs"); let tags = {};
-  for (let p in (fs.glob(ARGV[0] + "/*.json") || []))
-    for (let t, g in (json(fs.readfile(p)).priorityGroups || {})) tags[t] = true;
-  print(join(" ", sort(keys(tags))));' -- "$live")"
+selectors="$(node - "$live" <<'NODE'
+const fs=require('fs'), dir=process.argv[2];
+const tags=fs.readdirSync(dir).filter(p=>p.endsWith(".json")).flatMap(p=>Object.keys(require(dir+"/"+p).priorityGroups || {}));
+console.log([...new Set(tags)].sort().join(" "));
+NODE
+)"
 [ -z "$selectors" ] || fail "the removed rule's Priority group is still read: $selectors"
 
 # 3. The rollback of that commit brings back config.json and its set; the

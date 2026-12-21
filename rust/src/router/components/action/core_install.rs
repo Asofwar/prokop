@@ -164,7 +164,7 @@ fn asset_for(doc: &Value, compressed: bool, apk: bool, mirror: &str) -> Option<A
     {
         return None;
     }
-    let release = read("/etc/openwrt_release");
+    let release = arch::system_release();
     let distrib = arch::release(&release, "DISTRIB_ARCH").unwrap_or_default();
     let target = if compressed {
         arch::suffix(output("uname", &["-m"]).trim(), distrib)?
@@ -212,6 +212,21 @@ impl Action<'_> {
                 .collect(),
         )
     }
+    #[cfg(feature = "test-fixtures")]
+    pub(super) fn test_extended(&mut self, compressed: bool, tag: &str) -> Result<Value> {
+        self.tmp().map_err(invalid)?;
+        let asset = self.extended_release(compressed, tag).ok_or_else(failed)?;
+        let variant = if compressed {
+            Variant::Compressed
+        } else {
+            Variant::Extended
+        };
+        let file = self.download_core(&asset, variant).map_err(invalid)?;
+        Ok(
+            json!({"name":asset.name,"url":asset.url,"page":asset.page,"tag":asset.tag,"sha256":sha256(&file)}),
+        )
+    }
+
     fn extended_release(&self, compressed: bool, tag: &str) -> Option<Asset> {
         if self.insecure_mirror() {
             error(optional::INSECURE);

@@ -352,7 +352,7 @@ impl Dns {
             "default-config-complete"=>return self.complete(),
             "killswitch-status"=>return self.status(),
             "configure"|"restore"|"failsafe-restore"|"killswitch-refresh"=>(),
-            _=>return Err(Failure(1,"Usage: dns/apply.uc <configure|restore|failsafe-restore|has-prokop-dns|has-managed-state|default-config-complete|killswitch-refresh [release-legacy]|killswitch-status>".into()))
+            _=>return Err(Failure(1,"Usage: dns/apply <configure|restore|failsafe-restore|has-prokop-dns|has-managed-state|default-config-complete|killswitch-refresh [release-legacy]|killswitch-status>".into()))
         }
         let configure = mode == "configure";
         let failsafe = mode == "failsafe-restore";

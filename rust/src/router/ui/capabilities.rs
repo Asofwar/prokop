@@ -160,7 +160,7 @@ impl Ui<'_> {
             "PROKOP_UI_SING_BOX_VERSION_CACHE_LOCK_DIR",
             &format!("{}.lock", path.display()),
         );
-        let owner = process::foreground_pid(self.router, UI).to_string();
+        let owner = std::process::id().to_string();
         if !lock::acquire(&dir, &owner) {
             return Version::cached(&path, key).unwrap_or_default();
         }

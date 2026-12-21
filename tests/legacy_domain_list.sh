@@ -4,13 +4,13 @@ set -euo pipefail
 # Legacy `list domain` (exact domains, before the combined domain text) must
 # keep working without a destructive migration:
 # - the backend reads it through the shared rule-condition layer
-#   (routing/rule_conditions.uc): exact domains, rule order kept;
+#   (routing/rule_conditions): exact domains, rule order kept;
 # - the validator accepts it with the same checks;
 # - the LuCI rule editor loads it as full:<domain> lines, so saving the rule
 #   keeps the same exact matches instead of dropping them.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 
@@ -30,11 +30,11 @@ JSON
 
 generate() {
   mkdir -p "$2.section-cache"
-  TMP_SUBSCRIPTION_FOLDER="$WORK/subs" ucode -L "$LIB" "$LIB/singbox/generator.uc" \
+  TMP_SUBSCRIPTION_FOLDER="$WORK/subs" "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" \
     generate-config-fixture "$1" "$2" 127.0.0.1 0 >/dev/null
 }
 generate "$WORK/fixture.json" "$WORK/legacy.json"
-PROKOP_LIB="$LIB" ucode -L "$LIB" "$LIB/config/validator.uc" validate-runtime-fixture "$WORK/fixture.json" '{}' ||
+PROKOP_LIB="$LIB" "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" validate-runtime-fixture "$WORK/fixture.json" '{}' ||
   { echo "FAIL: validator rejected legacy list domain" >&2; exit 1; }
 
 node - "$ROOT_DIR" "$WORK" <<'NODE'
@@ -44,7 +44,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
 const [root, work] = process.argv.slice(2);
-const lib = path.join(root, 'prokop/files/usr/lib');
+const lib = path.join(root, 'rust/src/router');
 
 // Backend: generated sing-box rules, in rule order.
 const rules = (file) => JSON.parse(fs.readFileSync(file, 'utf8')).route.rules
@@ -60,13 +60,8 @@ assert.deepEqual(legacy, [
 
 // Backend read layer used by the generator (and autotune from 6.8.2 on).
 const fixture = JSON.parse(fs.readFileSync(path.join(work, 'fixture.json'), 'utf8'));
-fs.writeFileSync(path.join(work, 'conditions.uc'), `let c = require("routing.rule_conditions");
-let sections = json(require("fs").readfile(ARGV[0])).section;
-let out = {};
-for (let s in sections) out[s[".name"]] = c.domain_conditions(s);
-print(sprintf("%J\\n", out));
-`);
-const canonical = JSON.parse(execFileSync('ucode', ['-L', lib, path.join(work, 'conditions.uc'), path.join(work, 'fixture.json')]).toString());
+const result = JSON.parse(execFileSync(process.env.PROKOP_RUST_CORE, ['router-v1','tests/fixtures',lib,'conditions',path.join(work,'fixture.json')]));
+const canonical = Object.fromEntries(Object.entries(result).map(([k,v]) => [k,v.domains]));
 assert.deepEqual(canonical.one, { domain: ['one.example'], domain_suffix: [], domain_keyword: [], domain_regex: [] });
 assert.deepEqual(canonical.mixed.domain, ['legacy.example']);
 assert.deepEqual(canonical.mixed.domain_suffix, ['text-sfx.example', 'sfx.example']);

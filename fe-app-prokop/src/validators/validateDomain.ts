@@ -1,6 +1,6 @@
 import { ValidationResult } from './types';
 
-// What the router accepts in a domain (config/domain.uc, FE-4): letters,
+// What the router accepts in a domain (config/domain, FE-4): letters,
 // digits and hyphens of any script, and dots. Nothing the browser would drop
 // or decode before checking: an invisible character (zero-width space, soft
 // hyphen) the router keeps and then never matches, or `?`, `#`, `%` that

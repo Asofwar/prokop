@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Legacy domain conditions (list domain, domain_keyword, domain_regex and
-# their *_text options) reach the generator through routing/rule_conditions.uc,
+# their *_text options) reach the generator through routing/rule_conditions,
 # which drops a value the normalizer refuses: a comma or whitespace in a
 # keyword or regular expression (^a{1,3}\.example$), a name that is no
 # domain. The validator never looked at them, so the value stopped matching
@@ -13,7 +13,7 @@ set -euo pipefail
 # it has to be fixed before the rule is saved again.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK:?}"' EXIT HUP INT TERM
 
@@ -49,12 +49,12 @@ JSON
 
 : >"$WORK/logger.log"
 if ! PATH="$WORK/bin:$PATH" LOGGER_LOG="$WORK/logger.log" PROKOP_LIB="$LIB" \
-  ucode -L "$LIB" "$LIB/config/validator.uc" validate-runtime-fixture "$WORK/fixture.json" '{}' >"$WORK/validator.out" 2>&1; then
+  "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" validate-runtime-fixture "$WORK/fixture.json" '{}' >"$WORK/validator.out" 2>&1; then
   fail "a configuration whose legacy values were ignored started before and must still be accepted ($(cat "$WORK/validator.out"))"
 fi
 
 mkdir -p "$WORK/generated.section-cache"
-TMP_SUBSCRIPTION_FOLDER="$WORK/subs" ucode -L "$LIB" "$LIB/singbox/generator.uc" \
+TMP_SUBSCRIPTION_FOLDER="$WORK/subs" "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" \
   generate-config-fixture "$WORK/fixture.json" "$WORK/generated" 127.0.0.1 0 >/dev/null 2>"$WORK/generator.err" ||
   fail "precondition: the generator accepts the fixture ($(cat "$WORK/generator.err"))"
 

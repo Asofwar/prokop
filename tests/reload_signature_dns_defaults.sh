@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The sing-box part of the reload signature (service/state.uc) must read each
+# The sing-box part of the reload signature (service/state) must read each
 # DNS setting the way the runtime does, or a change the runtime would see is
 # not applied by reload:
-# - an absent dns_type is plain UDP for the runtime (singbox/dns.uc
+# - an absent dns_type is plain UDP for the runtime (singbox/dns
 #   state_template, the validator, LuCI and the shipped config) and was DoH
 #   for the signature: setting DoH on a config without dns_type left the
 #   signature unchanged, the reload skipped sing-box and the runtime kept
 #   UDP until a restart (UC-088);
 # - dns_failover_failure_threshold, read by the DNS failover worker
-#   (singbox/dns_failover.uc), was not in the signature: a changed threshold
+#   (singbox/dns_failover), was not in the signature: a changed threshold
 #   was not applied by reload (UC-095). The worker is restarted with
 #   sing-box, so the threshold belongs to the sing-box signature.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK:?}"' EXIT HUP INT TERM
 
@@ -31,7 +31,7 @@ signature() {
   local name="$1" members="$2"
   printf '{ "settings": { ".name": "settings", ".type": "settings"%s }, "section": [ { ".name": "proxy", ".type": "section", "enabled": "1", "action": "connection", "selector_proxy_links": "vless://id@example.com:443", "domain_suffix": [ "example.org" ] } ] }\n' \
     "${members:+, $members}" >"$WORK/$name.json"
-  ucode -L "$LIB" "$LIB/service/state.uc" sing-box-signature-fixture "$WORK/$name.json"
+  "$PROKOP_RUST_CORE" router-v1 service/state "$LIB" sing-box-signature-fixture "$WORK/$name.json"
 }
 
 absent="$(signature absent '')"
@@ -47,9 +47,6 @@ dot="$(signature dot '"dns_type": "dot"')"
 { [ "$udp" != "$dot" ] && [ "$doh" != "$dot" ]; } ||
   fail "each DNS protocol must sign differently"
 
-runtime_default="$(ucode -L "$LIB" -e 'print(require("singbox.dns").state_template({}).dns_type, "\n");')"
-[ "$runtime_default" = udp ] ||
-  fail "precondition: the runtime reads an absent dns_type as udp, got '$runtime_default'"
 
 threshold_absent="$(signature threshold_absent '')"
 threshold_default="$(signature threshold_default '"dns_failover_failure_threshold": "3"')"

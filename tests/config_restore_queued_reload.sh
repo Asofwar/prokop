@@ -2,8 +2,8 @@
 set -eu
 
 # A snapshot restore (and the autotune apply transaction) against the real
-# init.d script and service/initd.uc reload-service (UC-005, UC-047). A
-# reload that initd.uc only queued because another lifecycle action owns
+# init.d script and service/initd reload-service (UC-005, UC-047). A
+# reload that initd only queued because another lifecycle action owns
 # reload.lock never counts as applied: no success, LKG untouched, the restore
 # guard stays until a reload that ran proved a coherent runtime. A lifecycle
 # action that already owns the lock refuses the restore as busy before
@@ -16,9 +16,8 @@ export OWNED_PROCESSES="$ROOT/tests/helpers/owned_processes.sh"
 . "$OWNED_PROCESSES"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT/tests/helpers/wait.sh"
-LIB="$ROOT/prokop/files/usr/lib"
-SCRIPT="$LIB/config/snapshots.uc"
-REAL_UCODE="$(command -v ucode)"
+LIB="$ROOT/rust/src/router"
+SCRIPT=config/snapshots
 WORK="$(mktemp -d)"
 cleanup() {
   [ ! -e "$WORK/state/holder" ] || owned_kill TERM "$(cat "$WORK/state/holder")" || true
@@ -27,7 +26,7 @@ cleanup() {
 trap cleanup EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 
-export STATE="$WORK/state" REAL_UCODE TEST_LIB="$LIB" REAL_INITD="$ROOT/prokop/files/etc/init.d/prokop"
+export STATE="$WORK/state" PROKOP_RUST_CORE TEST_LIB="$LIB" REAL_INITD="$ROOT/prokop/files/etc/init.d/prokop"
 export PROKOP_LIB="$LIB" PROKOP_BIN="$WORK/bin/prokop"
 export PROKOP_CONFIG_FILE="$WORK/prokop"
 export PROKOP_SNAPSHOT_DIR="$WORK/snapshots" PROKOP_SNAPSHOT_HASH_DIR="$WORK/hash"
@@ -62,14 +61,15 @@ release_lock() {
 }
 SH
 export LOCK_SH="$WORK/lock.sh"
-# ucode: restore guard, validator and health are modelled, UI state is out of
-# scope; snapshots.uc, initd.uc and process identity are the real code.
+# Rust: restore guard, validator and health are modelled, UI state is out of
+# scope; snapshots, initd and process identity are the real code.
 # take-lock: a lifecycle action takes reload.lock after the restore checked
 # for one (right when the restore guard is installed).
-cat > "$WORK/bin/ucode" <<'STUB'
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat > "$WORK/bin/peer" <<'STUB'
 #!/bin/sh
-case "${3:-}" in
-  */nft/apply.uc)
+case "${2:-}" in
+  nft/apply)
     echo "$4:$(cat "$STATE/guard")" >> "$STATE/events"
     case "$4" in
       ensure-dpi-transition-guard)
@@ -78,11 +78,11 @@ case "${3:-}" in
       remove-dpi-transition-guard) echo absent > "$STATE/guard" ;;
     esac
     exit 0 ;;
-  */config/validator.uc) echo validate >> "$STATE/events"; exit 0 ;;
-  */diagnostics/health.uc) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
-  */service/ui.uc|*/dns/apply.uc) exit 0 ;;
+  config/validator) echo validate >> "$STATE/events"; exit 0 ;;
+  diagnostics/health) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
+  service/ui|dns/apply) exit 0 ;;
 esac
-exec "$REAL_UCODE" "$@"
+exec "$PROKOP_RUST_CORE" "$@"
 STUB
 # prokop: the runtime reload records which configuration it loaded; the
 # "broken" configuration fails at runtime.
@@ -106,7 +106,7 @@ action="$1"; shift
 initscript="$REAL_INITD"
 . "$REAL_INITD"
 PROKOP_LIB="$TEST_LIB"
-PROKOP_INITD_UC="$TEST_LIB/service/initd.uc"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 [ "$action" = reload ] || exit 1
 echo "init.d-reload:${1:-}" >> "$STATE/events"
 reload_service "$@"
@@ -116,20 +116,20 @@ if [ -e "$STATE/release-after-queue" ] && [ -e "$PROKOP_PENDING_RELOAD_FILE" ]; 
 fi
 exit "$status"
 STUB
-chmod +x "$WORK/bin/ucode" "$WORK/bin/prokop" "$WORK/init.d"
+chmod +x "$WORK/bin/peer" "$WORK/bin/prokop" "$WORK/init.d"
 # shellcheck source=/dev/null
 . "$LOCK_SH"
 
 config() { printf "config settings 'settings'\n option dns_server '1.1.1.1'\n option marker '%s'\n" "$1" > "$PROKOP_CONFIG_FILE"; }
 field() { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=r[process.argv[2]];console.log(v===undefined?"":v)' "$1" "$2"; }
-snap() { PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" "$@"; }
+snap() { PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" "$@"; }
 lkg() { cat "$PROKOP_SNAPSHOT_DIR/last-known-working" 2>/dev/null || true; }
 snaps() { find "$PROKOP_SNAPSHOT_DIR" -maxdepth 1 -name '*.json' | wc -l; }
 chash() { sha256sum "$PROKOP_CONFIG_FILE" | cut -d' ' -f1; }
 marker() { grep -o "marker '[a-z]*'" "$PROKOP_CONFIG_FILE"; }
 events() { cat "$STATE/events" 2>/dev/null || true; }
 holder_ended() { ! owned_process "$1"; }
-# run <snapshots.uc args...>: result in $WORK/result.json, exit status in $rc.
+# run <snapshots args...>: result in $WORK/result.json, exit status in $rc.
 run() {
   : > "$STATE/events"
   rc=0
@@ -247,7 +247,7 @@ expect needs_attention rollback_reload_queued "apply: target and rollback reload
 ! events | grep -q '^runtime-reload:' || fail "apply double queue: a runtime reload ran"
 [ "$(events | grep -c '^init.d-reload:autotune$')" = 2 ] || fail "apply did not pass its reason to init.d: $(events)"
 # The transaction records no event of its own: the manager records the apply
-# once, with the outcome apply.uc reports (needs_attention: failure; UC-060).
+# once, with the outcome apply reports (needs_attention: failure; UC-060).
 ! events | grep -q '^health:autotune_apply' || fail "the apply transaction recorded an event of its own: $(events)"
 release_lock; rm -f "$PROKOP_PENDING_RELOAD_FILE"
 : > "$STATE/take-lock"; : > "$STATE/release-after-queue"
@@ -270,7 +270,7 @@ run restore "$good_id"
 expect needs_attention rollback_reload_queued "restore of a broken configuration during a list update"
 [ "$(cat "$STATE/guard")" = valid ] || fail "broken: guard released"
 release_lock
-PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$LIB/service/state.uc" run-pending-reload-if-requested "$PROKOP_PENDING_RELOAD_FILE" "$WORK/init.d" || true
+PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "service/state" "$LIB" run-pending-reload-if-requested "$PROKOP_PENDING_RELOAD_FILE" "$WORK/init.d" || true
 [ "$(sed -n 1p "$PROKOP_PENDING_RELOAD_FILE")" = "reason=pending_handoff_failed" ] || fail "fixture: failed drain did not retain the request"
 rc=0; PATH="$WORK/bin:$PATH" "$WORK/init.d" reload >/dev/null 2>&1 || rc=$?
 { [ "$rc" != 0 ] && [ -e "$PROKOP_PENDING_RELOAD_FILE" ]; } || fail "fixture: the dashboard reload of the broken configuration did not fail"
@@ -289,7 +289,7 @@ config good; snap confirm-working > /dev/null
 hold_lock; config broken
 PATH="$WORK/bin:$PATH" "$WORK/init.d" reload on_config_change >/dev/null 2>&1
 release_lock
-PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$LIB/service/state.uc" run-pending-reload-if-requested "$PROKOP_PENDING_RELOAD_FILE" "$WORK/init.d" || true
+PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "service/state" "$LIB" run-pending-reload-if-requested "$PROKOP_PENDING_RELOAD_FILE" "$WORK/init.d" || true
 [ "$(sed -n 1p "$PROKOP_PENDING_RELOAD_FILE")" = "reason=pending_handoff_failed" ] || fail "fixture: failed config-change drain did not retain the request"
 run restore "$good_id"
 expect success "" "restore after a failed config-change drain"

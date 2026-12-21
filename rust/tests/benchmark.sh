@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Use the same ucode entry point for both measurements. Include worker startup.
+# Measure a native worker, optionally comparing against a second Rust build.
 set -euo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")/../.."
@@ -8,12 +8,17 @@ test -x "$core"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cp "$core" "$tmp/core"
-cp -R prokop/files/usr/lib "$tmp/lib"
 lib="$tmp/lib"
-mod="$lib/routing/rulesets.uc"
 export PROKOP_LIB="$lib"
-variants=(off core)
-if [[ ${PROKOP_BENCH_CORE_FIRST:-0} == 1 ]]; then variants=(core off); fi
+variants=(core)
+if [[ -n ${2:-} ]]; then
+    cp "$(realpath "$2")" "$tmp/baseline"
+    variants=(baseline core)
+    if [[ ${PROKOP_BENCH_CORE_FIRST:-0} == 1 ]]; then variants=(core baseline); fi
+fi
+compare() {
+    if [[ -x $tmp/baseline ]]; then cmp "$tmp/baseline.$1" "$tmp/core.$1"; fi
+}
 
 # GNU time rounds elapsed time to 10 ms. Read the Bash 5 clock around
 # the same invocation for both modes, even on fast subsecond operations.
@@ -41,10 +46,9 @@ for kind in domains subnets; do
         awk 'BEGIN{for (i=50000;i>0;i--) {j=i%40000; printf "10.%d.%d.0/24\n",int(j/256),j%256}}' >"$tmp/input"
     fi
     for variant in "${variants[@]}"; do
-        export PROKOP_RUST_CORE=off
-        if [[ $variant == core ]]; then export PROKOP_RUST_CORE="$tmp/core"; fi
-        ucode -L "$lib" "$mod" create-source "$tmp/out"
-        measure "$kind $variant" ucode -L "$lib" "$mod" \
+        worker="$tmp/$variant"
+        "$worker" router-v1 routing/rulesets "$lib" create-source "$tmp/out"
+        measure "$kind $variant" "$worker" router-v1 routing/rulesets "$lib" \
             import-plain-list "$tmp/input" "$tmp/out" "$key" "$kind" 5000
         if [[ $variant == "${variants[0]}" ]]; then
             cp "$tmp/out" "$tmp/before"
@@ -83,34 +87,28 @@ awk 'BEGIN {
 # Compare a real refresh against a previous cache, including preserving
 # aliases and the decision to leave the applied server order in place.
 echo 'profile-title: Example' >"$tmp/headers"
-PROKOP_RUST_CORE=off ucode -L "$lib" "$lib/subscription/parser.uc" normalize-content "$tmp/uris" "$tmp/previous"
-cat >"$tmp/prepare.uc" <<'UC'
-let p = require("subscription.parser");
-let dir = ARGV[0], name = dir + "/" + ARGV[1];
-let result = p.prepare_download(dir + "/uris", dir + "/headers", dir + "/previous",
-    name + ".prepared", name + ".meta", true);
-if (!result.valid || !result.unchanged || !result.stored)
-    die("refresh changed the applied proxies\n");
-UC
+"$tmp/core" router-v1 subscription/parser "$lib" normalize-content "$tmp/uris" "$tmp/previous"
 for variant in "${variants[@]}"; do
-    export PROKOP_RUST_CORE=off
-    if [[ $variant == core ]]; then export PROKOP_RUST_CORE="$tmp/core"; fi
-    measure "mixed $variant" ucode -L "$lib" "$lib/nft/apply.uc" \
+    worker="$tmp/$variant"
+    measure "mixed $variant" "$worker" router-v1 nft/apply "$lib" \
         split-domain-subnet-file "$tmp/mixed" "$tmp/$variant.domains" "$tmp/$variant.subnets"
-    measure "nft $variant" ucode -L "$lib" "$mod" \
+    measure "nft $variant" "$worker" router-v1 routing/rulesets "$lib" \
         extract-ip-cidr-nft "$tmp/rules" "$tmp/$variant.u" "$tmp/$variant.s" '[]' '[]' capture
-    measure "normalize $variant" ucode -L "$lib" "$lib/subscription/parser.uc" \
+    measure "normalize $variant" "$worker" router-v1 subscription/parser "$lib" \
         normalize-content-validated "$tmp/uris" "$tmp/$variant.uris"
-    measure "prepare $variant" ucode -L "$lib" "$tmp/prepare.uc" "$tmp" "$variant"
-    measure "subscription $variant" ucode -L "$lib" "$lib/subscription/parser.uc" \
+    measure "prepare $variant" "$worker" prepare-v1 without-names 16777216 headers \
+        "$tmp/uris" "$tmp/headers" "$tmp/previous" >"$tmp/$variant.prepared"
+    tail -1 "$tmp/$variant.prepared" | jq -e '.kind=="prepare" and .unchanged' >/dev/null
+    measure "subscription $variant" "$worker" router-v1 subscription/parser "$lib" \
         runtime-outbounds-equal "$tmp/nodes0" "$tmp/nodes1" without-names
 done
-for suffix in domains subnets u s uris prepared meta; do cmp "$tmp/off.$suffix" "$tmp/core.$suffix"; done
+for suffix in domains subnets u s uris prepared; do compare "$suffix"; done
 [[ $(wc -l <"$tmp/core.s") == 80000 ]]
+[[ $(wc -l <"$tmp/core.domains") == 20000 && $(wc -l <"$tmp/core.subnets") == 20000 ]]
 echo 'Benchmark output checks: PASS'
 
 # Verify that the fixture reaches the generated rules, even if both
-# implementations ever start ignoring the same input field.
+# versions ever start ignoring the same input field.
 for count in 50 250; do
     jq -nc --argjson count "$count" '{
         settings:{log_level:"error"},
@@ -120,15 +118,14 @@ for count in 50 250; do
         }]
     }' >"$tmp/fixture"
     for variant in "${variants[@]}"; do
-        export PROKOP_RUST_CORE=off
-        if [[ $variant == core ]]; then export PROKOP_RUST_CORE="$tmp/core"; fi
-        measure "generate-$count $variant" ucode -L "$lib" "$lib/singbox/generator.uc" \
+        worker="$tmp/$variant"
+        measure "generate-$count $variant" "$worker" router-v1 singbox/generator "$lib" \
             generate-config-fixture "$tmp/fixture" "$tmp/$variant.json" 127.0.0.1 0 1 '' 1.14.1
         jq -eSc --argjson n "$count" \
             'select(([.. | strings | select(endswith(".example.test"))] | unique | length) == $n*40)' \
             "$tmp/$variant.json" >"$tmp/$variant.sorted"
     done
-    cmp "$tmp/off.sorted" "$tmp/core.sorted"
+    compare sorted
     echo "Config generation ($count sections): PASS"
 done
 
@@ -157,13 +154,12 @@ awk 'BEGIN{
 wc -c "$tmp/source.json"
 for variant in "${variants[@]}"; do
     export PROKOP_AUTOTUNE_STATE_DIR="$tmp/run-$variant"
-    export PROKOP_RUST_CORE=off
-    if [[ $variant == core ]]; then export PROKOP_RUST_CORE="$tmp/core"; fi
-    measure "list-domains $variant" ucode -L "$lib" "$lib/autotune/manager.uc" list-domains bench \
+    worker="$tmp/$variant"
+    measure "list-domains $variant" "$worker" router-v1 autotune/manager "$lib" list-domains bench \
         | jq -ceS 'select(.total==250000 and .truncated and (.domains|length)==2000)' >"$tmp/$variant.domains.json"
-    measure "list-sample $variant" ucode -L "$lib" "$lib/autotune/manager.uc" status \
+    measure "list-sample $variant" "$worker" router-v1 autotune/manager "$lib" status \
         | jq -ceS '.targets[0].list | select(.total==250000 and (.members|length)==8)' >"$tmp/$variant.sample.json"
 done
-cmp "$tmp/off.domains.json" "$tmp/core.domains.json"
-cmp "$tmp/off.sample.json" "$tmp/core.sample.json"
+compare domains.json
+compare sample.json
 echo 'Rule list and deterministic sample: PASS'

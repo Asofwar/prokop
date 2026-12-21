@@ -1,5 +1,9 @@
 use super::*;
 
+pub(super) fn system_release() -> String {
+    read(env_or("PROKOP_OPENWRT_RELEASE", "/etc/openwrt_release"))
+}
+
 pub(super) fn candidates(list: &str) -> Vec<String> {
     let mut result = vec![];
     for arch in list
@@ -142,16 +146,6 @@ pub(super) fn normalize(value: &str, zapret: bool) -> &str {
     v.split(['+', ' ', '\t', '\n', '\r'])
         .next()
         .unwrap_or_default()
-}
-
-pub(super) fn stable(v: &str) -> Option<[u64; 3]> {
-    let mut parts = v.split('.');
-    let result = [
-        decimal(parts.next()?)?,
-        decimal(parts.next()?)?,
-        decimal(parts.next()?)?,
-    ];
-    parts.next().is_none().then_some(result)
 }
 
 pub(super) fn member_safe(path: &str) -> bool {

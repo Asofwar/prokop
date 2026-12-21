@@ -8,7 +8,7 @@ use std::net::{IpAddr, Ipv4Addr};
 fn usable(ip: IpAddr) -> bool {
     match ip.to_canonical() {
         IpAddr::V4(addr) => {
-            let range = env_or("SB_FAKEIP_INET4_RANGE", "198.18.0.0/15");
+            let range = env_or("SB_FAKEIP_INET4_RANGE", FAKEIP_IPV4);
             let (base, bits) = range.split_once('/').unwrap_or((&range, "32"));
             let base = base
                 .parse::<Ipv4Addr>()

@@ -13,6 +13,16 @@ use metadata::Metadata;
 use std::cell::OnceCell;
 use storage::{nonempty, safe, source_id, Keep, Paths, Profile};
 
+pub(super) fn runtime_format() -> u32 {
+    number_env("PROKOP_RUNTIME_CACHE_FORMAT", 11)
+        .try_into()
+        .unwrap_or(11)
+}
+
+pub(super) fn persistent_format() -> String {
+    env_or("PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_FORMAT", "10")
+}
+
 const MODULE: &str = "subscription/cache";
 const STATE: &str = "service/state";
 
@@ -70,7 +80,7 @@ impl<'a> Session<'a> {
             .unwrap_or(&Value::Null)
     }
     fn state(&self, args: &[&str]) -> bool {
-        silent(&mut self.router.subcommand(STATE, args, self.router.installed()))
+        silent(&mut self.router.module(STATE, args))
     }
     fn running(&self) -> bool {
         self.state(&["sing-box-service-running"])
@@ -256,7 +266,7 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
                         a(2) == "1",
                     )
                 }
-                _ => return Err(invalid("Usage: subscription/cache.uc <mode> ...")),
+                _ => return Err(invalid("Usage: subscription/cache <mode> ...")),
             }
         }
     }

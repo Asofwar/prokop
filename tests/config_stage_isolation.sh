@@ -15,11 +15,11 @@ set -euo pipefail
 #    no longer had that rule set: the running sing-box would not start
 #    again after a respawn. Now the running configuration's files stay.
 #
-# singbox/runtime.uc, generator.uc and ruleset_cache.uc run for real;
+# singbox/runtime, generator and ruleset_cache run for real;
 # sing-box, logger and nft are stand-ins.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 W="$(mktemp -d)"
 trap 'rm -rf "$W"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; [ ! -s "$W/logger.log" ] || sed 's/^/  log: /' "$W/logger.log" >&2; exit 1; }
@@ -52,7 +52,7 @@ E() {
     PROKOP_RULESET_RUNTIME_CACHE_DIR="$W/rtcache" PROKOP_RULESET_RUNTIME_MANIFEST="$W/run/rt.json" \
     PROKOP_PERSISTENT_LIST_CACHE_MIN_FREE_BYTES=0 TMPDIR="$W/tmp" "$@"
 }
-runtime() { E ucode -L "$LIB" "$LIB/singbox/runtime.uc" "$@"; }
+runtime() { E "$PROKOP_RUST_CORE" router-v1 singbox/runtime "$LIB" "$@"; }
 
 # 1a. A refused candidate.
 if PROKOP_SINGBOX_CONFIG_FAIL_PHASE=check runtime prepare-config-stage 0 0 1 "" "$W/refused.json" >/dev/null 2>&1; then
@@ -79,14 +79,14 @@ runtime discard-config-stage "$W/stage2.json" || fail "the stage was not discard
 [ ! -e "$W/stage2.json.section-cache" ] || fail "a discarded stage left its section caches"
 
 # 2. The rule-set files of the running configuration.
-rsc() { E ucode -L "$LIB" "$LIB/singbox/ruleset_cache.uc" "$@"; }
+rsc() { E "$PROKOP_RUST_CORE" router-v1 singbox/ruleset_cache "$LIB" "$@"; }
 printf '%s\n' '{"route":{"rule_set":[{"type":"remote","tag":"a","format":"source","url":"https://example.org/a.json"}]}}' >"$W/running.json"
 rsc materialize-config "$W/running.json" cache-only 2>/dev/null || fail "the running configuration was not materialized"
-cached="$W/cache/$(basename "$(ucode -e 'print(json(require("fs").readfile(ARGV[0])).route.rule_set[0].path)' -- "$W/running.json")" | sed 's/^empty-//')"
+cached="$W/cache/$(basename "$(node -e 'process.stdout.write([JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).route.rule_set[0].path].join(""));' -- "$W/running.json")" | sed 's/^empty-//')"
 printf '%s\n' '{"version":2,"rules":[{"domain_suffix":["a.example"]}]}' >"$cached"
 printf '%s\n' '{"route":{"rule_set":[{"type":"remote","tag":"a","format":"source","url":"https://example.org/a.json"}]}}' >"$W/running.json"
 rsc materialize-config "$W/running.json" cache-only 2>/dev/null || fail "the running configuration was not materialized again"
-live="$(ucode -e 'print(json(require("fs").readfile(ARGV[0])).route.rule_set[0].path)' -- "$W/running.json")"
+live="$(node -e 'process.stdout.write([JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).route.rule_set[0].path].join(""));' -- "$W/running.json")"
 [ "$live" = "$cached" ] || fail "the running configuration does not use the cached rule set: $live"
 printf '{"route":{"rule_set":[]}}\n' >"$W/candidate.json"
 rsc materialize-config "$W/candidate.json" cache-only "$W/running.json" || fail "the candidate was not materialized"

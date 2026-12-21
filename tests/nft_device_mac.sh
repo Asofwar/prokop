@@ -5,8 +5,8 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-NFT_RUNTIME="$PROKOP_LIB/nft/apply.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+NFT_RUNTIME=nft/apply
 WORK_DIR="$(mktemp -d)"
 NFT_LOG="$WORK_DIR/nft.log"
 KS_OUT="$WORK_DIR/killswitch.nft"
@@ -55,7 +55,7 @@ JSON
 
 # -- live table ---------------------------------------------------------------
 : >"$NFT_LOG"
-ucode -L "$PROKOP_LIB" "$NFT_RUNTIME" nft-add-section-priority-rules-fixture "$WORK_DIR/fixture.json" ProkopTable prokop_interfaces localv4 localv6 0x00100000 ||
+"$PROKOP_RUST_CORE" router-v1 "$NFT_RUNTIME" "$PROKOP_LIB" nft-add-section-priority-rules-fixture "$WORK_DIR/fixture.json" ProkopTable prokop_interfaces localv4 localv6 0x00100000 ||
   fail "priority rules failed"
 has "$NFT_LOG" "nft add set inet ProkopTable prokop_rule_tv_sources_mac { type ether_addr; }" "filter MAC set"
 has "$NFT_LOG" "nft add set inet ProkopTable prokop_rule_tv_excluded_sources_mac { type ether_addr; }" "exclusion MAC set"
@@ -70,7 +70,7 @@ lacks "$NFT_LOG" "ether saddr !=" "never a negated ether match"
 
 # -- kill-switch ----------------------------------------------------------------
 : >"$NFT_LOG"
-ucode -L "$PROKOP_LIB" "$NFT_RUNTIME" killswitch-render-fixture "$WORK_DIR/fixture.json" ProkopTable ProkopKillswitch "$KS_OUT" 198.18.0.0/15 fc00::/18 >"$WORK_DIR/ks.json" ||
+"$PROKOP_RUST_CORE" router-v1 "$NFT_RUNTIME" "$PROKOP_LIB" killswitch-render-fixture "$WORK_DIR/fixture.json" ProkopTable ProkopKillswitch "$KS_OUT" 198.18.0.0/15 fc00::/18 >"$WORK_DIR/ks.json" ||
   fail "kill-switch render failed: $(cat "$WORK_DIR/ks.json")"
 T="inet ProkopKillswitch"
 has "$KS_OUT" "add set $T prokop_rule_tv_sources_mac { type ether_addr; }" "kill-switch filter MAC set"
@@ -84,7 +84,7 @@ lacks "$KS_OUT" "priority_output_rules" "kill-switch has no output rules"
 
 # A live MAC set that is missing means the runtime does not match the config.
 sed -i '/prokop_rule_tv_excluded_sources_mac/d' "$WORK_DIR/bin/nft"
-if ucode -L "$PROKOP_LIB" "$NFT_RUNTIME" killswitch-render-fixture "$WORK_DIR/fixture.json" ProkopTable ProkopKillswitch "$WORK_DIR/partial.nft" >"$WORK_DIR/partial.json"; then
+if "$PROKOP_RUST_CORE" router-v1 "$NFT_RUNTIME" "$PROKOP_LIB" killswitch-render-fixture "$WORK_DIR/fixture.json" ProkopTable ProkopKillswitch "$WORK_DIR/partial.nft" >"$WORK_DIR/partial.json"; then
   fail "a missing live MAC set must fail the render"
 fi
 grep -Fq "prokop_rule_tv_excluded_sources_mac is missing" "$WORK_DIR/partial.json" || fail "the missing set must be reported: $(cat "$WORK_DIR/partial.json")"

@@ -190,7 +190,7 @@ impl Client {
         let count = tags.len();
         let progress = |done: usize, failed: usize| {
             if !file.is_empty() {
-                silent(&mut router.subcommand(
+                silent(&mut router.module(
                     "service/ui",
                     &[
                         "latency-progress-state",
@@ -199,7 +199,6 @@ impl Client {
                         &count.to_string(),
                         &failed.to_string(),
                     ],
-                    router.installed(),
                 ));
             }
         };

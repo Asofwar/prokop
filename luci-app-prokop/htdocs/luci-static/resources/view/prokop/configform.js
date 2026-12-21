@@ -79,7 +79,7 @@ function configureGridSection(sectionRef, type, title, addTitle) {
   }
 }
 
-// Why the pre-apply snapshot was refused (config/snapshots.uc create). Save &
+// Why the pre-apply snapshot was refused (config/snapshots create). Save &
 // Apply never runs without it, so the refusal names its reason (UC-225).
 function snapshotRefusalText(snapshot) {
   const data = snapshot.success ? snapshot.data : null;

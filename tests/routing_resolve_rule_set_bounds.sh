@@ -17,8 +17,7 @@ set -euo pipefail
 #   limits the whole process (limit_ruleset_time) the same way;
 # - the watchdog that kills a run leaves no process behind.
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB=/usr/lib/prokop
 WORK="$(mktemp -d)"
 cleanup() {
     pkill -KILL -f -- "$WORK/" 2>/dev/null || true
@@ -30,19 +29,17 @@ fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 
 cat >"$WORK/sing-box" <<EOF
 #!/bin/sh
-exec ucode -- "$ROOT_DIR/tests/helpers/sing_box_rule_set_stub.uc" "\$@"
+exec "$PROKOP_RUST_CORE" router-v1 tests/fixtures /usr/lib/prokop sing-box "\$@"
 EOF
 chmod +x "$WORK/sing-box"
 export PROKOP_RULESET_MATCH_BIN="$WORK/sing-box"
 export RULESET_STUB_CALLS="$WORK/calls"
 : >"$WORK/calls"
 
-# Stored the way singbox/ruleset_cache.uc leaves a list: with its record.
-RECORD="$ROOT_DIR/tests/helpers/rule_set_record.uc"
-export RECORD
+# Stored the way singbox/ruleset_cache leaves a list: with its record.
 binary_list() {
     printf 'SRS\n%s\n' "$2" >"$WORK/$1"
-    ucode -L "$LIB" "$RECORD" "$WORK/$1"
+    "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" record "$WORK/$1"
 }
 binary_list youtube.srs '{ "version": 3, "rules": [ { "domain_suffix": [ "youtube.com" ] } ] }'
 for n in 1 2 3; do binary_list "other$n.srs" "{ \"version\": 3, \"rules\": [ { \"domain\": [ \"example$n.org\" ] } ] }"; done
@@ -60,31 +57,10 @@ EOF
 # Resolves each step's host in ONE process and reports, per step, the answer
 # and how many "rule-set match" questions it took. A step may first rewrite
 # a list file (as a refresh of the cache does: with a new record).
-cat >"$WORK/steps.uc" <<'EOF'
-let fs = require("fs"), r = require("routing.resolve");
-let sections = r.parse_config(fs.readfile(ARGV[0]));
-let c = json(fs.readfile(ARGV[1]));
-let asked = () => length(filter(split(fs.readfile(getenv("RULESET_STUB_CALLS")) || "", "\n"), (l) => index(l, "rule-set match ") == 0));
-let config = { route: { final: "direct-out", rule_set: c.rule_set, rules: c.rules },
-    outbounds: [ { type: "direct", tag: "direct-out" }, { type: "vless", tag: "main-out" },
-        { type: "direct", tag: "youtube-out", routing_mark: 16777217 } ] };
-if (c.limit != null) r.limit_ruleset_time(c.limit);
-let out = [];
-for (let step in c.steps) {
-    if (step.rewrite != null) {
-        fs.writefile(step.rewrite.path, step.rewrite.text);
-        system([ "ucode", "-L", getenv("PROKOP_LIB"), getenv("RECORD"), step.rewrite.path ]);
-    }
-    let before = asked();
-    let got = r.resolve(config, sections, r.target(step.host, "198.18.0.9", { fakeip: true }));
-    push(out, join(" ", map([ got.status, got.route_rule, got.section, asked() - before ], (v) => v == null ? "null" : "" + v)));
-}
-print(join("\n", out), "\n");
-EOF
 
 run_steps() { # json -> one line per step: status rule section questions
     printf '%s' "$1" >"$WORK/case.json"
-    timeout 30 env PROKOP_LIB="$LIB" ucode -L "$LIB" "$WORK/steps.uc" "$WORK/prokop" "$WORK/case.json" ||
+    timeout 30 env PROKOP_LIB="$LIB" "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" resolve-steps "$WORK/prokop" "$WORK/case.json" ||
         fail "the resolver did not finish"
 }
 

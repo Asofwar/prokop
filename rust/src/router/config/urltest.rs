@@ -7,7 +7,7 @@ pub(in crate::router) fn group(rule: &str, name: &str) -> String {
         format!("{rule}-urltest-{name}")
     })
 }
-// Dashboard overrides from older releases use ucode int(value, 10).
+// Dashboard overrides from older releases use a decimal integer prefix.
 // Validation, warnings and the generated JSON must agree on its prefix.
 pub(in crate::router) fn tolerance(value: &str) -> Option<i64> {
     let v = value.trim_ascii_start();

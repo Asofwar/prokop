@@ -7,13 +7,16 @@ pub(super) fn valid_pid(s: &str) -> bool {
         && s.bytes().all(|b| b.is_ascii_digit())
         && s.parse::<u32>().is_ok_and(|n| n > 0)
 }
+pub(super) fn stat_fields(data: &str) -> Option<impl Iterator<Item = &str>> {
+    Some(data.rsplit_once(") ")?.1.split_ascii_whitespace())
+}
 pub(super) fn stat_field(pid: &str, n: usize) -> Option<String> {
     if !valid_pid(pid) {
         return None;
     }
     let data = read(format!("/proc/{pid}/stat"));
-    let tail = data.rsplit_once(") ")?.1;
-    Some(tail.split_ascii_whitespace().nth(n)?.to_owned())
+    let mut fields = stat_fields(&data)?;
+    Some(fields.nth(n)?.to_owned())
 }
 pub(super) fn ticks(pid: &str) -> Option<String> {
     stat_field(pid, 19).filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
@@ -99,28 +102,21 @@ impl Identity {
         }
         (!exact || got.next().is_none()) && ticks(&self.pid).as_deref() == Some(&current)
     }
-    // Match only the configured module, interpreter and library roots.
-    // An explicit -L overlay survives resolution of a symlinked CLI.
+    // A PID is not proof of ownership. Check the executable, unsplit
+    // arguments (including paths containing commas) and start time.
     pub fn module(
         &self,
         router: &Router,
         module: &str,
-        source: &str,
         action: &str,
         exact: bool,
         stop: bool,
     ) -> bool {
-        let lib = router.modules();
-        let root = lib.to_string_lossy();
-        let check = |exe: &str, args: &[&str]| {
-            if stop {
-                self.signal(exe, args, exact, "-TERM")
-            } else {
-                self.matches(exe, args, exact, false)
-            }
+        let Some(tick) = ticks(&self.pid) else {
+            return false;
         };
-        if check("ucode", &["ucode", "-L", &root, source, action]) {
-            return true;
+        if (stop || !self.ticks.is_empty()) && self.ticks != tick {
+            return false;
         }
         let Ok(exe) = env::current_exe() else {
             return false;
@@ -128,69 +124,23 @@ impl Identity {
         let Some(worker) = exe.to_str() else {
             return false;
         };
-        // Match the actual argument boundaries. Commas are significant in
-        // paths, unlike the provider filter lists accepted by matches().
         let current = argv(&self.pid);
-        let Some((program, tail)) = current.split_first() else {
+        let [program, protocol, target, root, op, rest @ ..] = current.as_slice() else {
             return false;
         };
-        let [protocol, target, rest @ ..] = tail else {
-            return false;
-        };
-        let mut rest = rest;
-        if protocol != "router-v1" || target != module || base(program) != base(worker) {
-            return false;
-        }
-        let running = executable(&self.pid);
-        if running.trim_end_matches(" (deleted)") != worker.trim_end_matches(" (deleted)") {
-            return false;
-        }
-        let resolved = fs::canonicalize(source).unwrap_or_else(|_| source.into());
-        let mut libraries = vec![];
-        while let [flag, path, remaining @ ..] = rest {
-            if flag != "--library" {
-                break;
-            }
-            libraries.push(Path::new(path));
-            rest = remaining;
-        }
-        let offset = match rest {
-            [via, interpreter, path, ..] if via == "--ucode" => {
-                if path != source && Path::new(path) != resolved {
-                    return false;
-                }
-                if !libraries.is_empty()
-                    && libraries != router.libraries
-                    && !(resolved != Path::new(source) && libraries == [lib.as_path()])
-                {
-                    return false;
-                }
-                // One side can have the bare command name, the other
-                // /proc/self/exe. Require the same resolved interpreter.
-                let expected = if router.standalone() {
-                    "ucode".into()
-                } else {
-                    router.interpreter.to_string_lossy()
-                };
-                if *interpreter != expected {
-                    let resolve = |name: &str| which(name).and_then(|p| p.canonicalize().ok());
-                    if !resolve(interpreter).is_some_and(|v| resolve(&expected) == Some(v)) {
-                        return false;
-                    }
-                }
-                3
-            }
-            [path, ..] if *path == root && libraries.is_empty() => 1,
-            _ => return false,
-        };
-        if rest.get(offset).is_none_or(|s| s != action) || exact && rest.len() != offset + 1 {
+        if protocol != "router-v1"
+            || target != module
+            || Path::new(root) != router.modules()
+            || op != action
+            || (exact && !rest.is_empty())
+            || base(program) != base(worker)
+            || executable(&self.pid).trim_end_matches(" (deleted)")
+                != worker.trim_end_matches(" (deleted)")
+            || ticks(&self.pid).as_ref() != Some(&tick)
+        {
             return false;
         }
-        let args = current[..current.len() - rest.len() + offset + 1]
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>();
-        check(worker, &args)
+        !stop || signal_pid(&self.pid, "-TERM")
     }
     pub fn signal(&self, exe: &str, args: &[&str], exact: bool, signal: &str) -> bool {
         self.matches(exe, args, exact, true) && signal_pid(&self.pid, signal)
@@ -203,64 +153,22 @@ pub(super) fn signal_pid(pid: &str, signal: &str) -> bool {
         && quiet("sh", &["-c", "kill \"$1\" \"$2\"", "prokop", signal, pid])
 }
 
-// A foreground OpenWrt command is a waiting ucode dispatcher and its
-// worker. LuCI and existing PID-file consumers track the PID returned by
-// the launcher. Direct invocations have no such parent.
-pub(super) fn foreground_pid(router: &Router, module: &str) -> u32 {
-    let own = std::process::id();
-    if router.standalone() {
-        return own;
-    }
-    let Some(pid) = stat_field(&own.to_string(), 1) else {
-        return own;
-    };
-    if base(&executable(&pid)) != "ucode" {
-        return own;
-    }
-    let argv = argv(&pid);
-    let Some(path) = argv
-        .get(3)
-        .filter(|_| argv.get(1).is_some_and(|v| v == "-L"))
-    else {
-        return own;
-    };
-    let Ok(file) = fs::canonicalize(path) else {
-        return own;
-    };
-    if file == router.lib.join(format!("{module}.uc")) {
-        pid.parse().unwrap_or(own)
-    } else {
-        own
-    }
-}
-
-// Daemons with their own PID files must not leave a waiting interpreter
-// behind. Keep the old ucode identity valid across an in-place upgrade.
 pub(super) struct Worker<'a> {
     router: &'a Router,
     module: &'a str,
     pidfile: String,
-    source: String,
 }
 impl<'a> Worker<'a> {
-    pub fn new(router: &'a Router, module: &'a str, script: &str, pid: &str, file: &str) -> Self {
-        let source = env_or(
-            script,
-            &router
-                .modules()
-                .join(format!("{module}.uc"))
-                .to_string_lossy(),
-        );
+    pub fn new(router: &'a Router, module: &'a str, pid: &str, file: &str) -> Self {
         Self {
             router,
             module,
-            source,
             pidfile: runtime_file(pid, file),
         }
     }
     fn check(&self, action: &str, exact: bool, stop: bool) -> Option<String> {
         let id = Identity::load(&self.pidfile)?;
-        id.module(self.router, self.module, &self.source, action, exact, stop)
+        id.module(self.router, self.module, action, exact, stop)
             .then_some(id.pid)
     }
     pub fn running(&self, action: &str) -> Option<String> {
@@ -359,4 +267,103 @@ pub(super) fn sockets(root: &Path, pid: &str) -> std::collections::HashSet<u64> 
             decimal(name.to_str()?.strip_prefix("socket:[")?.strip_suffix(']')?).filter(|v| *v != 0)
         })
         .collect()
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::io::Read;
+    use std::process::{Child, Command, Stdio};
+
+    struct Owned(Child);
+
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    const SCRIPT: &str = "printf X; read -r line";
+    fn start(args: &[&str]) -> Owned {
+        let mut child = Owned(
+            Command::new("bash")
+                .args(["-c", SCRIPT])
+                .args(args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let mut byte = [0];
+        child
+            .0
+            .stdout
+            .take()
+            .unwrap()
+            .read_exact(&mut byte)
+            .unwrap();
+        assert_eq!(byte, [b'X']);
+        child
+    }
+
+    #[test]
+    fn signals_require_live_ticks_executable_and_arguments() {
+        let tmp = TempDir::new("/tmp/prokop-process").unwrap();
+        let file = tmp.0.join("pid");
+        let mut child = start(&["worker"]);
+        let record = Identity::record(&file, child.0.id()).unwrap();
+        let args = ["bash", "-c", SCRIPT, "worker"];
+        let id = Identity::load(&file).unwrap();
+        assert_eq!(record.pid, id.pid);
+        assert_eq!(record.ticks, id.ticks);
+        assert!(id.matches("bash", &args, true, true));
+        for ticks in ["", "0", "stale", "1\n2"] {
+            fs::write(&file, format!("{}\n{ticks}\n", id.pid)).unwrap();
+            if let Some(invalid) = Identity::load(&file) {
+                assert!(!invalid.signal("bash", &args, true, "-TERM"));
+            }
+        }
+        assert!(!id.signal("sleep", &args, true, "-TERM"));
+        assert!(!id.signal("bash", &args[..3], true, "-TERM"));
+        assert!(!id.signal("bash", &["bash", "-c", SCRIPT, "another"], true, "-TERM"));
+        assert!(child.0.try_wait().unwrap().is_none());
+        assert!(id.signal("bash", &args, true, "-TERM"));
+        drop(child.0.stdin.take());
+        child.0.wait().unwrap();
+        assert!(Identity::record(&file, child.0.id()).is_err());
+    }
+
+    #[test]
+    fn provider_can_tokenize_comma_separated_options_in_place() {
+        let child = start(&[
+            "--qnum=4603",
+            "--dpi-desync=fake",
+            "multisplit",
+            "--pos=1,midsld",
+        ]);
+        let pid = child.0.id().to_string();
+        let id = Identity {
+            ticks: ticks(&pid).unwrap(),
+            pid,
+        };
+        let mut args = [
+            "bash",
+            "-c",
+            SCRIPT,
+            "--qnum=4603",
+            "--dpi-desync=fake,multisplit",
+            "--pos=1,midsld",
+        ];
+        assert!(id.matches("bash", &args, true, true));
+        assert!(id.matches("bash", &args[..5], false, true));
+        assert!(!id.matches("bash", &args[..5], true, true));
+        args[4] = "--dpi-desync=fake,multidisorder";
+        assert!(!id.matches("bash", &args, true, true));
+        args[4] = "--dpi-desync=fake";
+        assert!(!id.matches("bash", &args, true, true));
+        args[3] = "--qnum=4604";
+        assert!(!id.matches("bash", &args[..4], false, true));
+        assert_eq!(base("/opt/a,b/nfqws"), "nfqws");
+    }
 }

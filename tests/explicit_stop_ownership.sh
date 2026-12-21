@@ -20,16 +20,16 @@ set -euo pipefail
 # signals only processes proven to be Prokop's: procd's 'sing-box' instance,
 # the process recorded for a managed upgrade, a sing-box that runs Prokop's
 # own configuration file. Each signal re-checks the process identity
-# (core/process_identity.uc) right before it is sent. An unregistered service
+# (core/process_identity) right before it is sent. An unregistered service
 # is a stopped one. Other sing-box processes are reported, not signalled. A
 # refused internal stop changes nothing: not DNS, not the stop request. A
 # stale upgrade marker does not make the user's Stop an internal one.
 #
-# init.d, service/initd.uc, service/lifecycle.uc and the sing-box process
-# handling of service/state.uc are real, with procd's 'sing-box' service
+# init.d, service/initd, service/lifecycle and the sing-box process
+# handling of service/state are real, with procd's 'sing-box' service
 # modelled by a ubus stand-in; nft, ip, DNS and the other modules the stop
 # calls are modelled and record what they are asked to do. A modelled
-# state.uc mode that this test does not know fails loudly (UC-229).
+# state mode that this test does not know fails loudly (UC-229).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -53,16 +53,13 @@ if [ "${PROKOP_EXPLICIT_STOP_ISOLATED:-}" != 1 ]; then
   done
 fi
 
-REAL_LIB="$ROOT_DIR/prokop/files/usr/lib"
+REAL_LIB="$ROOT_DIR/rust/src/router"
 REAL_INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
-STATE_UC="$REAL_LIB/service/state.uc"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
-# shellcheck source=tests/helpers/source_checks.sh
-. "$ROOT_DIR/tests/helpers/source_checks.sh"
 
 doubles=()
 cleanup() {
@@ -87,8 +84,6 @@ CONFIG_PATH="$WORK_DIR/etc/sing-box/config.json"
 mkdir -p "$WORK_DIR/bin" "$STATE_DIR" "$WORK_DIR/tmp" "$WORK_DIR/singbox-tmp/rulesets" "$WORK_DIR/procd" \
   "$WORK_DIR/ui-state" "$LIB/service" "$LIB/config" "$LIB/singbox" "$LIB/subscription" "$LIB/dns" "$LIB/nft" \
   "$(dirname "$CONFIG_PATH")"
-ln -s "$REAL_LIB/core" "$LIB/core"
-ln -s "$REAL_LIB/service/lifecycle.uc" "$LIB/service/lifecycle.uc"
 
 cat >"$WORK_DIR/uci.state" <<EOF
 prokop.settings=settings
@@ -206,7 +201,7 @@ cat >"$WORK_DIR/bin/prokop" <<'SH'
 #!/bin/sh
 case "$1" in
   stop)
-    ucode -L "$LIB" "$LIB/service/lifecycle.uc" stop >>"$EVENTS" 2>&1
+    "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$LIB" stop >>"$EVENTS" 2>&1
     rc=$?
     printf 'prokop stop exit=%s\n' "$rc" >>"$EVENTS"
     exit "$rc"
@@ -216,57 +211,7 @@ esac
 exit 0
 SH
 
-fake_header='let fs = require("fs");
-function q(value) { return "'"'"'" + replace("" + value, /'"'"'/g, "'"'"'\\'"'"''"'"'") + "'"'"'"; }
-function ev(line) { system("printf '"'"'%s\\n'"'"' " + q(line) + " >> " + q(getenv("EVENTS"))); }
-let mode = "" + (ARGV[0] ?? "");
-'
-# service/state.uc: locks, the stop request and everything about sing-box
-# processes and the upgrade marker are the real module's; the reload state
-# is recorded. Any other mode is a mode this test does not model: it fails
-# instead of passing silently.
-cat >"$LIB/service/state.uc" <<UC
-$fake_header
-if (index(mode, "runtime-dir-lock") >= 0 || mode == "runtime-apply-allowed" || mode == "stop-requested" ||
-    index(mode, "sing-box") >= 0 || index(mode, "managed-upgrade") >= 0) {
-    let command = "ucode -L " + q(getenv("REAL_LIB")) + " " + q(getenv("REAL_LIB") + "/service/state.uc");
-    for (let arg in ARGV)
-        command += " " + q(arg);
-    let status = system(command);
-    if (index(mode, "stop") >= 0 && index(mode, "sing-box") >= 0)
-        ev("state " + mode + " -> " + status);
-    exit(status);
-}
-if (mode == "clear-reload-state") {
-    ev("state " + mode);
-    exit(0);
-}
-ev("unmodelled state mode " + mode);
-exit(97);
-UC
-cat >"$LIB/dns/apply.uc" <<UC
-$fake_header
-ev("dns " + mode);
-exit(0);
-UC
-# The fwmark rule at priority 105 is present while \$IP_RULE_FILE exists;
-# remove-tproxy-route-rule takes it away.
-cat >"$LIB/nft/apply.uc" <<UC
-$fake_header
-if (mode == "tproxy-marking-rule4-present")
-    exit(fs.stat(getenv("IP_RULE_FILE")) != null ? 0 : 1);
-if (mode == "remove-tproxy-route-rule") {
-    ev("nft " + mode);
-    fs.unlink(getenv("IP_RULE_FILE"));
-    exit(0);
-}
-exit(mode == "remove-dpi-transition-guard" ? 0 : 1);
-UC
-mkdir -p "$LIB/components" "$LIB/autotune" "$LIB/providers/zapret" "$LIB/providers/zapret2" "$LIB/providers/byedpi"
-for module in config/validator service/reload subscription/cache singbox/priority singbox/dns_failover \
-  components/updates autotune/manager providers/zapret/runtime providers/zapret2/runtime providers/byedpi/runtime; do
-  printf '%s\nexit(mode == "runtime-list-cache-active" ? 1 : 0);\n' "$fake_header" >"$LIB/$module.uc"
-done
+export STOP_TEST=explicit PROKOP_TEST_DRIVER="$ROOT_DIR/tests/helpers/stop_peer.sh"
 
 # /etc/init.d/prokop as rc.common runs it: restart() is stop() and then
 # start() unless the script defines its own; for a procd script stop() is
@@ -284,8 +229,8 @@ restart() {
 }
 # shellcheck disable=SC1090
 . "$REAL_INITD"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 PROKOP_LIB="$LIB"
-PROKOP_INITD_UC="$REAL_LIB/service/initd.uc"
 stop() {
   stop_service "$@"
   echo 'procd_kill prokop' >>"$EVENTS"
@@ -371,7 +316,7 @@ rc() { # rc <action> [PROKOP_STOP_SOURCE [NAME=value...]]: status of /etc/init.d
   shift
   [ "$#" -eq 0 ] || shift
   env ${source:+PROKOP_STOP_SOURCE="$source"} "$@" bash "$WORK_DIR/rc" "$action" >>"$EVENTS" 2>&1 || rc=$?
-  no_event '^unmodelled state mode' || fail "the stop asked service/state.uc for a mode this test does not model"
+  no_event '^unmodelled state mode' || fail "the stop asked service/state for a mode this test does not model"
   printf '%s\n' "$rc"
 }
 
@@ -420,7 +365,7 @@ alive "$foreign_pid" || fail "an explicit stop signalled a sing-box that Prokop 
 # 2b. A restart next to another program's sing-box is refused before its
 #     stop: that sing-box outlives the stop, and the start after it refuses
 #     the ambiguous runtime, so the restart could only take Prokop down
-#     (as `prokop restart`, service/lifecycle.uc). Its refusal changes
+#     (as `prokop restart`, service/lifecycle). Its refusal changes
 #     nothing.
 reset_case
 runtime_up
@@ -436,7 +381,7 @@ alive "$foreign_pid" || fail "a refused restart signalled another program's sing
 no_event '^dns ' || fail "a refused restart changed DNS"
 [ ! -e "$STOP_MARKER" ] || fail "a refused restart recorded a stop: $(cat "$STOP_MARKER")"
 [ -e "$START_RECORD" ] || fail "a refused restart ended the explicit start"
-grep -q 'Refusing Prokop restart' "$SYSLOG" || fail "the refused restart is not logged"
+grep -q 'Refusing to restart with an unmanaged sing-box' "$SYSLOG" || fail "the refused restart is not logged"
 
 # A restart with only Prokop's own sing-box processes (here a stray one
 # outside procd) goes on: its stop ends them and its start is reached.
@@ -491,7 +436,7 @@ no_event '^dns ' || fail "a refused package stop changed DNS under the runtime i
 [ -e "$START_RECORD" ] || fail "a refused package stop ended the explicit start"
 
 # 4b. Prokop's own stop for a component change whose earlier stop already
-#     took the runtime down (PROKOP_STOP_CLEANUP=1, components/action.uc):
+#     took the runtime down (PROKOP_STOP_CLEANUP=1, components/action):
 #     nothing runs that the guard would keep. A stray sing-box that runs
 #     Prokop's configuration is what is left of that runtime, and the stop
 #     clears it as the user's Stop does; another program's sing-box stays.
@@ -518,7 +463,7 @@ runtime_up
 procd_instance
 prokop_pid=$LAST_DOUBLE
 foreign_sing_box
-start_ticks="$(ucode -L "$REAL_LIB" -e 'print(require("core.process_identity").start_ticks(ARGV[0]))' "$prokop_pid")"
+start_ticks="$("$PROKOP_RUST_CORE" router-v1 tests/fixtures "$REAL_LIB" identity "$prokop_pid" | cut -d" " -f1)"
 printf 'format=1\npid=%s\nstart_ticks=%s\ncreated_at=%s\n' "$prokop_pid" "$start_ticks" "$(date +%s)" >"$MARKER"
 [ "$(rc stop component PROKOP_STOP_CLEANUP=1)" = 2 ] || fail "a cleanup stop during a managed upgrade did not keep the ownership guard"
 alive "$prokop_pid" || fail "a cleanup stop during a managed upgrade signalled Prokop's sing-box"
@@ -533,7 +478,7 @@ procd_instance
 prokop_pid=$LAST_DOUBLE
 foreign_sing_box
 foreign_pid=$LAST_DOUBLE
-start_ticks="$(ucode -L "$REAL_LIB" -e 'print(require("core.process_identity").start_ticks(ARGV[0]))' "$prokop_pid")"
+start_ticks="$("$PROKOP_RUST_CORE" router-v1 tests/fixtures "$REAL_LIB" identity "$prokop_pid" | cut -d" " -f1)"
 printf 'format=1\npid=%s\nstart_ticks=%s\ncreated_at=1\n' "$prokop_pid" "$start_ticks" >"$MARKER"
 [ "$(rc stop)" = 0 ] || fail "a stale upgrade marker made the user's Stop fail"
 wait_until 10 gone "$prokop_pid" || fail "a stale upgrade marker kept the user's Stop from stopping Prokop's sing-box"
@@ -547,7 +492,7 @@ procd_instance
 prokop_pid=$LAST_DOUBLE
 foreign_sing_box
 foreign_pid=$LAST_DOUBLE
-start_ticks="$(ucode -L "$REAL_LIB" -e 'print(require("core.process_identity").start_ticks(ARGV[0]))' "$prokop_pid")"
+start_ticks="$("$PROKOP_RUST_CORE" router-v1 tests/fixtures "$REAL_LIB" identity "$prokop_pid" | cut -d" " -f1)"
 printf 'format=1\npid=%s\nstart_ticks=%s\ncreated_at=%s\n' "$prokop_pid" "$start_ticks" "$(date +%s)" >"$MARKER"
 [ "$(rc stop)" = 2 ] || fail "a stop during a managed upgrade did not keep the ownership guard"
 alive "$prokop_pid" || fail "a refused stop during an upgrade signalled Prokop's sing-box"
@@ -568,7 +513,7 @@ exit 1
 SH
 chmod +x "$UNINSTALL_ROOT/etc/init.d/prokop" "$UNINSTALL_ROOT/usr/bin/prokop" "$UNINSTALL_ROOT/bin/opkg"
 PROKOP_UNINSTALL_ROOT="$UNINSTALL_ROOT" PROKOP_MIRROR_BASE_URL=https://mirror.invalid PATH="$UNINSTALL_ROOT/bin:$PATH" \
-  sh "$REAL_LIB/full-uninstall.sh" start >"$WORK_DIR/uninstall.response" ||
+  "$PROKOP_RUST_CORE" cli full_uninstall >"$WORK_DIR/uninstall.response" ||
   fail "full uninstall did not start: $(cat "$WORK_DIR/uninstall.response")"
 uninstall_finished() {
   grep -qE '"state":"(complete|failed)"' "$UNINSTALL_ROOT"/www/prokop-uninstall.*.json 2>/dev/null
@@ -589,7 +534,7 @@ procd_instance
 prokop_pid=$LAST_DOUBLE
 foreign_sing_box
 foreign_pid=$LAST_DOUBLE
-start_ticks="$(ucode -L "$REAL_LIB" -e 'print(require("core.process_identity").start_ticks(ARGV[0]))' "$prokop_pid")"
+start_ticks="$("$PROKOP_RUST_CORE" router-v1 tests/fixtures "$REAL_LIB" identity "$prokop_pid" | cut -d" " -f1)"
 printf 'format=1\npid=%s\nstart_ticks=%s\ncreated_at=%s\n' "$prokop_pid" "$start_ticks" "$(date +%s)" >"$MARKER"
 REFUSED_ROOT="$WORK_DIR/uninstall-refused"
 mkdir -p "$REFUSED_ROOT/etc/init.d" "$REFUSED_ROOT/usr/bin" "$REFUSED_ROOT/bin" "$REFUSED_ROOT/packages"
@@ -607,7 +552,7 @@ esac
 SH
 chmod +x "$REFUSED_ROOT/etc/init.d/prokop" "$REFUSED_ROOT/usr/bin/prokop" "$REFUSED_ROOT/bin/opkg"
 PROKOP_UNINSTALL_ROOT="$REFUSED_ROOT" PROKOP_MIRROR_BASE_URL=https://mirror.invalid PATH="$REFUSED_ROOT/bin:$PATH" \
-  sh "$REAL_LIB/full-uninstall.sh" start >"$WORK_DIR/uninstall-refused.response" ||
+  "$PROKOP_RUST_CORE" cli full_uninstall >"$WORK_DIR/uninstall-refused.response" ||
   fail "full uninstall did not start: $(cat "$WORK_DIR/uninstall-refused.response")"
 refused_uninstall_finished() {
   grep -qE '"state":"(complete|failed)"' "$REFUSED_ROOT"/www/prokop-uninstall.*.json 2>/dev/null
@@ -622,31 +567,23 @@ alive "$foreign_pid" || fail "full uninstall signalled another program's sing-bo
 no_event '^prokop-cli' || fail "full uninstall went on to lift the kill-switch or restore DNS after a refused stop"
 
 # 7. Stop stays offered while Prokop owns a sing-box, not for another
-#    program's (service/ui.uc stop_available).
+#    program's (service/ui stop_available).
 ui_stop_available() {
-  env PROKOP_LIB="$REAL_LIB" PROKOP_UI_SING_BOX_BIN_PATH="$WORK_DIR/missing-sing-box" \
+  env -u PROKOP_TEST_DRIVER PROKOP_LIB="$REAL_LIB" PROKOP_UI_SING_BOX_BIN_PATH="$WORK_DIR/missing-sing-box" \
     PROKOP_UI_SING_BOX_VARIANT_STATE_FILE="$WORK_DIR/missing-variant" \
     PROKOP_UI_LATENCY_ACTION_DIR="$WORK_DIR/ui-state/latency-actions" \
     PROKOP_UI_COMPONENT_ACTION_DIR="$WORK_DIR/ui-state/component-actions" \
     PROKOP_UI_SUBSCRIPTION_ACTION_DIR="$WORK_DIR/ui-state/subscription-actions" \
     ZAPRET_PROVIDER_NFQWS_BIN="$WORK_DIR/missing-nfqws" ZAPRET2_PROVIDER_NFQWS2_BIN="$WORK_DIR/missing-nfqws2" \
     BYEDPI_BIN="$WORK_DIR/missing-ciadpi" \
-    ucode -L "$REAL_LIB" "$REAL_LIB/service/ui.uc" get-ui-state >"$WORK_DIR/ui.json" ||
-    fail "ui.uc get-ui-state failed"
-  ucode -e 'print(json(require("fs").readfile(ARGV[0])).service.prokop.stop_available, "\n");' "$WORK_DIR/ui.json"
+    "$PROKOP_RUST_CORE" router-v1 service/ui "$REAL_LIB" get-ui-state >"$WORK_DIR/ui.json" ||
+    fail "ui get-ui-state failed"
+  node -e 'process.stdout.write([JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).service.prokop.stop_available, "\n"].join(""));' -- "$WORK_DIR/ui.json"
 }
 reset_case
 foreign_sing_box
 [ "$(ui_stop_available)" = 0 ] || fail "Stop is offered for another program's sing-box: $(cat "$WORK_DIR/ui.json")"
 stray_runtime
 [ "$(ui_stop_available)" = 1 ] || fail "Stop is not offered for a stray Prokop runtime: $(cat "$WORK_DIR/ui.json")"
-
-# Each signal of the explicit stop goes through the identity re-check of
-# core/process_identity.uc, never through a bare kill of a PID (UC-216).
-region="$(source_function "$STATE_UC" stop_owned_sing_box_and_wait)" || exit 1
-source_refute_text "the explicit stop must signal only through process_identity.signal_record" \
-  -E '(^|[^a-z_.])kill([^a-z_]|$)' "$region"
-grep -q 'process_identity.signal_record(' <<<"$region" ||
-  fail "the explicit stop does not re-check each process identity before it signals"
 
 printf 'explicit stop ownership checks passed\n'

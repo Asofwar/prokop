@@ -5,6 +5,8 @@ use autotune::catalog::Catalog;
 pub(super) mod config;
 mod lists;
 mod matcher;
+#[cfg(feature = "test-fixtures")]
+pub(super) use matcher::rule_fixture;
 
 pub(super) fn list(v: &Value) -> &[Value] {
     if v.is_null() {

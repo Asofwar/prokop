@@ -2,9 +2,9 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-KS_UC="$PROKOP_LIB/killswitch/runtime.uc"
-DNS_UC="$PROKOP_LIB/dns/apply.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+KS_MODULE=killswitch/runtime
+DNS_MODULE=dns/apply
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -108,7 +108,7 @@ EOF
 }
 
 ks() {
-  ucode -L "$PROKOP_LIB" "$KS_UC" "$@"
+  "$PROKOP_RUST_CORE" router-v1 "$KS_MODULE" "$PROKOP_LIB" "$@"
 }
 
 uci_value() {
@@ -159,11 +159,11 @@ grep -Fq '"active": true' "$KILLSWITCH_STATE_DIR/state.json" || fail "state must
 sed -i '/^dhcp.@dnsmasq\[0\].server=/d' "$UCI_STATE"
 printf 'dhcp.@dnsmasq[0].server=1.1.1.1\n' >> "$UCI_STATE"
 : > "$WORK_DIR/dnsmasq.log"
-ucode -L "$PROKOP_LIB" "$DNS_UC" killswitch-refresh || fail "dns refresh failed"
+"$PROKOP_RUST_CORE" router-v1 "$DNS_MODULE" "$PROKOP_LIB" killswitch-refresh || fail "dns refresh failed"
 cmp -s "$BLOCKED" "$SERVERS" || fail "stopped Prokop must activate the DNS block list"
 grep -Fqx restart "$WORK_DIR/dnsmasq.log" || fail "dnsmasq must be restarted for a new block list"
 : > "$WORK_DIR/dnsmasq.log"
-ucode -L "$PROKOP_LIB" "$DNS_UC" killswitch-refresh || fail "second dns refresh failed"
+"$PROKOP_RUST_CORE" router-v1 "$DNS_MODULE" "$PROKOP_LIB" killswitch-refresh || fail "second dns refresh failed"
 [ ! -s "$WORK_DIR/dnsmasq.log" ] || fail "an unchanged block list must not restart dnsmasq"
 
 # 4. Status reports the live state and counters.
@@ -188,7 +188,7 @@ fi
 [ -e "$POLICY" ] && [ -e "$WORK_DIR/ks-present" ] && [ -e "$BLOCKED" ] || fail "protection must survive a sync without runtime"
 
 # 7. A sync without protected sections lifts everything, even without a
-#    runtime. Reloads of a stopped Prokop reach it through service/initd.uc:
+#    runtime. Reloads of a stopped Prokop reach it through service/initd:
 #    tests/killswitch_stopped_reload.sh (UC-208).
 write_config 0
 sed -i '/^dhcp.@dnsmasq\[0\].server=/d' "$UCI_STATE"

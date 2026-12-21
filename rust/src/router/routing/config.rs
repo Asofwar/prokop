@@ -189,3 +189,16 @@ mod tests {
         assert_eq!(scope(&s[0])["domain"], 2);
     }
 }
+
+#[test]
+fn mixed_case_zapret_flags_keep_the_route_and_queue_ordinals_in_sync() {
+    let rows=parse("config section 'a'\n option action 'zapret'\n option enabled 'On'\nconfig section 'b'\n option action 'zapret'\n option enabled '1'\nconfig section 'c'\n option action 'zapret'\n option enabled 'FALSE'\nconfig section 'd'\n option action 'zapret'\n option enabled 'Yes'\n");
+    for (n, tag) in ["a", "b", "d"].iter().enumerate() {
+        let outbound = format!("{tag}-out");
+        let config =
+            json!({"outbounds":[{"type":"direct","tag":outbound,"routing_mark":0x01000001+n}]});
+        let proof = zapret(&config, &rows, &outbound, &json!({}));
+        assert_eq!(proof["section"], *tag);
+        assert_eq!(proof["queue"], 4000 + n);
+    }
+}

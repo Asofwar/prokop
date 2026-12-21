@@ -10,7 +10,7 @@ set -euo pipefail
 # started before (invariant 17).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK:?}"' EXIT HUP INT TERM
 
@@ -52,12 +52,12 @@ JSON
 
 : >"$WORK/logger.log"
 if ! PATH="$WORK/bin:$PATH" LOGGER_LOG="$WORK/logger.log" PROKOP_LIB="$LIB" \
-  ucode -L "$LIB" "$LIB/config/validator.uc" validate-runtime-fixture "$WORK/fixture.json" '{}' >"$WORK/validator.out" 2>&1; then
+  "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" validate-runtime-fixture "$WORK/fixture.json" '{}' >"$WORK/validator.out" 2>&1; then
   fail "a rule without conditions started before and must still be accepted ($(cat "$WORK/validator.out"))"
 fi
 
 mkdir -p "$WORK/generated.section-cache"
-TMP_SUBSCRIPTION_FOLDER="$WORK/subs" ucode -L "$LIB" "$LIB/singbox/generator.uc" \
+TMP_SUBSCRIPTION_FOLDER="$WORK/subs" "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" \
   generate-config-fixture "$WORK/fixture.json" "$WORK/generated" 127.0.0.1 0 >/dev/null 2>"$WORK/generator.err" ||
   fail "precondition: the generator accepts the fixture ($(cat "$WORK/generator.err"))"
 

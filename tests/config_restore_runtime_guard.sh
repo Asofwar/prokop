@@ -4,7 +4,7 @@ set -eu
 # A snapshot restore and an autotune apply while a failed lifecycle
 # transition keeps its fail-closed guard (UC-019): the DPI guard table
 # ProkopTableDpiGuard of a failed DPI rollback, or the prokop_transition_guard
-# chain of a failed sing-box rollback. service/lifecycle.uc refuses every
+# chain of a failed sing-box rollback. service/lifecycle refuses every
 # reload over them (runtime_guard_active) and only a restart removes them, so
 # no reload proves a coherent runtime while one is left:
 #   - one that is already there refuses the transaction before anything
@@ -20,11 +20,10 @@ set -eu
 # a queued reload waited for) installs guards of its own for its transition:
 # one seen while such an action runs counts as kept only once it ended.
 ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
-SCRIPT="$LIB/config/snapshots.uc"
+LIB="$ROOT/rust/src/router"
+SCRIPT=config/snapshots
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
-REAL_UCODE="$(command -v ucode)"
 fail() {
   printf 'FAIL: %s\n' "$1" >&2
   [ ! -s "$STATE/events" ] || sed 's/^/  event: /' "$STATE/events" >&2
@@ -51,10 +50,11 @@ TABLES="$STATE/tables"
 
 # The restore guard (ProkopConfigRestore) with the real contracts of the
 # state query, ensure and remove; validator and health are modelled.
-cat > "$WORK/bin/ucode" <<'STUB'
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat > "$WORK/bin/peer" <<'STUB'
 #!/bin/sh
-case "${3:-}" in
-  */nft/apply.uc)
+case "${2:-}" in
+  nft/apply)
     guard="$(cat "$STATE/guard")"
     echo "$4:$guard" >> "$STATE/events"
     case "$4" in
@@ -63,8 +63,8 @@ case "${3:-}" in
       remove-dpi-transition-guard) echo absent > "$STATE/guard"; exit 0 ;;
     esac
     exit 1 ;;
-  */config/validator.uc) echo validate >> "$STATE/events"; exit 0 ;;
-  */diagnostics/health.uc) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
+  config/validator) echo validate >> "$STATE/events"; exit 0 ;;
+  diagnostics/health) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
 esac
 exit 0
 STUB
@@ -82,7 +82,7 @@ STUB
 # The lifecycle reload. $STATE/leave: the guard table or chain a failed
 # transition keeps during this reload; $STATE/reload-status: its exit status;
 # $STATE/<name>.<n> the same for the n-th reload of a case only.
-# It is refused, as service/lifecycle.uc refuses it, while a kept guard is
+# It is refused, as service/lifecycle refuses it, while a kept guard is
 # already there. $STATE/inflight: once it returns, another lifecycle action
 # holds reload.lock with the DPI guard of its own transition installed; after
 # 2 s it ends, removing the guard unless the file says "kept".
@@ -121,11 +121,11 @@ fi
 if [ -e "$STATE/reload-status.$n" ]; then exit "$(cat "$STATE/reload-status.$n")"; fi
 exit "$(cat "$STATE/reload-status" 2>/dev/null || echo 0)"
 STUB
-chmod +x "$WORK/bin/ucode" "$WORK/bin/nft" "$WORK/reload"
+chmod +x "$WORK/bin/peer" "$WORK/bin/nft" "$WORK/reload"
 
 config() { printf "config settings 'settings'\n option marker '%s'\n" "$1" > "$PROKOP_CONFIG_FILE"; }
 field() { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=r[process.argv[2]];console.log(v===undefined?"":v)' "$WORK/result.json" "$1"; }
-snap() { PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" "$@"; }
+snap() { PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" "$@"; }
 snaps() { find "$PROKOP_SNAPSHOT_DIR" -maxdepth 1 -name '*.json' | wc -l; }
 has() { grep -qx "$1" "$STATE/events"; }
 

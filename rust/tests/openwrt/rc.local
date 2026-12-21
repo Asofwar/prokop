@@ -1,0 +1,10 @@
+#!/bin/sh
+(
+exec </dev/null >/dev/console 2>&1
+sleep 4
+echo 'LAB BEGIN'
+if sh /lab/guest.sh;then echo 'LAB PASSED';else echo "LAB FAILED code=$?";fi
+sync
+reboot -f
+) &
+exit 0

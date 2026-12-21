@@ -4,7 +4,7 @@
 # new file only with the write-back, so a power cut in between leaves the
 # file empty. The new content is complete in a temporary file next to the
 # file and flushed (sync) before the rename makes it the file, and the
-# rename is flushed right after it (core/durable.uc). The writers: the
+# rename is flushed right after it (core/durable). The writers: the
 # configuration a snapshot restore writes, the snapshots, the
 # last-known-working pointer, the autotune apply record, the autotune state
 # and the rotated history journal (the kill-switch files:
@@ -13,11 +13,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
-REAL_UCODE="$(command -v ucode)"
+LIB="$ROOT/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
+export PROKOP_TEST_FLUSH="$WORK/bin/sync"
 
 mkdir -p "$WORK/bin" "$WORK/sync" "$WORK/etc" "$WORK/run" "$WORK/uci-save"
 # sync: every call keeps a copy of the watched directories ($SYNC_WATCH) as
@@ -35,11 +35,12 @@ for file in ${SYNC_FAIL_GLOB:-}; do [ ! -e "$file" ] || exit 1; done
 exit 0
 SH
 # The restore guard, the validator and the history of a restore are stand-ins
-# (config_snapshots.sh); snapshots.uc itself runs as it is.
-cat > "$WORK/bin/ucode" <<'SH'
+# (config_snapshots.sh); snapshots itself runs as it is.
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat > "$WORK/bin/peer" <<'SH'
 #!/bin/sh
-case "${3:-}" in
-  */nft/apply.uc) [ "${4:-}" != dpi-transition-guard-state ] || echo absent ;;
+case "${2:-}" in
+  nft/apply) [ "${4:-}" != dpi-transition-guard-state ] || echo absent ;;
 esac
 exit 0
 SH
@@ -65,7 +66,7 @@ export PROKOP_AUTOTUNE_STATE_DIR="$WORK/run/autotune"
 export PROKOP_AUTOTUNE_LAST_DIR="$WORK/run/autotune-last"
 mkdir -p "$WORK/etc/config"
 
-snapshots() { "$REAL_UCODE" -L "$LIB" "$LIB/config/snapshots.uc" "$@"; }
+snapshots() { "$PROKOP_RUST_CORE" router-v1 "config/snapshots" "$LIB" "$@"; }
 config() { printf "config settings 'settings'\n\toption marker '%s'\n" "$1" > "$PROKOP_CONFIG_FILE"; }
 field() { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=process.argv[2].split(".").reduce((o,k)=>o==null?o:o[k],r);console.log(v===undefined||v===null?"":v)' "$1" "$2"; }
 watch() { rm -rf "$WORK/sync"; mkdir -p "$WORK/sync"; SYNC_WATCH="$*"; }
@@ -138,24 +139,25 @@ cat > "$WORK/plan.json" <<JSON
  "config_hash":"$hash64","candidate_hash":"$hash64"}
 JSON
 watch "$(dirname "$PROKOP_AUTOTUNE_APPLY_STATE")"
-"$REAL_UCODE" -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/apply.json" || true
+"$PROKOP_RUST_CORE" router-v1 "autotune/apply" "$LIB" apply "$WORK/plan.json" > "$WORK/apply.json" || true
 [ "$(field "$WORK/apply.json" reason)" = service_stopped ] || fail "apply record fixture: $(cat "$WORK/apply.json")"
 [ "$(field "$PROKOP_AUTOTUNE_APPLY_STATE" reason)" = service_stopped ] || fail "the refusal was not recorded"
 durable "$PROKOP_AUTOTUNE_APPLY_STATE" "the autotune apply record"
 cp "$PROKOP_AUTOTUNE_APPLY_STATE" "$WORK/apply-record.before"
-SYNC_FAIL_GLOB="$PROKOP_AUTOTUNE_APPLY_STATE.*tmp*" "$REAL_UCODE" -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > /dev/null || true
+SYNC_FAIL_GLOB="$PROKOP_AUTOTUNE_APPLY_STATE.*tmp*" "$PROKOP_RUST_CORE" router-v1 "autotune/apply" "$LIB" apply "$WORK/plan.json" > /dev/null || true
 cmp -s "$PROKOP_AUTOTUNE_APPLY_STATE" "$WORK/apply-record.before" || fail "an unflushed apply record replaced the old one"
 ! tmp_of "$(dirname "$PROKOP_AUTOTUNE_APPLY_STATE")" autotune-apply.json || fail "an unflushed apply record left its temporary file"
 rm -f "$PROKOP_STOP_REQUESTED_FILE"
 
 # ---- the autotune state ------------------------------------------------------
-cat > "$WORK/state-write.uc" <<'UC'
-let state = require("autotune.state");
-let s = state.read();
-s.rotation = int(ARGV[0]);
-print(state.write(s) ? "written\n" : "failed\n");
-UC
-state_write() { "$REAL_UCODE" -L "$LIB" "$WORK/state-write.uc" "$1"; }
+state_write() {
+  printf '{"rotation":%s}\n' "$1" >"$WORK/rotation.json"
+  if "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" autotune-state rotate "$WORK/rotation.json" | grep -qx true; then
+    echo written
+  else
+    echo failed
+  fi
+}
 watch "$(dirname "$PROKOP_AUTOTUNE_STATE_FILE")"
 [ "$(state_write 1)" = written ] || fail "autotune state: first write failed"
 [ "$(state_write 2)" = written ] || fail "autotune state: second write failed"
@@ -170,12 +172,12 @@ cmp -s "$PROKOP_AUTOTUNE_STATE_FILE" "$WORK/state.before" || fail "an unflushed 
 mkdir -p "$(dirname "$PROKOP_HISTORY_FILE")"
 for i in $(seq 1 200); do printf '{"kind":"reload","status":"success","timestamp":%d}\n' "$i"; done > "$PROKOP_HISTORY_FILE"
 watch "$(dirname "$PROKOP_HISTORY_FILE")"
-"$REAL_UCODE" -L "$LIB" "$LIB/diagnostics/health.uc" record start success
-# The default limit keeps the newest 50 records (config/retention.uc).
+"$PROKOP_RUST_CORE" router-v1 "diagnostics/health" "$LIB" record start success
+# The default limit keeps the newest 50 records (config/retention).
 [ "$(wc -l < "$PROKOP_HISTORY_FILE")" = 50 ] || fail "history: not rotated ($(wc -l < "$PROKOP_HISTORY_FILE") lines)"
 durable "$PROKOP_HISTORY_FILE" "the rotated history journal"
 for i in $(seq 1 200); do printf '{"kind":"reload","status":"success","timestamp":%d}\n' "$i"; done > "$PROKOP_HISTORY_FILE"
-SYNC_FAIL_GLOB="$PROKOP_HISTORY_FILE.*tmp*" "$REAL_UCODE" -L "$LIB" "$LIB/diagnostics/health.uc" record start success || true
+SYNC_FAIL_GLOB="$PROKOP_HISTORY_FILE.*tmp*" "$PROKOP_RUST_CORE" router-v1 "diagnostics/health" "$LIB" record start success || true
 [ "$(wc -l < "$PROKOP_HISTORY_FILE")" = 201 ] || fail "an unflushed rotation replaced the journal"
 ! tmp_of "$(dirname "$PROKOP_HISTORY_FILE")" history.jsonl || fail "an unflushed rotation left its temporary file"
 
@@ -192,7 +194,7 @@ mount -t tmpfs -o size=64k tmpfs "$FULL"
 trap 'umount "$FULL" 2>/dev/null || true' EXIT
 export PROKOP_CONFIG_FILE="$FULL/config/prokop" PROKOP_SNAPSHOT_DIR="$FULL/snapshots"
 mkdir -p "$FULL/config"
-snapshots() { "$REAL_UCODE" -L "$LIB" "$LIB/config/snapshots.uc" "$@"; }
+snapshots() { "$PROKOP_RUST_CORE" router-v1 "config/snapshots" "$LIB" "$@"; }
 printf "config settings 'settings'\n\toption marker 'good'\n" > "$PROKOP_CONFIG_FILE"
 snapshots create manual > "$WORK/full-good.json"
 good_id="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).snapshot.id)' "$WORK/full-good.json")"
@@ -210,7 +212,7 @@ for file in "$PROKOP_SNAPSHOT_DIR"/*; do
   [ -s "$file" ] || fail "a restore on a full filesystem left an empty file among the snapshots: ${file##*/}"
 done
 SH
-export WORK REAL_UCODE LIB
+export WORK PROKOP_RUST_CORE LIB
 if unshare --mount true 2>/dev/null; then
   unshare --mount bash "$WORK/full.sh" || fail "full filesystem"
 elif unshare --user --map-root-user --mount true 2>/dev/null; then

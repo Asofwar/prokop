@@ -2,8 +2,8 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CACHE_UC="$ROOT_DIR/prokop/files/usr/lib/subscription/cache.uc"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+CACHE_MODULE=subscription/cache
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 
 cleanup() { rm -rf "$WORK_DIR"; }
@@ -68,7 +68,7 @@ download() {
   printf 'prokop.settings=settings\nprokop.settings.bootstrap_dns_server=%s\n' "$1" >"$UCI_STATE"
   BOOTSTRAP_SERVERS="$1" CURL_RESOLVE_STATUS="${2:-0}" \
     PROKOP_UCI_STATE_FILE="$UCI_STATE" \
-    ucode -L "$PROKOP_LIB" "$CACHE_UC" download-subscription-fixture "$3" "$WORK_DIR/result" "" "" "" ""
+    "$PROKOP_RUST_CORE" router-v1 "$CACHE_MODULE" "$PROKOP_LIB" download-subscription-fixture "$3" "$WORK_DIR/result" "" "" "" ""
 }
 
 # One URL, ordered Bootstrap DNS fallback, and no URL secret in Prokop logs.

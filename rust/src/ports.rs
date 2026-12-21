@@ -66,7 +66,7 @@ impl Ports {
         for (field, open) in [(ports, false), (ranges, true)] {
             for value in items(field) {
                 let pair = match value {
-                    // Leave integer overflow and unexpected field shapes to ucode.
+                    // Reject integer overflow and unsupported field shapes.
                     Value::String(s) if s.len() <= 18 && !s.contains('\0') => interval(s, open),
                     Value::Number(n) if n.is_i64() => interval(&n.to_string(), open),
                     Value::Null | Value::Bool(_) => None,

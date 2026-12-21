@@ -14,8 +14,7 @@ set -euo pipefail
 # claiming that all were.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-MIGRATION="$ROOT_DIR/prokop/files/usr/share/prokop/mirror-migration.sh"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -66,14 +65,14 @@ RT="$WORK/etc/iproute2/rt_tables"
 printf '%s\n' '255 local' '254 main' '200 vendor' >"$RT"
 chmod 0640 "$RT"
 replaced_whole "$RT" "the start (ensure the table name)" \
-  ucode -L "$LIB" "$LIB/nft/apply.uc" ensure-tproxy-route-rule prokop 0x00100000 "$RT"
+  "$PROKOP_RUST_CORE" router-v1 nft/apply "$LIB" ensure-tproxy-route-rule prokop 0x00100000 "$RT"
 grep -Fxq '105 prokop' "$RT" && grep -Fxq '200 vendor' "$RT" || fail "the start did not add its table name next to the others: $(cat "$RT")"
 before="$(stat -c '%i %y' "$RT")"
-ucode -L "$LIB" "$LIB/nft/apply.uc" ensure-tproxy-route-rule prokop 0x00100000 "$RT" || fail "a second start failed"
+"$PROKOP_RUST_CORE" router-v1 nft/apply "$LIB" ensure-tproxy-route-rule prokop 0x00100000 "$RT" || fail "a second start failed"
 [ "$(stat -c '%i %y' "$RT")" = "$before" ] || fail "a start rewrote rt_tables that already named its table"
 
 replaced_whole "$RT" "the package removal" \
-  env PROKOP_RT_TABLES="$RT" ucode -L "$LIB" "$LIB/service/package.uc" remove-rt-tables-entry
+  env PROKOP_RT_TABLES="$RT" "$PROKOP_RUST_CORE" router-v1 service/package "$LIB" remove-rt-tables-entry
 [ "$(cat "$RT")" = "$(printf '%s\n' '255 local' '254 main' '200 vendor')" ] ||
   fail "the package removal did not keep exactly the other entries: $(cat "$RT")"
 
@@ -82,9 +81,9 @@ mkdir -p "$WORK/usr-share"
 printf '%s\n' '254 main' >"$WORK/usr-share/rt_tables"
 rm -f "$RT"
 ln -s ../../usr-share/rt_tables "$RT"
-ucode -L "$LIB" "$LIB/nft/apply.uc" ensure-tproxy-route-rule prokop 0x00100000 "$RT" || fail "the start through a symlink failed"
+"$PROKOP_RUST_CORE" router-v1 nft/apply "$LIB" ensure-tproxy-route-rule prokop 0x00100000 "$RT" || fail "the start through a symlink failed"
 [ -L "$RT" ] && grep -Fxq '105 prokop' "$WORK/usr-share/rt_tables" || fail "the start replaced the rt_tables symlink or missed its target"
-PROKOP_RT_TABLES="$RT" ucode -L "$LIB" "$LIB/service/package.uc" remove-rt-tables-entry || fail "the removal through a symlink failed"
+PROKOP_RT_TABLES="$RT" "$PROKOP_RUST_CORE" router-v1 service/package "$LIB" remove-rt-tables-entry || fail "the removal through a symlink failed"
 [ -L "$RT" ] && [ "$(cat "$WORK/usr-share/rt_tables")" = '254 main' ] || fail "the removal replaced the rt_tables symlink or missed its target"
 ok "rt_tables is replaced whole by a rename, its mode and other entries kept"
 
@@ -105,13 +104,13 @@ mount -t tmpfs -o size=16k tmpfs "$WORK/etc/iproute2" || exit 90
 RT="$WORK/etc/iproute2/rt_tables"
 cp "$WORK/rt_tables.full" "$RT"
 dd if=/dev/zero of="$WORK/etc/iproute2/fill" bs=1k 2>/dev/null
-ucode -L "$LIB" "$LIB/nft/apply.uc" ensure-tproxy-route-rule prokop 0x00100000 "$RT"
+"$PROKOP_RUST_CORE" router-v1 nft/apply "$LIB" ensure-tproxy-route-rule prokop 0x00100000 "$RT"
 printf '%s\n' "$?" >"$WORK/rt-full.start"
 cp "$RT" "$WORK/rt-full.after-start"
 rm -f "$WORK/etc/iproute2/fill"
 cp "$WORK/rt_tables.prokop" "$RT"
 dd if=/dev/zero of="$WORK/etc/iproute2/fill" bs=1k 2>/dev/null
-PROKOP_RT_TABLES="$RT" ucode -L "$LIB" "$LIB/service/package.uc" remove-rt-tables-entry
+PROKOP_RT_TABLES="$RT" "$PROKOP_RUST_CORE" router-v1 service/package "$LIB" remove-rt-tables-entry
 printf '%s\n' "$?" >"$WORK/rt-full.remove"
 cp "$RT" "$WORK/rt-full.after-remove"
 ls -A "$WORK/etc/iproute2" >"$WORK/rt-full.list"
@@ -165,7 +164,6 @@ fi
 [ -z "${MIGRATION_UPDATE_FAILS:-}" ]
 SH
 cp "$WORK/bin/apk" "$WORK/bin/opkg"
-printf '#!/bin/sh\nexit 0\n' >"$WORK/bin/uci"
 chmod 0755 "$WORK/bin/"*
 
 # The dependency mirror is opt-in: these cases opt in to this one.
@@ -174,12 +172,14 @@ MIRROR_URL="https://mirror.example.test"
 migrate() {
   local root="$1" manager="$2"
   shift 2
+  mkdir -p "$root/etc/config"
+  : >"$root/etc/config/prokop"
   env PROKOP_MIGRATION_ROOT="$root" \
     PROKOP_MIGRATION_APK_BIN="$WORK/bin/$([ "$manager" = apk ] && echo apk || echo missing-apk)" \
     PROKOP_MIGRATION_OPKG_BIN="$WORK/bin/opkg" \
     PROKOP_MIGRATION_CURL_BIN="$WORK/bin/curl" \
-    PROKOP_MIGRATION_UCI_BIN="$WORK/bin/uci" \
-    "$@" sh "$MIGRATION"
+    PROKOP_UCI_CONFIG_DIR="$root/etc/config" \
+    "$@" "$PROKOP_RUST_CORE" router-v1 service/feeds "$LIB" reconcile
 }
 
 OPKG_ROOT="$WORK/opkg-root"
@@ -222,7 +222,7 @@ grep -q 'the previous feeds were restored' "$WORK/rollback.err" || fail "a compl
 migrate "$APK_ROOT" apk PROKOP_MIRROR_BASE_URL="$MIRROR_URL" MIGRATION_UPDATE_FAILS=1 MIGRATION_BREAK_ROLLBACK="$REPOS" \
   2>"$WORK/rollback.err" || fail "a failed mirror reconciliation failed the package: $(cat "$WORK/rollback.err")"
 grep -q 'restored' "$WORK/rollback.err" && fail "a rollback that could not restore the feed claimed success: $(cat "$WORK/rollback.err")"
-grep -Fq "could not restore: $REPOS" "$WORK/rollback.err" || fail "a rollback that failed did not name the file: $(cat "$WORK/rollback.err")"
+grep -Fq "could not safely restore $REPOS" "$WORK/rollback.err" || fail "a rollback that failed did not name the file: $(cat "$WORK/rollback.err")"
 rm -rf "$REPOS"
 printf '%s\n' "$OFFICIAL_REPOS" >"$REPOS"
 
@@ -239,8 +239,8 @@ SH
   # shellcheck disable=SC2016 # expanded by the sh that runs it
   unshare -rm sh -c 'cp "$1" "$2" && shift 2 && exec "$@"' sh "$WORK/bin/apk-ro" "$WORK/bin/apk" \
     env PROKOP_MIGRATION_ROOT="$APK_ROOT" PROKOP_MIGRATION_APK_BIN="$WORK/bin/apk" PROKOP_MIRROR_BASE_URL="$MIRROR_URL" \
-    PROKOP_MIGRATION_CURL_BIN="$WORK/bin/curl" PROKOP_MIGRATION_UCI_BIN="$WORK/bin/uci" \
-    MIGRATION_RO_DIR="$APK_ROOT/etc/apk" sh "$MIGRATION" 2>"$WORK/rollback.err" || status=$?
+    PROKOP_MIGRATION_CURL_BIN="$WORK/bin/curl" PROKOP_UCI_CONFIG_DIR="$APK_ROOT/etc/config" \
+    MIGRATION_RO_DIR="$APK_ROOT/etc/apk" "$PROKOP_RUST_CORE" router-v1 service/feeds "$LIB" reconcile 2>"$WORK/rollback.err" || status=$?
   cp "$WORK/bin/opkg" "$WORK/bin/apk"
   [ "$status" = 0 ] || fail "a failed mirror reconciliation on a read-only overlay failed the package ($status)"
   grep -q 'restored' "$WORK/rollback.err" && fail "a rollback on a read-only overlay claimed success: $(cat "$WORK/rollback.err")"

@@ -175,7 +175,7 @@ pub(super) fn action(_router: &Router, args: &[&str]) -> Result<u8> {
     let plan=match arg(args,0){
         "plan"=>Plan::compare(Snapshot::from_args(args,true),Snapshot::from_args(args,false),context(27)),
         "plan-state-files"=>Plan::files(arg(args,1),arg(args,2),context(3))?,
-        _=>return Err(Failure(1,"Usage: service/reload.uc plan ...\n       service/reload.uc plan-state-files <previous-state> <current-state> <force-reload> <dnsmasq-managed-state> <list-update-sources> <nft-list-update-sources> <runtime-cache-needs-rebuild>".into()))
+        _=>return Err(Failure(1,"Usage: service/reload plan ...\n       service/reload plan-state-files <previous-state> <current-state> <force-reload> <dnsmasq-managed-state> <list-update-sources> <nft-list-update-sources> <runtime-cache-needs-rebuild>".into()))
     };
     plan.emit();
     Ok(0)

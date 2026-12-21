@@ -3,7 +3,7 @@ set -euo pipefail
 
 # No dead SIGHUP path to sing-box (UC-157).
 #
-# service/state.uc kept a "hup-sing-box-runtime" operation from an earlier
+# service/state kept a "hup-sing-box-runtime" operation from an earlier
 # DNS-failover design: it sent SIGHUP to whatever PID procd reported for
 # sing-box, checked by executable name only (no start ticks). Nothing calls
 # it; DNS failover restarts sing-box through the controlled transition. A
@@ -12,7 +12,7 @@ set -euo pipefail
 # left alone.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -51,12 +51,12 @@ printf '#!/bin/sh\nexit 0\n' >"$WORK/bin/logger"
 chmod +x "$WORK/bin/ubus" "$WORK/bin/logger"
 
 status=0
-PATH="$WORK/bin:$PATH" ucode -L "$LIB" "$LIB/service/state.uc" hup-sing-box-runtime >"$WORK/out" 2>&1 || status=$?
-[ "$status" != 0 ] || fail "state.uc still accepts hup-sing-box-runtime"
-grep -q '^Usage: service/state.uc' "$WORK/out" || fail "hup-sing-box-runtime is not an unknown operation: $(cat "$WORK/out")"
+PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 service/state "$LIB" hup-sing-box-runtime >"$WORK/out" 2>&1 || status=$?
+[ "$status" != 0 ] || fail "state still accepts hup-sing-box-runtime"
+grep -q '^Usage: service/state' "$WORK/out" || fail "hup-sing-box-runtime is not an unknown operation: $(cat "$WORK/out")"
 # A signal would have been handled by now: the trap runs between sleeps.
 sleep 0.3
-[ ! -s "$WORK/hup.log" ] || fail "state.uc sent SIGHUP to the sing-box procd reported"
+[ ! -s "$WORK/hup.log" ] || fail "state sent SIGHUP to the sing-box procd reported"
 process_running "$stand_in" || fail "the sing-box stand-in did not survive"
 
 # rpcd is reloaded with killall -HUP; nothing signals a process by PID so.

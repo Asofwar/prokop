@@ -17,7 +17,7 @@ set -euo pipefail
 # pass "sing-box check".
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK:?}"' EXIT HUP INT TERM
 
@@ -29,7 +29,7 @@ fail() {
 
 generate() { # fixture output
   mkdir -p "$2.section-cache"
-  TMP_SUBSCRIPTION_FOLDER="$WORK/subs" ucode -L "$LIB" "$LIB/singbox/generator.uc" \
+  TMP_SUBSCRIPTION_FOLDER="$WORK/subs" "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" \
     generate-config-fixture "$1" "$2" 127.0.0.1 0 >/dev/null 2>"$2.err" ||
     fail "the generator refused $(basename "$1"): $(cat "$2.err")"
 }

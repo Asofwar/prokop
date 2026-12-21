@@ -14,8 +14,8 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-KS_UC="$PROKOP_LIB/killswitch/runtime.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+KS_MODULE=killswitch/runtime
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -96,7 +96,7 @@ dhcp.@dnsmasq[0]=dnsmasq
 dhcp.@dnsmasq[0].server=127.0.0.42
 dhcp.@dnsmasq[0].prokop_server=1.1.1.1
 EOF
-ks() { ucode -L "$PROKOP_LIB" "$KS_UC" "$@"; }
+ks() { "$PROKOP_RUST_CORE" router-v1 "$KS_MODULE" "$PROKOP_LIB" "$@"; }
 
 BLOCKED="$KILLSWITCH_STATE_DIR/dns-blocked.servers"
 

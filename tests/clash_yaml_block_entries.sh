@@ -7,10 +7,10 @@ set -euo pipefail
 # became plain TLS. A comment after a value ('password: abc # old') became
 # part of it. Both nodes were written without an error and never connected.
 #
-# subscription/parser.uc runs for real.
+# subscription/parser runs for real.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -44,7 +44,7 @@ proxies:
     port: 443
     password: a#b
 YAML
-ucode -L "$LIB" "$LIB/subscription/parser.uc" normalize-clash-yaml "$WORK/in.yaml" "$WORK/out.json" ||
+"$PROKOP_RUST_CORE" router-v1 subscription/parser "$LIB" normalize-clash-yaml "$WORK/in.yaml" "$WORK/out.json" ||
   fail "the Clash YAML was refused"
 node() { jq -c --arg tag "$1" '.outbounds[] | select(.tag == $tag)' "$WORK/out.json"; }
 
@@ -78,7 +78,7 @@ proxies:
     network: h2
     h2-opts: {host: [h2.example.com, 'b.example.com'], path: /h2}
 YAML
-ucode -L "$LIB" "$LIB/subscription/parser.uc" normalize-clash-yaml "$WORK/in.yaml" "$WORK/out.json" ||
+"$PROKOP_RUST_CORE" router-v1 subscription/parser "$LIB" normalize-clash-yaml "$WORK/in.yaml" "$WORK/out.json" ||
   fail "the Clash YAML with quotes was refused"
 [ "$(node "it's single" | jq -r '.password')" = "it's #x" ] || fail "a single-quoted value with '' was cut"
 [ "$(node 'dq "x" ☺' | jq -r '.password')" = 'q"x\y' ] || fail "the escapes of a double-quoted value were not read"
@@ -87,7 +87,7 @@ ucode -L "$LIB" "$LIB/subscription/parser.uc" normalize-clash-yaml "$WORK/in.yam
 [ "$(node h2-node | jq -c '.transport')" = '{"type":"http","path":"/h2","host":["h2.example.com","b.example.com"]}' ] ||
   fail "the Clash h2 network was not built"
 vmess="vmess://$(printf '%s' '{"v":"2","ps":"hu","add":"example.com","port":"443","id":"11111111-2222-3333-4444-555555555555","net":"httpupgrade","path":"/u","host":"u.example.com","tls":"tls"}' | base64 -w0)"
-ucode -L "$LIB" "$LIB/subscription/parser.uc" share-link-outbound "$vmess" hu >"$WORK/hu.json" ||
+"$PROKOP_RUST_CORE" router-v1 subscription/parser "$LIB" share-link-outbound "$vmess" hu >"$WORK/hu.json" ||
   fail "a vmess httpupgrade link was refused"
 [ "$(jq -c '.transport' "$WORK/hu.json")" = '{"type":"httpupgrade","path":"/u","host":"u.example.com"}' ] ||
   fail "the vmess httpupgrade transport was not built: $(cat "$WORK/hu.json")"

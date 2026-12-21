@@ -236,7 +236,7 @@ pub(super) fn action(init: &Init<'_>, args: &[&str]) -> Result<u8> {
             a == field_or(args, 2, &expected) && !yes(c) && !arg(args, 4).is_empty()
         }
         "initd-should-sync-service-triggers" => a == field_or(args, 2, &expected) && sync(c),
-        _ => return Err(Failure(1, "Usage: service/initd.uc <operation> ...".into())),
+        _ => return Err(Failure(1, "Usage: service/initd <operation> ...".into())),
     };
     Ok(u8::from(!ok))
 }

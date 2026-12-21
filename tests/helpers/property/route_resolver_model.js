@@ -1,6 +1,6 @@
 "use strict";
 
-// routing/resolve.uc against an independent first-match model of sing-box
+// routing/resolve against an independent first-match model of sing-box
 // and of nft's capture of real addresses (UC-096, UC-100, UC-103):
 // generated rule lists shaped like the generator's (base rules, section
 // rules on both tproxy inbounds, a rule's own resolve rule before its route
@@ -13,7 +13,7 @@
 // Usage: route_resolver_model.js <prokop lib> <prokop.uci fixture>
 
 const assert = require("node:assert/strict");
-const { Rng, seedFrom, casesFrom, ucodeBatch, forAll, exercised } = require("./scaffold");
+const { Rng, seedFrom, casesFrom, forAll, exercised } = require("./scaffold");
 
 const [lib, uciFixture] = process.argv.slice(2);
 const seed = seedFrom(1000096);
@@ -193,23 +193,9 @@ function model(rulesList, t) {
   return captured(rulesList, t) ? answer : { direct: true };
 }
 
-const UCODE = `
-let r = require("routing.resolve");
-let sections = r.parse_config(__fs.readfile(getenv("ROUTE_PROKOP_UCI")));
-const OUTBOUNDS = [
-    { type: "direct", tag: "direct-out" }, { type: "direct", tag: "bypass-out" }, { type: "vless", tag: "main-out" },
-    { type: "direct", tag: "youtube-out", routing_mark: 16777217 }, { type: "direct", tag: "discord-out", routing_mark: 16777218 }
-];
-function evaluate(input) {
-    let config = { route: { final: "direct-out", rules: input.rules }, outbounds: OUTBOUNDS };
-    let x = r.resolve(config, sections, r.target(input.t.host, input.t.ip,
-        { fakeip: input.t.fakeip, port: input.t.port, network: input.t.network }));
-    return { status: x.status, reason: x.reason, rule: x.route_rule, route: x.route, outbound: x.outbound };
-}
-`;
-
 const cases = Array.from({ length: CASES }, () => ({ rules: rules(), t: target() }));
-const results = ucodeBatch(lib, UCODE, cases, { ROUTE_PROKOP_UCI: uciFixture });
+const results = require("../route_owner/query").generate(lib, uciFixture, cases)
+  .map(x => ({status:x.status, reason:x.reason, rule:x.route_rule, route:x.route, outbound:x.outbound}));
 const models = cases.map((c) => model(c.rules, c.t));
 
 forAll("a decided owner is the one sing-box and nft give; the unknowable is never decided", seed, cases, (c, i) => {

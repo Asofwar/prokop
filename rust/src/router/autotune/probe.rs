@@ -341,8 +341,20 @@ pub(in crate::router) fn action(_: &Router, args: &[&str]) -> Result<u8> {
             }
             r
         }
-        _=>return Err(invalid("Usage: autotune/probe.uc <resolve host resolver|probe host ip [port-range] [path]|classify ...>")),
+        _=>return Err(invalid("Usage: autotune/probe <resolve host resolver|probe host ip [port-range] [path]|classify ...>")),
     };
     println!("{}", json_text(&output));
     Ok(0)
+}
+
+#[test]
+fn probe_domains_match_user_input() {
+    for (host, valid) in [
+        ("example.i2p", true),
+        ("xn--80aswg.xn--p1ai", true),
+        ("example.123", false),
+        ("example.c", false),
+    ] {
+        assert_eq!(valid_host(host), valid, "{host}");
+    }
 }

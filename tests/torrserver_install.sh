@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# TorrServer installed and updated from Prokop (components/action.uc
-# install_torrserver and remove_torrserver, torrserver/manager.uc).
+# TorrServer installed and updated from Prokop (components/action
+# install_torrserver and remove_torrserver, torrserver/manager).
 #
 # The official build of YouROK/TorrServer for the router's CPU is downloaded,
 # checked against the size and sha256 GitHub publishes for it, run once for
@@ -28,15 +28,12 @@ fail() {
   exit 1
 }
 
-command -v ucode >/dev/null || fail "ucode is required"
 command -v node >/dev/null || fail "node is required"
 
-# The library, with the action's temporary directory under the test's own.
+# The worker uses TMPDIR for its private staging area.
 LIB="$WORK/lib"
-cp -a "$ROOT_DIR/prokop/files/usr/lib/." "$LIB/"
-sed -i "s|/tmp/prokop-updates\.XXXXXX|$WORK/tmp/prokop-updates.XXXXXX|" "$LIB/components/action.uc"
-grep -Fq "$WORK/tmp/prokop-updates" "$LIB/components/action.uc" || fail "could not move the action's temporary directory"
-MANAGER="$LIB/torrserver/manager.uc"
+mkdir "$LIB"
+MANAGER=torrserver/manager
 
 TS_DIR="$WORK/opt/torrserver"
 BIN="$TS_DIR/torrserver"
@@ -201,7 +198,7 @@ publish() { # publish <version> [reported version]
 action() { # action <component action> <action>
   : >"$WORK/events"
   set +e
-  ucode -L "$LIB" "$LIB/components/action.uc" component-action "$1" "$2" >"$WORK/out" 2>>"$WORK/syslog" </dev/null
+  "$PROKOP_RUST_CORE" router-v1 components/action "$LIB" component-action "$1" "$2" >"$WORK/out" 2>>"$WORK/syslog" </dev/null
   set -e
 }
 field() { # field <name>: of the action's response
@@ -209,7 +206,7 @@ field() { # field <name>: of the action's response
     "$WORK/out" "$1"
 }
 status_field() {
-  ucode -L "$LIB" "$MANAGER" status |
+  "$PROKOP_RUST_CORE" router-v1 "$MANAGER" "$LIB" status |
     node -e 'let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => process.stdout.write(String(JSON.parse(s)[process.argv[1]])));' "$1"
 }
 expect_success() { [ "$(field success)" = true ] || fail "$1: $(cat "$WORK/out")"; }
@@ -227,11 +224,11 @@ for row in "aarch64_cortex-a53 aarch64 arm64" "x86_64 x86_64 amd64" "i386_pentiu
   "- aarch64 arm64" "- armv7l arm7"; do
   read -r distrib machine want <<<"$row"
   [ "$distrib" != - ] || distrib=""
-  got="$(ucode -L "$LIB" "$MANAGER" asset-arch "$distrib" "$machine" || true)"
+  got="$("$PROKOP_RUST_CORE" router-v1 "$MANAGER" "$LIB" asset-arch "$distrib" "$machine" || true)"
   [ "$got" = "$want" ] || fail "asset-arch $distrib $machine: $got, expected $want"
 done
-! ucode -L "$LIB" "$MANAGER" asset-arch powerpc_464fp ppc >/dev/null || fail "asset-arch must refuse a CPU without a build"
-[ "$(ucode -L "$LIB" "$MANAGER" version-key MatriX.145.2)" = 145.2 ] || fail "version-key MatriX.145.2"
+! "$PROKOP_RUST_CORE" router-v1 "$MANAGER" "$LIB" asset-arch powerpc_464fp ppc >/dev/null || fail "asset-arch must refuse a CPU without a build"
+[ "$("$PROKOP_RUST_CORE" router-v1 "$MANAGER" "$LIB" version-key MatriX.145.2)" = 145.2 ] || fail "version-key MatriX.145.2"
 
 # --- 1. Nothing installed: a check says so, an install puts the release in place ----
 publish MatriX.145
@@ -252,7 +249,7 @@ if ! grep -Fxq "init enable" "$WORK/events" || ! grep -Fxq "init restart" "$WORK
   fail "install must enable and start the service"
 fi
 [ "$(status_field installed)" = 1 ] && [ "$(status_field running)" = 1 ] && [ "$(status_field version)" = MatriX.145 ] ||
-  fail "status after install: $(ucode -L "$LIB" "$MANAGER" status)"
+  fail "status after install: $("$PROKOP_RUST_CORE" router-v1 "$MANAGER" "$LIB" status)"
 [ -z "$(find "$WORK/tmp" -mindepth 1 -print -quit)" ] || fail "install left files in its temporary directory: $(ls "$WORK/tmp")"
 
 # The same release again changes nothing.
@@ -278,7 +275,7 @@ setting() { node -e 'process.stdout.write(String(JSON.parse(require("fs").readFi
 for row in "131072 32" "262144 32" "524288 64" "1006668 128" "4194304 256"; do
   read -r kib mib <<<"$row"
   printf 'MemTotal: %s kB\n' "$kib" >"$WORK/meminfo"
-  got="$(ucode -L "$LIB" "$MANAGER" recommended-settings | node -e 'let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => process.stdout.write(String(JSON.parse(s).CacheSize / 1048576)))')"
+  got="$("$PROKOP_RUST_CORE" router-v1 "$MANAGER" "$LIB" recommended-settings | node -e 'let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => process.stdout.write(String(JSON.parse(s).CacheSize / 1048576)))')"
   [ "$got" = "$mib" ] || fail "cache for $kib KiB of RAM: $got MiB, expected $mib"
 done
 printf 'MemTotal:        1006668 kB\n' >"$WORK/meminfo"
@@ -447,12 +444,12 @@ expect_success "start while running"
 "$WORK/bin/torrserver-init" stop
 "$WORK/bin/torrserver-init" start
 ln -sfn 'socket:[999]' "$PROC/4242/fd/3"
-ucode -L "$LIB" "$MANAGER" wait-running 1 MatriX.146 && fail "a port held by another process must not read as ours"
+"$PROKOP_RUST_CORE" router-v1 "$MANAGER" "$LIB" wait-running 1 MatriX.146 && fail "a port held by another process must not read as ours"
 cp "$WORK/ts-settings.json" "$WORK/settings-before"
-ucode -L "$LIB" "$MANAGER" apply-recommended-now 1 >/dev/null && fail "settings must not go to whatever holds the port"
+"$PROKOP_RUST_CORE" router-v1 "$MANAGER" "$LIB" apply-recommended-now 1 >/dev/null && fail "settings must not go to whatever holds the port"
 cmp -s "$WORK/ts-settings.json" "$WORK/settings-before" || fail "the settings of what holds the port must stay"
 ln -sfn 'socket:[31337]' "$PROC/4242/fd/3"
-ucode -L "$LIB" "$MANAGER" wait-running 1 MatriX.146 || fail "ours holding its port must read as running"
+"$PROKOP_RUST_CORE" router-v1 "$MANAGER" "$LIB" wait-running 1 MatriX.146 || fail "ours holding its port must read as running"
 # Another TorrServer process: Start and the button refuse, nothing is written.
 mkdir -p "$PROC/778"
 printf '/usr/bin/torrserver\0' >"$PROC/778/cmdline"
@@ -460,7 +457,7 @@ ln -sfn /usr/bin/torrserver "$PROC/778/exe"
 : >"$WORK/settings-requests"
 action torrserver apply_settings
 expect_failure "recommended settings beside another TorrServer" "Another TorrServer is installed or running"
-ucode -L "$LIB" "$MANAGER" apply-recommended-now 1 >/dev/null && fail "settings must not be applied beside another TorrServer"
+"$PROKOP_RUST_CORE" router-v1 "$MANAGER" "$LIB" apply-recommended-now 1 >/dev/null && fail "settings must not be applied beside another TorrServer"
 [ ! -s "$WORK/settings-requests" ] || fail "nothing may be written beside another TorrServer: $(cat "$WORK/settings-requests")"
 "$WORK/bin/torrserver-init" stop
 action torrserver start
@@ -475,7 +472,7 @@ expect_success "start after the other TorrServer went"
 # over it, from one pass (card-status), so a stopped TorrServer offers Start
 # at once.
 sysinfo() { # sysinfo <field>
-  ucode -L "$LIB" "$LIB/diagnostics/runtime.uc" get-system-info 2>/dev/null |
+  "$PROKOP_RUST_CORE" router-v1 diagnostics/runtime "$LIB" get-system-info 2>/dev/null |
     node -e 'let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => process.stdout.write(String(JSON.parse(s)[process.argv[1]])));' "$1"
 }
 [ "$(sysinfo torrserver_service_running)" = 1 ] || fail "system info must show TorrServer running"
@@ -490,7 +487,7 @@ printf '/usr/bin/torrserver\0' >"$PROC/779/cmdline"
   fail "another TorrServer must show at once (and TorrServer Direct must see it)"
 rm -rf "${PROC:?}/779"
 [ "$(sysinfo torrserver_foreign)" = 0 ] || fail "a TorrServer that went must show at once"
-ucode -L "$LIB" "$MANAGER" card-status | grep -Fq '"direct"' || fail "card-status must carry TorrServer Direct's state"
+"$PROKOP_RUST_CORE" router-v1 "$MANAGER" "$LIB" card-status | grep -Fq '"direct"' || fail "card-status must carry TorrServer Direct's state"
 action torrserver start
 expect_success "start after the cached state"
 
@@ -553,7 +550,9 @@ expect_failure "removal of a foreign binary" "was not installed by Prokop"
 
 # An upgrade of Prokop (the package's postinst) never applies the
 # recommended settings over the user's (TS-8).
-grep -q 'apply-recommended' "$ROOT_DIR/prokop/files/usr/lib/service/package.uc" &&
+postinst="$ROOT_DIR/rust/src/router/package/restore.rs"
+grep -Fq 'fn postinst(' "$postinst" || fail "missing package postinst"
+grep -Fq 'apply-recommended' "$postinst" &&
   fail "the package's postinst must not apply TorrServer settings"
 
 printf 'torrserver install checks passed\n'

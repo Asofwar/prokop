@@ -3,17 +3,17 @@
 #
 # A start that cannot load a subscription defers its section until the
 # subscription can be downloaded through another section
-# (subscription/cache.uc). The running sing-box then has no outbound for it.
+# (subscription/cache). The running sing-box then has no outbound for it.
 # Its traffic must not leave directly meanwhile, and a kill-switch refresh
 # from that runtime must not replace the saved protection with one that has
 # none of the section's destinations and names.
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-KS_UC="$PROKOP_LIB/killswitch/runtime.uc"
-GENERATOR_UC="$PROKOP_LIB/singbox/generator.uc"
-NFT_UC="$PROKOP_LIB/nft/apply.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+KS_MODULE=killswitch/runtime
+GENERATOR_MODULE=singbox/generator
+NFT_MODULE=nft/apply
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -47,31 +47,36 @@ cat >"$WORK_DIR/fixture.json" <<JSON
   ]
 }
 JSON
-ucode -L "$PROKOP_LIB" "$GENERATOR_UC" generate-config-fixture \
+"$PROKOP_RUST_CORE" router-v1 "$GENERATOR_MODULE" "$PROKOP_LIB" generate-config-fixture \
   "$WORK_DIR/fixture.json" "$WORK_DIR/config.json" 192.168.1.1 0 1 'vpn other' 1.13.0 ||
   fail "the generator must accept deferred sections"
-ucode -e '
-  let c = json(require("fs").readfile(ARGV[0]));
-  function check(value, message) { if (!value) die(message + "\n"); }
-  function has(value, item) { return index(type(value) == "array" ? value : [ value ], item) >= 0; }
-  let rejected = { domain: false, ip: false }, fakeip = false;
-  for (let rule in c.route.rules) {
-    let text = sprintf("%J", rule);
-    check(index(text, "other.example") < 0, "an unprotected deferred section must stay out of the config");
-    check(index(text, "vpn-out") < 0, "a deferred section has no outbound to route to");
-    if (rule.action == "reject" && has(rule.domain_suffix, "vpn.example")) rejected.domain = true;
-    if (rule.action == "reject" && has(rule.ip_cidr, "93.184.216.0/24")) rejected.ip = true;
-  }
-  for (let rule in c.dns.rules)
-    if (has(rule.domain_suffix, "vpn.example") && rule.server == "fakeip-server") fakeip = true;
-  for (let outbound in c.outbounds)
-    check(outbound.tag != "vpn-out" && outbound.tag != "other-out", "deferred sections have no outbound");
-  for (let inbound in c.inbounds)
-    check(inbound.listen_port != 2081, "a deferred section has no mixed proxy inbound");
-  check(rejected.domain, "the domains of a deferred protected section must be rejected, not sent directly");
-  check(rejected.ip, "the IP destinations of a deferred protected section must be rejected, not sent directly");
-  check(fakeip, "the names of a deferred protected section must resolve to FakeIP so that sing-box rejects them");
-' "$WORK_DIR/config.json" 2>"$WORK_DIR/generator.err" || fail "$(cat "$WORK_DIR/generator.err")"
+node -e '
+let c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+function check(value, message) {
+  if (!value) throw new Error(message + "\n");
+}
+function has(value, item) {
+  return (Array.isArray(value) ? value : [value]).indexOf(item) >= 0;
+}
+let rejected = {
+    domain: false,
+    ip: false
+  },
+  fakeip = false;
+for (let rule of c.route.rules) {
+  let text = JSON.stringify(rule);
+  check(text.indexOf("other.example") < 0, "an unprotected deferred section must stay out of the config");
+  check(text.indexOf("vpn-out") < 0, "a deferred section has no outbound to route to");
+  if (rule.action == "reject" && has(rule.domain_suffix, "vpn.example")) rejected.domain = true;
+  if (rule.action == "reject" && has(rule.ip_cidr, "93.184.216.0/24")) rejected.ip = true;
+}
+for (let rule of c.dns.rules) if (has(rule.domain_suffix, "vpn.example") && rule.server == "fakeip-server") fakeip = true;
+for (let outbound of c.outbounds) check(outbound.tag != "vpn-out" && outbound.tag != "other-out", "deferred sections have no outbound");
+for (let inbound of c.inbounds) check(inbound.listen_port != 2081, "a deferred section has no mixed proxy inbound");
+check(rejected.domain, "the domains of a deferred protected section must be rejected, not sent directly");
+check(rejected.ip, "the IP destinations of a deferred protected section must be rejected, not sent directly");
+check(fakeip, "the names of a deferred protected section must resolve to FakeIP so that sing-box rejects them");
+' -- "$WORK_DIR/config.json" 2>"$WORK_DIR/generator.err" || fail "$(cat "$WORK_DIR/generator.err")"
 printf 'ok - the running sing-box rejects a deferred protected section\n'
 
 # ---- its destinations still reach sing-box ------------------------------------
@@ -95,7 +100,7 @@ prokop.other.domain_suffix=other.example
 EOF
 printf '# candidate\n' >"$WORK_DIR/populate.nft"
 PROKOP_UCI_STATE_FILE="$WORK_DIR/populate.uci" PROKOP_NFT_BATCH_FILE="$WORK_DIR/populate.nft" \
-  ucode -L "$PROKOP_LIB" "$NFT_UC" nft-populate-runtime-sets-from-uci 1 'vpn other' ProkopTable \
+  "$PROKOP_RUST_CORE" router-v1 "$NFT_MODULE" "$PROKOP_LIB" nft-populate-runtime-sets-from-uci 1 'vpn other' ProkopTable \
   prokop_subnets prokop_ports prokop_ip_ports prokop_interfaces localv4 0x00100000 \
   prokop_subnets6 prokop_ip_ports6 localv6 || fail "populating the runtime sets failed"
 grep -Fq 'prokop_rule_vpn_subnets { 93.184.216.0/24 }' "$WORK_DIR/populate.nft" ||
@@ -110,9 +115,9 @@ printf 'ok - the destinations of a deferred protected section reach sing-box\n'
 # The option decides what a deferred subscription section gets from sing-box
 # and nft, so turning it on or off there must reach the runtime: the reload
 # plan sees it in the sing-box and nft signatures. Elsewhere it changes
-# neither (killswitch/runtime.uc follows it without a runtime reload).
+# neither (killswitch/runtime follows it without a runtime reload).
 signatures() {
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/service/state.uc" reload-state-text-fixture "$1" 1 |
+  "$PROKOP_RUST_CORE" router-v1 service/state "$PROKOP_LIB" reload-state-text-fixture "$1" 1 |
     grep -E '^(sing_box|nft)_signature='
 }
 signature_fixture() {
@@ -193,7 +198,7 @@ dhcp.@dnsmasq[0]=dnsmasq
 dhcp.@dnsmasq[0].server=127.0.0.42
 EOF
 }
-ks() { ucode -L "$PROKOP_LIB" "$KS_UC" "$@"; }
+ks() { "$PROKOP_RUST_CORE" router-v1 "$KS_MODULE" "$PROKOP_LIB" "$@"; }
 routed_config() {
   cat >"$WORK_DIR/sing-box.json" <<'JSON'
 { "outbounds": [ { "type": "direct", "tag": "main-out" }, { "type": "direct", "tag": "vpn-out" } ],
@@ -235,7 +240,10 @@ cmp -s "$BLOCKED" "$WORK_DIR/blocked.before" || fail "the names of a deferred se
 grep -Fq 'not routed' "$KILLSWITCH_STATE_DIR/state.json" || fail "the kept block list must be explained"
 grep -Fq '"last_error": ""' "$KILLSWITCH_STATE_DIR/state.json" || fail "the refreshed nft policy is not an error"
 status="$(ks status)" || fail "status failed"
-ucode -e 'let s = json(ARGV[0]); exit(sprintf("%J", s.unrouted) == "[ \"vpn\" ]" ? 0 : 1);' -- "$status" ||
+node -e '
+let s = JSON.parse(process.argv[1]);
+process.exit(s.unrouted.length === 1 && s.unrouted[0] === "vpn" ? 0 : 1);
+' -- "$status" ||
   fail "status must name the protected section the running Prokop does not route: $status"
 printf 'ok - a deferred section keeps the previous block list, and the nft policy follows the configuration\n'
 
@@ -246,7 +254,10 @@ grep -Fqx 'server=/vpn.example/' "$BLOCKED" || fail "the refreshed block list mu
 grep -Fq '"last_error": ""' "$KILLSWITCH_STATE_DIR/state.json" || fail "a successful sync must clear the error"
 ! grep -Fq 'not routed' "$KILLSWITCH_STATE_DIR/state.json" || fail "a routed section must not be reported any more"
 status="$(ks status)" || fail "status failed"
-ucode -e 'let s = json(ARGV[0]); exit(length(s.unrouted) == 0 ? 0 : 1);' -- "$status" ||
+node -e '
+let s = JSON.parse(process.argv[1]);
+process.exit(s.unrouted.length == 0 ? 0 : 1);
+' -- "$status" ||
   fail "a routed section is not reported as unrouted: $status"
 printf 'ok - the protection is refreshed once the section is routed\n'
 

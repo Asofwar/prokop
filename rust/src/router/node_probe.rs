@@ -266,9 +266,7 @@ fn lease(router: &Router, section: &str, node: &str, seconds: &str) -> Check<Val
         probe.release(router, &id);
         return Err("probe_not_switched");
     }
-    let watchdog = optional_module(
-        router,
-        "PROKOP_NODE_PROBE_UC",
+    let watchdog = router.module(
         "singbox/node_probe",
         &["expire", section, &id, &seconds.to_string()],
     );
@@ -346,7 +344,7 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
         _ => {
             return Err(Failure(
                 1,
-                "Usage: singbox/node_probe.uc <list|check|lease|release> ...".into(),
+                "Usage: singbox/node_probe <list|check|lease|release> ...".into(),
             ))
         }
     };

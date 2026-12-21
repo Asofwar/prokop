@@ -2,7 +2,6 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PACKAGES_UC="${PACKAGES_UC:-$ROOT_DIR/prokop/files/usr/lib/core/packages.uc}"
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -58,16 +57,16 @@ esac
 SH
 chmod +x "$WORK_DIR/apk"
 
-version="$(PATH="$WORK_DIR:$PATH" ucode "$PACKAGES_UC" apk-version zapret)"
+version="$(PATH="$WORK_DIR:$PATH" "$PROKOP_RUST_CORE" router-v1 core/packages "$ROOT_DIR/rust/src/router" apk-version zapret)"
 [ "$version" = "72.20260307-r1" ] ||
   fail "APK v3 installed package version was parsed as '$version'"
 
-invalid_version="$(FAKE_APK_LIST_EMPTY=1 PATH="$WORK_DIR:$PATH" ucode "$PACKAGES_UC" apk-version zapret)"
+invalid_version="$(FAKE_APK_LIST_EMPTY=1 PATH="$WORK_DIR:$PATH" "$PROKOP_RUST_CORE" router-v1 core/packages "$ROOT_DIR/rust/src/router" apk-version zapret)"
 [ -z "$invalid_version" ] ||
   fail "APK v3 description was accepted as package version '$invalid_version'"
 
 : >"$WORK_DIR/apk.log"
-available_version="$(FAKE_APK_LOG="$WORK_DIR/apk.log" PATH="$WORK_DIR:$PATH" ucode "$PACKAGES_UC" apk-available-version sing-box-tiny)"
+available_version="$(FAKE_APK_LOG="$WORK_DIR/apk.log" PATH="$WORK_DIR:$PATH" "$PROKOP_RUST_CORE" router-v1 core/packages "$ROOT_DIR/rust/src/router" apk-available-version sing-box-tiny)"
 [ "$available_version" = "1.12.17-r1" ] ||
   fail "APK v3 available package version was parsed as '$available_version'"
 grep -Fxq 'query --from repositories --available --format json --fields name,version sing-box-tiny' "$WORK_DIR/apk.log" ||
@@ -76,12 +75,12 @@ if grep -Fq 'list --available --manifest sing-box-tiny' "$WORK_DIR/apk.log"; the
   fail "APK available version lookup must not use installed-only manifest mode"
 fi
 
-provider_version="$(FAKE_APK_QUERY_RESULT=provider-first FAKE_APK_LOG="$WORK_DIR/apk.log" PATH="$WORK_DIR:$PATH" ucode "$PACKAGES_UC" apk-available-version sing-box-tiny)"
+provider_version="$(FAKE_APK_QUERY_RESULT=provider-first FAKE_APK_LOG="$WORK_DIR/apk.log" PATH="$WORK_DIR:$PATH" "$PROKOP_RUST_CORE" router-v1 core/packages "$ROOT_DIR/rust/src/router" apk-available-version sing-box-tiny)"
 [ "$provider_version" = "1.12.17-r1" ] ||
   fail "APK provider result replaced the exact package version '$provider_version'"
 
 for result in empty malformed wrong-name; do
-  invalid_available_version="$(FAKE_APK_QUERY_RESULT="$result" FAKE_APK_LOG="$WORK_DIR/apk.log" PATH="$WORK_DIR:$PATH" ucode "$PACKAGES_UC" apk-available-version sing-box-tiny)"
+  invalid_available_version="$(FAKE_APK_QUERY_RESULT="$result" FAKE_APK_LOG="$WORK_DIR/apk.log" PATH="$WORK_DIR:$PATH" "$PROKOP_RUST_CORE" router-v1 core/packages "$ROOT_DIR/rust/src/router" apk-available-version sing-box-tiny)"
   [ -z "$invalid_available_version" ] ||
     fail "APK v3 $result query result was accepted as version '$invalid_available_version'"
 done

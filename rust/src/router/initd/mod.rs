@@ -2,6 +2,7 @@
 //! lock handoff, cancellation and reporting the final backend status.
 use super::*;
 use std::time::Instant;
+mod rc;
 mod reload;
 mod retry;
 
@@ -378,6 +379,9 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     let c = arg(args, 3);
     let owner = field_or(args, 2, &init.owner);
     let ok = match mode {
+        "clock-marker" => return rc::clock(a, b),
+        "links" => return rc::links(a),
+        "package-action" => rc::package_action(a),
         "restore-dnsmasq-failsafe" => return Ok(init.restore()),
         "runtime-running" => init.running(),
         "status-service" => {
@@ -422,6 +426,7 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
         }
         "start-retry-pending" => exists(field_or(args, 1, &retry::retry())),
         "start-failure-blocks-retry" => exists(field_or(args, 1, &retry::failure())),
+        "start-retry-timer" => retry::timer(a, b),
         "schedule-start-retry" => retry::schedule(
             field_or(args, 1, &retry::pidfile()),
             field_or(args, 2, &env_or("PROKOP_START_RETRY_DELAY_SECONDS", "30")),
@@ -468,6 +473,18 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
         }
         "start-service" => return Ok(init.start(a, owner)),
         "start-and-wait" => return Ok(init.start_and_wait(args)),
+        "restart-plan" => {
+            if live(&mut router.module("service/state", &["foreign-sing-box-present"])) {
+                let reason = "Refusing to restart with an unmanaged sing-box process";
+                log("warn", reason);
+                return Err(invalid(reason));
+            }
+            let restart = env_or("PKG_ROOT", "").is_empty()
+                && env_or("APK_SCRIPT", "").is_empty()
+                && init.restart_applies();
+            println!("{}", if restart { "restart" } else { "cycle" });
+            true
+        }
         "restart-applies" => init.restart_applies(),
         "restart-service" => return Ok(init.restart(a, owner)),
         "restart-blocked" => {

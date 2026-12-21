@@ -17,14 +17,14 @@ set -euo pipefail
 # stopped runtime that nobody stopped after an explicit start (a crash, a
 # failed start) is still repaired by a reload; one that nobody started since
 # boot is held down too (D-15(a)). `prokop stop` terminates the refresh
-# workers by their recorded identity (core/process_identity.uc) and drops
+# workers by their recorded identity (core/process_identity) and drops
 # reload.pending.
 #
-# service/lifecycle.uc, service/initd.uc, init.d and singbox/ruleset_cache.uc
+# service/lifecycle, service/initd, init.d and singbox/ruleset_cache
 # are real; sing-box, nft and the modules the lifecycle calls are modelled.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REAL_LIB="$ROOT_DIR/prokop/files/usr/lib"
+REAL_LIB="$ROOT_DIR/rust/src/router"
 REAL_INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
@@ -60,10 +60,6 @@ mkdir -p "$WORK_DIR/bin" "$WORK_DIR/run/prokop" "$WORK_DIR/tmp" "$WORK_DIR/singb
 # The modelled library: the real lifecycle, rule-set cache and core modules
 # by their paths in it (the refresh workers are recognised by those command
 # lines), modelled modules for the rest; a module that is missing fails.
-ln -s "$REAL_LIB/core" "$LIB/core"
-ln -s "$REAL_LIB/service/lifecycle.uc" "$LIB/service/lifecycle.uc"
-ln -s "$REAL_LIB/singbox/ruleset_cache.uc" "$LIB/singbox/ruleset_cache.uc"
-ln -s "$REAL_LIB/singbox/rulesets.uc" "$LIB/singbox/rulesets.uc"
 
 cat >"$WORK_DIR/uci.state" <<'EOF'
 prokop.settings=settings
@@ -148,7 +144,8 @@ cat >"$WORK_DIR/bin/curl" <<'SH'
 output=''
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --output) output="$2"; shift 2 ;;
+    127.*|http://127.*|http://localhost:*) exit 7 ;;
+    --output|-o) output="$2"; shift 2 ;;
     --proxy|--connect-timeout|--max-time|--resolve) shift 2 ;;
     *) shift ;;
   esac
@@ -161,74 +158,9 @@ done
 cp "$RULESET_SOURCE" "$output"
 SH
 
-fake_header='let fs = require("fs");
-function q(value) { return "'"'"'" + replace("" + value, /'"'"'/g, "'"'"'\\'"'"''"'"'") + "'"'"'"; }
-function ev(line) { system("printf '"'"'%s\\n'"'"' " + q(line) + " >> " + q(getenv("EVENTS"))); }
-let mode = "" + (ARGV[0] ?? "");
-'
+export STOP_TEST=sticky PROKOP_TEST_DRIVER="$ROOT_DIR/tests/helpers/stop_peer.sh"
 
-# Locks and the stop marker go to the real service/state.uc; the runtime is
-# modelled by files.
-cat >"$LIB/service/state.uc" <<UC
-$fake_header
-if (index(mode, "runtime-dir-lock") >= 0 || mode == "runtime-apply-allowed" || mode == "stop-requested") {
-    let command = "ucode -L " + q(getenv("REAL_LIB")) + " " + q(getenv("REAL_LIB") + "/service/state.uc");
-    for (let arg in ARGV)
-        command += " " + q(arg);
-    exit(system(command));
-}
-if (mode == "prokop-running" || mode == "prokop-stably-running")
-    exit(trim(fs.readfile(getenv("SING_BOX_STATE")) ?? "") == "running" && fs.stat(getenv("NFT_TABLE_FILE")) != null ? 0 : 1);
-if (mode == "sing-box-process-conflict")
-    exit(1);
-if (mode == "stop-managed-sing-box-runtime" || mode == "stop-owned-sing-box-runtime") {
-    ev(mode == "stop-managed-sing-box-runtime" ? "stop-managed" : "stop-owned");
-    fs.writefile(getenv("SING_BOX_STATE"), "stopped\n");
-    exit(0);
-}
-if (mode == "start-managed-sing-box-runtime") {
-    ev("start-managed");
-    exit(1);
-}
-if (index([ "capture-reload-state", "clear-reload-state", "has-list-update-sources",
-    "has-nft-list-update-sources", "write-captured-reload-state" ], mode) >= 0) {
-    ev("state " + mode);
-    exit(0);
-}
-// A mode the model does not know must not pass as a success (UC-229).
-system("printf '%s\\n' " + q(mode) + " >> " + q(getenv("UNMODELLED_MODES")));
-exit(97);
-UC
-
-cat >"$LIB/config/validator.uc" <<UC
-$fake_header
-exit(0);
-UC
-
-# The reload plan: the current reload state is unavailable, so a reload of a
-# running runtime restarts it.
-cat >"$LIB/service/reload.uc" <<UC
-$fake_header
-ev("reload-plan " + mode);
-exit(mode == "plan-state-files" ? 2 : 0);
-UC
-
-mkdir -p "$LIB/subscription"
-cat >"$LIB/subscription/cache.uc" <<UC
-$fake_header
-ev("subscription " + mode);
-exit(0);
-UC
-
-for module in priority dns_failover; do
-  cat >"$LIB/singbox/$module.uc" <<UC
-$fake_header
-ev("$module " + mode);
-exit(0);
-UC
-done
-
-# `prokop` behind service/initd.uc: get_status reports the modelled runtime;
+# `prokop` behind service/initd: get_status reports the modelled runtime;
 # a reload is recorded.
 cat >"$WORK_DIR/bin/prokop" <<'SH'
 #!/bin/sh
@@ -255,8 +187,8 @@ shift
 initscript="$REAL_INITD"
 # shellcheck disable=SC1090
 . "$REAL_INITD"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 PROKOP_LIB="$LIB"
-PROKOP_INITD_UC="$REAL_LIB/service/initd.uc"
 case "$action" in
   reload) reload_service "$@" ;;
   stop) stop_service "$@" ;;
@@ -293,7 +225,7 @@ reset_case() {
 }
 
 lifecycle() {
-  ucode -L "$LIB" "$LIB/service/lifecycle.uc" "$@" >"$WORK_DIR/lifecycle.out" 2>&1
+  "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$LIB" "$@" >"$WORK_DIR/lifecycle.out" 2>&1
 }
 
 # 1. Every reload of a runtime that an explicit stop took down is skipped
@@ -353,8 +285,8 @@ no_event '^start-managed$' || fail "a reload restarted sing-box while a stop was
 #    it. The transaction callers (snapshot restore, autotune apply) are told
 #    "stopped", never an empty answer that reads as a reload that ran
 #    (tests/config_restore_user_stop.sh), and so is the job of a UI reload
-#    (service/ui.uc, tests/ui_reload_queued_job.sh); for others the answer
-#    stays empty. Only service/ui.uc runs init.d with PROKOP_UI_ACTION_TRACKED.
+#    (service/ui, tests/ui_reload_queued_job.sh); for others the answer
+#    stays empty. Only service/ui runs init.d with PROKOP_UI_ACTION_TRACKED.
 initd_reload() {
   env -u PROKOP_UI_ACTION_TRACKED bash "$WORK_DIR/rc" reload "$@" 2>"$WORK_DIR/initd.err"
 }
@@ -407,9 +339,9 @@ downloads_begun() {
   [ "$(grep -c '^download begin$' "$EVENTS" 2>/dev/null || true)" -ge "$1" ]
 }
 launch_refresh_workers() {
-  start_actor ucode -L "$LIB" "$LIB/service/lifecycle.uc" refresh-rulesets-after-start
+  start_actor "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$LIB" refresh-rulesets-after-start
   AFTER_START_PID="$LAST_ACTOR"
-  start_actor ucode -L "$LIB" "$LIB/singbox/ruleset_cache.uc" refresh-and-reload ""
+  start_actor "$PROKOP_RUST_CORE" router-v1 singbox/ruleset_cache "$LIB" refresh-and-reload ""
   AND_RELOAD_PID="$LAST_ACTOR"
 }
 seed_ruleset_manifest() {
@@ -428,8 +360,8 @@ for worker in refresh-rulesets-after-start refresh-and-reload; do
   seed_ruleset_manifest
   : >"$DOWNLOAD_GATE"
   case "$worker" in
-    refresh-rulesets-after-start) start_actor ucode -L "$LIB" "$LIB/service/lifecycle.uc" "$worker" ;;
-    *) start_actor ucode -L "$LIB" "$LIB/singbox/ruleset_cache.uc" "$worker" "" ;;
+    refresh-rulesets-after-start) start_actor "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$LIB" "$worker" ;;
+    *) start_actor "$PROKOP_RUST_CORE" router-v1 singbox/ruleset_cache "$LIB" "$worker" "" ;;
   esac
   wait_until 40 process_gone "$LAST_ACTOR" || fail "the $worker worker did not finish"
   wait_until 20 has_event '^init reload ruleset-cache' || fail "the $worker worker did not request its reload"
@@ -447,8 +379,7 @@ DECOY_PID=$!
 disown "$DECOY_PID"
 actors+=("$DECOY_PID")
 wait_until 10 process_exec_is "$DECOY_PID" sleep || fail "the decoy process did not start"
-ucode -L "$REAL_LIB" -e 'exit(require("core.process_identity").record(ARGV[0], ARGV[1]) ? 0 : 1);' \
-  "$STATE_DIR/ruleset-refresh-workers/$DECOY_PID" "$DECOY_PID" || fail "the decoy record was not written"
+"$PROKOP_RUST_CORE" router-v1 core/pidfile_cli "$REAL_LIB" record "$DECOY_PID" "$STATE_DIR/ruleset-refresh-workers/$DECOY_PID" || fail "the decoy record was not written"
 launch_refresh_workers
 wait_until 20 downloads_begun 2 || fail "the refresh workers did not start downloading"
 wait_until 20 refresh_workers_recorded 3 || fail "the refresh workers did not record themselves"
@@ -518,6 +449,6 @@ lifecycle reload "" || fail "reload after a package stop failed"
 grep -q "Reload '' skipped: Prokop was stopped" "$WORK_DIR/syslog" || fail "a reload started a runtime that a package stop took down"
 
 [ ! -s "$UNMODELLED_MODES" ] ||
-  fail "the lifecycle asked the modelled service/state.uc for modes it does not model: $(sort -u "$UNMODELLED_MODES" | tr '\n' ' ')"
+  fail "the lifecycle asked the modelled service/state for modes it does not model: $(sort -u "$UNMODELLED_MODES" | tr '\n' ' ')"
 
 printf 'user stop sticky checks passed\n'

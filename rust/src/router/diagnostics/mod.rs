@@ -10,7 +10,7 @@ mod latency;
 pub(super) mod runtime;
 
 fn state(router: &Router, args: &[&str]) -> Command {
-    optional_module(router, "PROKOP_SERVICE_STATE_UC", "service/state", args)
+    router.module("service/state", args)
 }
 mod observed;
 pub(super) mod service_probe;

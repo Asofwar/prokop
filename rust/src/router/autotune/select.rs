@@ -206,9 +206,23 @@ pub(in crate::router) fn action(_: &Router, args: &[&str]) -> Result<u8> {
         }
         _ => {
             return Err(invalid(
-                "Usage: autotune/select.uc <evaluate measured.json|schedule ids rounds>",
+                "Usage: autotune/select <evaluate measured.json|schedule ids rounds>",
             ))
         }
     }
     Ok(0)
+}
+
+#[test]
+fn settled_failures_require_enough_non_network_evidence() {
+    let failed = json!({"class":"tcp_reset","connect":"ok"});
+    let ok = json!({"class":"success","connect":"ok"});
+    let net = json!({"class":"connect_timeout","connect":"timeout"});
+    assert!(!settled_failed(std::slice::from_ref(&failed), 2));
+    assert!(settled_failed(&[failed.clone(), failed.clone()], 1));
+    assert!(!settled_failed(&[net.clone(), net], 1));
+    let mut results = vec![ok, failed.clone(), failed.clone(), failed.clone()];
+    assert!(!settled_failed(&results, 3));
+    results.push(failed);
+    assert!(settled_failed(&results, 2));
 }

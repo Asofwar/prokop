@@ -24,7 +24,7 @@ start_service() {
     procd_set_param limits nofile="1000000 1000000"
     procd_set_param respawn
     procd_set_param term_timeout 10
-    # Prokop's decision for this configuration (singbox/unprivileged.uc):
+    # Prokop's decision for this configuration:
     # its own user with network capabilities only; root otherwise.
     local sb_user=""
     [ -s /var/run/prokop/sing-box-user ] && read -r sb_user </var/run/prokop/sing-box-user

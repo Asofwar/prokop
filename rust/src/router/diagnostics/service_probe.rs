@@ -15,7 +15,6 @@ struct Profile {
     targets: &'static [Target],
 }
 
-// Keep the order and public fields in sync with diagnostics/service_probe.uc.
 const PROFILES: &[Profile] = &[
     Profile {
         id: "openai",
@@ -138,7 +137,7 @@ pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
             None => json!({"error":"unknown_profile"}),
         },
         _ => {
-            eprintln!("Usage: diagnostics/service_probe.uc list | run <profile>");
+            eprintln!("Usage: diagnostics/service_probe list | run <profile>");
             return Ok(1);
         }
     };

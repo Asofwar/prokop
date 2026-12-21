@@ -2,33 +2,28 @@
 set -euo pipefail
 
 # Stage 6.8.2: autotune targets are classified into DPI groups through the
-# shared resolver (routing/resolve.uc); a group gets one recommendation only
+# shared resolver (routing/resolve); a group gets one recommendation only
 # when its conclusive targets agree; policy and targets are written through
 # UCI with a private save directory and never commit anything staged by
 # someone else.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
-# A call the uci test shim refused fails the test, even one it tolerated.
 cleanup() {
   local rc=$?
-  uci_cli_report || [ "$rc" != 0 ] || rc=1
   rm -rf "$WORK"
   exit "$rc"
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-# Policy and targets are written through the uci CLI (UC-009).
-# shellcheck source=tests/helpers/uci_cli/select.sh
-source "$ROOT_DIR/tests/helpers/uci_cli/select.sh"
 export PROKOP_LIB="$LIB"
 export PROKOP_AUTOTUNE_STATE_FILE="$WORK/etc/autotune/state.json"
 export PROKOP_AUTOTUNE_LAST_DIR="$WORK/run/last" PROKOP_AUTOTUNE_STATE_DIR="$WORK/run/autotune"
 export PROKOP_CONFIG_FILE="$WORK/config/prokop"
 export PROKOP_AUTOTUNE_SINGBOX_CONFIG="$WORK/sing-box.json"
 export PROKOP_AUTOTUNE_DIG="$WORK/dig"
-export PROKOP_AUTOTUNE_UCI_SAVEDIR="$WORK/uci-save" PROKOP_AUTOTUNE_TMPDIR="$WORK/tmp"
+export PROKOP_UCI_SAVEDIR="$WORK/uci-save" PROKOP_AUTOTUNE_UCI_SAVEDIR="$WORK/uci-save" PROKOP_AUTOTUNE_TMPDIR="$WORK/tmp"
 export PROKOP_HISTORY_FILE="$WORK/etc/history.jsonl" PROKOP_RUNTIME_STATE_DIR="$WORK/run/state"
 # A mode change syncs the autotune cron line: never the host's crontab.
 export PROKOP_CRONTAB_FILE="$WORK/crontab" PROKOP_AUTOTUNE_CRONTAB="$WORK/crontab-cmd"
@@ -37,13 +32,13 @@ printf '#!/bin/sh\ncp "$1" "%s/crontab"\n' "$WORK" >"$WORK/crontab-cmd"
 chmod +x "$WORK/crontab-cmd"
 
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
-manager() { ucode -L "$LIB" "$LIB/autotune/manager.uc" "$@"; }
+manager() { "$PROKOP_RUST_CORE" router-v1 autotune/manager "$LIB" "$@"; }
 
 # ---- pure aggregation ------------------------------------------------------
-cat >"$WORK/aggregate.uc" <<'UC'
-let g = require("autotune.groups");
+node - >"$WORK/measurements" <<'NODE'
+const g = {aggregate: (measurements, current) => ({measurements, current})};
 let s = (selected, confidence, stable) => ({ status: "selected", selected, confidence, reason: "r_" + selected,
-  candidates: map(stable, (id) => ({ id, stability: "stable" })) });
+  candidates: stable.map((id) => ({ id, stability: "stable" })) });
 let out = {
   agree: g.aggregate([ { id: "a", summary: s("multisplit", "high", ["multisplit"]) },
                        { id: "b", summary: s("multisplit", "medium", ["multisplit"]) } ], "fake"),
@@ -58,12 +53,10 @@ let out = {
   inconclusive: g.aggregate([ { id: "a", summary: { status: "inconclusive", reason: "all_failed" } },
                               { id: "b", summary: null } ], "default"),
   empty: g.aggregate([], "default"),
-  fp_same: g.fingerprint({ options: { a: "1", b: "2" } }) == g.fingerprint({ options: { b: "2", a: "1" } }),
-  fp_diff: g.fingerprint({ options: { a: "1" } }) != g.fingerprint({ options: { a: "2" } })
 };
-print(sprintf("%J\n", out));
-UC
-ucode -L "$LIB" "$WORK/aggregate.uc" >"$WORK/aggregate.json"
+console.log(JSON.stringify(out));
+NODE
+"$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" autotune-state aggregate "$WORK/measurements" >"$WORK/aggregate.json"
 
 # ---- classification --------------------------------------------------------
 cat >"$WORK/config/prokop" <<'CONF'
@@ -126,21 +119,19 @@ case "$4" in
 esac
 SH
 chmod +x "$WORK/dig"
-cat >"$WORK/seed.uc" <<'UC'
-let state = require("autotune.state");
-let s = state.read();
+for id in yt ytimg; do
+  node - "$id" >"$WORK/measurement" <<'NODE'
 let tune = (selected, confidence) => ({ status: "selected", selected, confidence, reason: "direct_failed_candidate_stable",
   target: { ip: "198.18.0.1" }, candidates: [ { id: "multisplit", stability: "stable", success: 5, attempted: 5, success_ratio: 1 },
   { id: "fake", stability: "stable", success: 5, attempted: 5, success_ratio: 1 } ] });
-state.record_tune(s, "yt", tune("fake", "high"), {}, 100);
-state.record_tune(s, "ytimg", tune("fake", "medium"), {}, 100);
-state.write(s);
-UC
-ucode -L "$LIB" "$WORK/seed.uc"
+const id=process.argv[2];
+console.log(JSON.stringify({id,result:tune("fake", id === "yt" ? "high" : "medium")}));
+NODE
+  "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" autotune-state record "$WORK/measurement" >/dev/null
+done
 manager groups >"$WORK/groups.json"
 
 # ---- policy and targets (write) -------------------------------------------
-before="$(cat "$WORK/config/prokop")"
 manager policy-set mode auto >"$WORK/mode.json"
 manager policy-set mode auto >"$WORK/mode-again.json"
 if manager policy-set interval 10m >"$WORK/interval.json"; then fail "a too short interval must be refused"; fi
@@ -178,13 +169,12 @@ assert.deepEqual([a.all_direct.status, a.all_direct.reason], ['direct_stable', '
 assert.deepEqual([a.active.status, a.active.reason], ['no_change', 'candidate_already_active']);
 assert.deepEqual([a.inconclusive.status, a.inconclusive.reason], ['inconclusive', 'all_failed']);
 assert.deepEqual([a.empty.status, a.empty.reason], ['inconclusive', 'no_targets']);
-assert(a.fp_same && a.fp_diff, 'rule fingerprints follow the options, not their order');
 
 const yt_provider = (x) => x.groups.youtube.provider;
 const g = read('groups');
 assert.deepEqual(Object.keys(g.groups), ['youtube', 'z2', 'kids']);
 // A Zapret2 rule is a group of its own provider: measured with nfqws2, its
-// recommendation shown and never applied (manager.uc applicable).
+// recommendation shown and never applied (manager applicable).
 assert.deepEqual([g.groups.z2.provider, g.groups.z2.targets, g.groups.z2.custom], ['zapret2', ['lua'], true]);
 assert.equal(yt_provider(g), 'zapret');
 const yt = g.groups.youtube;

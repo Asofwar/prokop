@@ -37,34 +37,8 @@ fn ipv6() -> Value {
         .collect::<std::collections::BTreeSet<_>>();
     json!({"state":if !names.is_empty()&&!handled{"warning"}else{"ok"},"provenance":"observed","prokop_ipv6":handled,"global_interfaces":names})
 }
-fn clock_row(router: &Router) -> Value {
-    #[cfg(not(feature = "legacy-tests"))]
-    let status = {
-        let _ = router;
-        clock::status()
-    };
-    #[cfg(feature = "legacy-tests")]
-    let unavailable =
-        |reason: &str| json!({"state":"unavailable","provenance":"observed","reason":reason});
-    // Honor an optional external clock provider passed with -L.
-    #[cfg(feature = "legacy-tests")]
-    let status = if !router.standalone()
-        && (router
-            .libraries
-            .iter()
-            .any(|dir| dir.join("core/clock.uc").is_file())
-            || !router.lib.join("core/clock.uc").is_file())
-    {
-        let mut cmd = router.binding();
-        cmd.arg("-L").arg(&router.lib).args(["-e",r#"let c;try {c=require("core.clock");} catch(e) {exit(0);} print(sprintf("%J",c.status()));"#]);
-        match capture(&mut cmd) {
-            None => return unavailable("clock_status_failed"),
-            Some(s) if s.is_empty() => return unavailable("clock_module_missing"),
-            Some(s) => parsed(&s),
-        }
-    } else {
-        clock::status()
-    };
+fn clock_row() -> Value {
+    let status = clock::status();
     let state = match status.s("state").as_str() {
         "synced" => "ok",
         "unsynced" => "warning",
@@ -118,7 +92,7 @@ pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
         return Ok(1);
     }
     let v = json!({"flow_offloading":offloading(router).unwrap_or_else(|_|json!({"state":"unavailable","reason":"check_failed"})),
-        "ipv6":ipv6(),"clock":clock_row(router),"sing_box_files":files(),"ip_command":ip_command::resolve().row()});
+        "ipv6":ipv6(),"clock":clock_row(),"sing_box_files":files(),"ip_command":ip_command::resolve().row()});
     println!("{}", json_text(&v));
     Ok(0)
 }

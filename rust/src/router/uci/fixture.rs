@@ -1,5 +1,4 @@
-//! Flat fixtures shared by the legacy differential tests. Production uses
-//! libuci; this hook is enabled only by PROKOP_UCI_STATE_FILE.
+//! Line-oriented UCI fixtures for the native integration suite.
 use super::*;
 
 pub(super) struct Flat {

@@ -249,11 +249,10 @@ pub(super) fn cleanup(mut wait: u8) {
             ticks: ticks.to_owned(),
         };
         let running = || {
-            id.matches("ucode", &["ucode"], false, true)
-                || env::current_exe()
-                    .ok()
-                    .and_then(|p| p.into_os_string().into_string().ok())
-                    .is_some_and(|exe| id.matches(&exe, &[&exe, "router-v1", MODULE], false, true))
+            env::current_exe()
+                .ok()
+                .and_then(|p| p.into_os_string().into_string().ok())
+                .is_some_and(|exe| id.matches(&exe, &[&exe, "router-v1", MODULE], false, true))
         };
         while wait > 0 && running() {
             quiet("sleep", &["1"]);

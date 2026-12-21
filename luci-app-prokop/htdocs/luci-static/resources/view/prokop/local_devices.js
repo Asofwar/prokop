@@ -28,7 +28,7 @@ let localDeviceChoicesPromise = null;
 let staticLeaseIpsPromise = null;
 
 // A device MAC address as the rule device options accept it (the backend's
-// core/ip.uc normalize_mac): six hex pairs with one kind of separator, ':'
+// core/ip normalize_mac): six hex pairs with one kind of separator, ':'
 // or '-'. Stored in lower case with ':'; a multicast or all-zero address is
 // never a source and is refused.
 const MAC_PATTERN = /^[0-9a-f]{2}([:-])[0-9a-f]{2}(\1[0-9a-f]{2}){4}$/i;

@@ -5,16 +5,15 @@ set -euo pipefail
 # shape (UC-218): only rules made of plain destination-address matchers.
 # Learning the shape of a binary list takes a "rule-set decompile", which for
 # a large list costs far more time and memory than the questions it guards.
-# So it is learned once, where the list is stored: singbox/ruleset_cache.uc
+# So it is learned once, where the list is stored: singbox/ruleset_cache
 # already decompiles every binary list it stores and records the check in
-# "<list>.validated"; it records the shape there as well. routing/resolve.uc
+# "<list>.validated"; it records the shape there as well. routing/resolve
 # (route_trace, autotune groups and apply, every poll) reads that record and
 # never decompiles; a binary list without a record of the file as it is now
 # is undecidable.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-RULESET_CACHE_UC="$LIB/singbox/ruleset_cache.uc"
+LIB=/usr/lib/prokop
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 
@@ -23,7 +22,7 @@ fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 mkdir -p "$WORK/bin" "$WORK/served" "$WORK/cache" "$WORK/runtime"
 cat >"$WORK/bin/sing-box" <<EOF
 #!/bin/sh
-exec ucode -- "$ROOT_DIR/tests/helpers/sing_box_rule_set_stub.uc" "\$@"
+exec "$PROKOP_RUST_CORE" router-v1 tests/fixtures /usr/lib/prokop sing-box "\$@"
 EOF
 # Serves https://lists.test/<name> from $WORK/served/<name>.
 cat >"$WORK/bin/curl" <<'EOF'
@@ -68,10 +67,10 @@ cat >"$WORK/declared.json" <<'EOF'
 EOF
 materialize() { # [cache-only]
     cp "$WORK/declared.json" "$WORK/config.json"
-    ucode -L "$LIB" "$RULESET_CACHE_UC" materialize-config "$WORK/config.json" "$@" || fail "materialize-config failed"
+    "$PROKOP_RUST_CORE" router-v1 singbox/ruleset_cache "$LIB" materialize-config "$WORK/config.json" "$@" || fail "materialize-config failed"
 }
-refresh() { ucode -L "$LIB" "$RULESET_CACHE_UC" refresh >/dev/null 2>&1 || true; }
-path_of() { ucode -e 'let c = json(require("fs").readfile(ARGV[0])); for (let s in c.route.rule_set) if (s.tag == ARGV[1]) print(s.path);' "$WORK/config.json" "$1"; }
+refresh() { "$PROKOP_RUST_CORE" router-v1 singbox/ruleset_cache "$LIB" refresh >/dev/null 2>&1 || true; }
+path_of() { jq -r --arg name "$1" '.route.rule_set[] | select(.tag == $name) | .path' "$WORK/config.json"; }
 record() { cat "$(path_of "$1").validated"; }
 signature() { stat -c '%i:%s:%Y:%Z' "$1"; }
 
@@ -85,23 +84,9 @@ config section 'main'
 EOF
 
 # The materialized config with one rule per tag, in order; prints the result.
-cat >"$WORK/resolve.uc" <<'EOF'
-let fs = require("fs"), r = require("routing.resolve");
-let sections = r.parse_config(fs.readfile(ARGV[0]));
-let config = json(fs.readfile(ARGV[1]));
-let extra = json(ARGV[4]);
-config.route.final = "direct-out";
-for (let s in extra) push(config.route.rule_set, s);
-config.route.rules = map(split(ARGV[3], ","), (tag) => ({ action: "route", inbound: [ "tproxy-in" ], rule_set: [ tag ],
-    outbound: tag == "plain" ? "youtube-out" : "main-out" }));
-config.outbounds = [ { type: "direct", tag: "direct-out" }, { type: "vless", tag: "main-out" },
-    { type: "direct", tag: "youtube-out", routing_mark: 16777217 } ];
-let got = r.resolve(config, sections, r.target(ARGV[2], "198.18.0.9", { fakeip: true }));
-print(join(" ", map([ got.status, got.route_rule, got.section ], (v) => v == null ? "null" : "" + v)), "\n");
-EOF
 resolve() { # host tags [extra rule_set entries]
     : >"$WORK/calls"
-    ucode -L "$LIB" "$WORK/resolve.uc" "$WORK/prokop" "$WORK/config.json" "$1" "$2" "${3:-[]}"
+    node "$ROOT_DIR/tests/helpers/route_owner/resolve_ruleset.js" "$WORK/prokop" "$WORK/config.json" "$1" "$2" "${3:-[]}"
 }
 expect() { # name host tags want [extra]
     local got

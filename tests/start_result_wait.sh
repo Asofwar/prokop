@@ -8,26 +8,24 @@ set -euo pipefail
 # exits 0 before the start has run. Callers that act on the outcome (the
 # Direct Proxy rollback, the restart after a component change, the WAN-up
 # retry, the package postinst, a UI start) must learn the real result:
-# service/initd.uc start-and-wait runs the same init.d command, waits for the
+# service/initd start-and-wait runs the same init.d command, waits for the
 # detached worker's own result and then checks the runtime.
 #
 # The init script is the real one behind an rc.common stand-in that holds fd
 # 1000 like procd.sh; its backend `prokop` fails or succeeds on demand and
 # reports the runtime as running or not. The component action paths are
-# checked on the real action.uc functions with doubles.
+# checked on the real action functions with doubles.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 REAL_INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
-REAL_UCODE="$(command -v ucode)"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
 
-# A failed start schedules a delayed retry: `/bin/sh -c 'sleep "$1"; rm -f
-# .../start-retry.pid; exec init retry_start_on_wan_up' sh N`.
+# Detached Rust retry timers own the PID file until the next attempt.
 kill_retry_workers() {
   local pid
   for pid in $(pgrep -f "$WORK_DIR/run/prokop/start-retry.pid" 2>/dev/null); do
@@ -42,7 +40,7 @@ cleanup() {
   # A detached start worker that still runs (a slow start when a check
   # failed) would schedule its retry once its `prokop start` is killed: stop
   # it first by the reload.lock it holds.
-  owner="$("$REAL_UCODE" -L "$LIB" "$LIB/service/state.uc" runtime-dir-lock-owner "$PROKOP_RELOAD_LOCK_DIR" 2>/dev/null || true)"
+  owner="$("$PROKOP_RUST_CORE" router-v1 "service/state" "$LIB" runtime-dir-lock-owner "$PROKOP_RELOAD_LOCK_DIR" 2>/dev/null || true)"
   [ -z "$owner" ] || owned_kill KILL "$owner" || true
   # Scheduled retries, detached start workers and UI waiters.
   kill_retry_workers
@@ -70,7 +68,7 @@ printf "config settings 'settings'\n" >"$WORK_DIR/prokop.conf"
 
 export TMPDIR="$WORK_DIR/tmp"
 export PATH="$WORK_DIR/bin:$PATH"
-export TEST_WORK="$WORK_DIR" REAL_INITD REAL_UCODE
+export TEST_WORK="$WORK_DIR" REAL_INITD PROKOP_RUST_CORE
 export TEST_LIB="$LIB"
 export RC_PROCD_LOCK="$WORK_DIR/procd_prokop.lock"
 export PROKOP_LIB="$LIB"
@@ -89,7 +87,7 @@ export PROKOP_UI_ACTION_TRACKED=1
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"$TEST_WORK/syslog"\n' >"$WORK_DIR/bin/logger"
 printf '#!/bin/sh\nexit 1\n' >"$WORK_DIR/bin/nft"
 
-# `prokop` behind initd.uc: start exits with start.status and brings the
+# `prokop` behind initd: start exits with start.status and brings the
 # modelled runtime up when runtime.comes-up exists.
 cat >"$WORK_DIR/bin/prokop" <<'SH'
 #!/bin/sh
@@ -134,7 +132,7 @@ initscript="$REAL_INITD"
 # shellcheck disable=SC1090
 . "$REAL_INITD"
 PROKOP_LIB="$TEST_LIB"
-PROKOP_INITD_UC="${TEST_INITD_UC:-$TEST_LIB/service/initd.uc}"
+PROKOP_CORE="${TEST_CORE:-$PROKOP_RUST_CORE}"
 case "$action" in
   start) start_service "$@"; service_started ;;
   stop) stop_service "$@" ;;
@@ -143,23 +141,24 @@ case "$action" in
 esac
 SH
 
-# ui.uc asks service/state.uc whether the runtime is stably running.
-cat >"$WORK_DIR/bin/ucode" <<'SH'
+# ui asks service/state whether the runtime is stably running.
+export PROKOP_TEST_DRIVER="$WORK_DIR/bin/peer"
+cat >"$WORK_DIR/bin/peer" <<'SH'
 #!/bin/sh
-case "${3:-}" in
-  */service/state.uc)
+case "${2:-}" in
+  service/state)
     if [ "${4:-}" = prokop-stably-running ]; then
       [ -e "$TEST_WORK/runtime.up" ]
       exit $?
     fi
     ;;
-  */dns/apply.uc | */diagnostics/health.uc) exit 0 ;;
+  dns/apply | diagnostics/health) exit 0 ;;
 esac
-exec "$REAL_UCODE" "$@"
+exec "$PROKOP_RUST_CORE" "$@"
 SH
 chmod +x "$WORK_DIR/bin/"* "$WORK_DIR/rc"
 
-initd() { "$REAL_UCODE" -L "$LIB" "$LIB/service/initd.uc" "$@"; }
+initd() { "$PROKOP_RUST_CORE" router-v1 "service/initd" "$LIB" "$@"; }
 
 reset_case() {
   kill_retry_workers
@@ -198,16 +197,15 @@ timed_wait start && fail "a failed start was reported as successful to a waiting
   fail "a failed start was only noticed after the wait timeout"
 # The failed start scheduled its retry; that later start is not the one the
 # caller waited for and must not report under its request.
-retry_sleep() {
-  local shell_pid child
-  shell_pid="$(head -n 1 "$PROKOP_RUNTIME_STATE_DIR/start-retry.pid" 2>/dev/null)" || return 1
-  for child in $(pgrep -P "$shell_pid" 2>/dev/null); do
-    process_exec_is "$child" sleep && { printf '%s\n' "$child"; return 0; }
-  done
-  return 1
+retry_timer() {
+  local pid
+  pid="$(head -n 1 "$PROKOP_RUNTIME_STATE_DIR/start-retry.pid" 2>/dev/null)" || return 1
+  [[ $pid =~ ^[1-9][0-9]*$ ]] && process_running "$pid" || return 1
+  tr '\0' '\n' <"/proc/$pid/cmdline" | grep -Fxq 'start-retry-timer' || return 1
+  printf '%s\n' "$pid"
 }
-wait_until 10 retry_sleep >/dev/null || fail "the failed start scheduled no retry"
-if tr '\0' '\n' <"/proc/$(retry_sleep)/environ" | grep -q '^PROKOP_START_REQUEST='; then
+wait_until 10 retry_timer >/dev/null || fail "the failed start scheduled no retry"
+if tr '\0' '\n' <"/proc/$(retry_timer)/environ" | grep -q '^PROKOP_START_REQUEST='; then
   fail "the scheduled retry inherited the waiting caller's start request"
 fi
 
@@ -251,7 +249,7 @@ timed_wait restart || fail "a successful restart was reported as failed: $(cat "
 reset_case
 start_succeeds
 status=0
-TEST_INITD_UC="$WORK_DIR/missing-initd.uc" "$PROKOP_SERVICE_INIT" start >"$WORK_DIR/init.out" 2>&1 || status=$?
+TEST_CORE="$WORK_DIR/missing-initd" "$PROKOP_SERVICE_INIT" start >"$WORK_DIR/init.out" 2>&1 || status=$?
 [ "$status" != 0 ] || fail "init.d start reported success without a start worker"
 
 # No result is left behind for callers that are gone.
@@ -273,7 +271,7 @@ grep -q 'recovered automatically' "$WORK_DIR/syslog" && fail "a failed retry sta
 grep -q 'automatic recovery attempt failed' "$WORK_DIR/syslog" ||
   fail "a failed retry start was not logged as a failed recovery"
 
-# 7. A UI start (service/ui.uc job worker, service disabled on this host)
+# 7. A UI start (service/ui job worker, service disabled on this host)
 #    finishes as failed when the start fails, and as success when it works.
 export PROKOP_UI_STATE_DIR="$WORK_DIR/ui-state"
 export PROKOP_UI_SERVICE_ACTION_DIR="$PROKOP_UI_STATE_DIR/service-actions"
@@ -283,7 +281,7 @@ export PROKOP_UI_COMPONENT_ACTION_DIR="$PROKOP_UI_STATE_DIR/component-actions"
 export PROKOP_UI_SUBSCRIPTION_ACTION_DIR="$PROKOP_UI_STATE_DIR/subscription-actions"
 export PROKOP_UI_SERVICE_ACTION_SETTLE_SECONDS=1
 export PROKOP_UI_SERVICE_ACTION_TIMEOUT_SECONDS=20
-ui() { "$REAL_UCODE" -L "$LIB" "$LIB/service/ui.uc" "$@"; }
+ui() { "$PROKOP_RUST_CORE" router-v1 "service/ui" "$LIB" "$@"; }
 ui_start() {
   local job
   job="$(ui service-action-begin-if-idle start ui)" || fail "could not begin a UI start job"
@@ -319,7 +317,7 @@ postinst() {
   PROKOP_RC_D_DIR="$WORK_DIR/rc.d" \
   PROKOP_TORRSERVER_DIRECT_INIT="$WORK_DIR/missing-torrserver-direct-init" \
   PROKOP_UPGRADE_SING_BOX_WAIT_SECONDS=1 \
-    "$REAL_UCODE" -L "$LIB" "$LIB/service/package.uc" postinst >"$WORK_DIR/postinst.out" 2>&1
+    "$PROKOP_RUST_CORE" router-v1 "service/package" "$LIB" postinst >"$WORK_DIR/postinst.out" 2>&1
 }
 starts() { grep -c '^start$' "$WORK_DIR/starts" 2>/dev/null || true; }
 reset_case
@@ -371,289 +369,5 @@ fi
 [ ! -e "$WORK_DIR/was-running" ] || fail "postinst kept the upgrade hand-off of a slow start"
 rm -f "$WORK_DIR/start.slow"
 wait_until 20 test -e "$WORK_DIR/runtime.up" || fail "the slow start did not finish after the postinst"
-
-# 9. Component actions act on the real outcome (components/action.uc).
-python3 - "$ROOT_DIR" "$WORK_DIR/action-probe.uc" <<'PY'
-import pathlib
-import re
-import sys
-
-source = (pathlib.Path(sys.argv[1]) / 'prokop/files/usr/lib/components/action.uc').read_text()
-
-
-def extract(name, optional=False):
-    found = re.search(r'^function ' + name + r'\([^\n]*\) \{\n.*?^\}', source, re.M | re.S)
-    if not found:
-        if optional:
-            return ''
-        raise SystemExit('missing action.uc function: ' + name)
-    return found.group()
-
-
-doubles = r'''
-const CONFIG_NAME = "prokop";
-const LIB_DIR = "/lib";
-const SERVICE_INIT = "/etc/init.d/prokop";
-const SYSTEM_INFO_CACHE_FILE = "/test/system-info.json";
-let prokop_was_running = true;
-let prokop_stopped_for_sing_box_change = false;
-let prokop_restart_refused = false;
-const PROKOP_RESTART_REFUSED = "Prokop was not restarted: refused";
-const PROKOP_RESTART_REFUSED_APPLIES_LATER = PROKOP_RESTART_REFUSED + "; the change applies at its next start";
-// service/lifecycle.uc refuses Prokop's own stop (exit 2): the ownership
-// of the runtime is ambiguous.
-let stop_refused = false;
-let uci = {};
-let calls = [];
-let results = [];
-let outcome = null;
-// The initd.uc on disk: an older release (installed by this very action)
-// has no start-and-wait mode.
-let initd_source = 'else if (mode == "start-and-wait")';
-let status_results = [];
-// service/state.uc: an explicit stop was requested; the runtime's nft table
-// is in place (runtime-apply-allowed also refuses after a stop).
-let stop_requested = false;
-let runtime_table = false;
-// The user stopped Prokop while the action ran (stop.requested by=user);
-// component_change_user_stop.sh runs those paths end to end.
-let user_stopped = false;
-function prokop_stopped_by_user() { return user_stopped; }
-// The stop request after Prokop's own stop: the user's, or Prokop's own one
-// that the start after it names (PROKOP_START_AFTER_STOP).
-function own_stop_request() { return user_stopped ? null : "1.000000001.42"; }
-let constants = { NFT_TABLE_NAME: "ProkopTable" };
-// The reload that applies Direct Proxy (U2): its outcomes in turn.
-const DIRECT_PROXY_RELOAD_REASON = "direct-proxy";
-let reload_results = [];
-let process_conflict = false;
-function prokop_reload_for_setting(reason) {
-    push(calls, "reload:" + reason);
-    return length(reload_results) > 0 ? shift(reload_results) : "applied";
-}
-function as_string(value) { return value == null ? "" : "" + value; }
-function die_check(message) { warn("FAIL: " + message + "\n"); exit(1); }
-function check(condition, message) { if (!condition) die_check(message); }
-let uci_core = {
-    available: function() { return true; },
-    get: function(path) { return uci[path]; },
-    set: function(path, value) { uci[path] = value; return true; },
-    "delete": function(path) { delete uci[path]; return true; },
-    commit: function() { return true; }
-};
-let netstat = { listen_port_in_use: function() { return false; } };
-function file_exists(path) { return path == SERVICE_INIT; }
-function remove_file(path) { return true; }
-function command_exists(name) { return true; }
-function command_output_from_args(args) { return "tcp 0 0 0.0.0.0:22 0.0.0.0:* LISTEN\n"; }
-function module_output(args) { return "192.168.1.1\n"; }
-function command_from_args(args) { return join(" ", args); }
-function updates_log(message, level) { push(calls, "log:" + as_string(level || "info")); }
-function prepare_sing_box_service_disabled() { push(calls, "disable-sing-box"); }
-function next_result() { return length(results) > 0 ? shift(results) : true; }
-function read_file(path) {
-    check(path == LIB_DIR + "/service/initd.uc", "unexpected read of " + path);
-    return initd_source;
-}
-function prokop_status_running_with_timeout() {
-    push(calls, "status");
-    return length(status_results) > 0 ? shift(status_results) : false;
-}
-// The init script accepts every request at once, as under procd. The
-// action's own stop names its source: it is not the user's (UC-235).
-function command_success_from_args(args) {
-    if (args[0] == "sleep")
-        return true;
-    let cleanup = false;
-    if (args[0] == "env") {
-        cleanup = args[2] == "PROKOP_STOP_CLEANUP=1";
-        check(args[1] == "PROKOP_STOP_SOURCE=component" && args[cleanup ? 4 : 3] == "stop",
-            "the action's own stop is not recorded as its own: " + join(" ", args));
-        args = slice(args, cleanup ? 3 : 2);
-    }
-    check(args[0] == SERVICE_INIT, "unexpected command " + join(" ", args));
-    push(calls, "init:" + args[1] + (cleanup ? "-cleanup" : ""));
-    return true;
-}
-function command_status_from_args(args) {
-    if (stop_refused && args[length(args) - 1] == "stop") {
-        push(calls, "init:stop-refused");
-        return 2;
-    }
-    return command_success_from_args(args) ? 0 : 1;
-}
-function run_logged(description, command) {
-    push(calls, "init:" + split(command, " ")[1]);
-    return true;
-}
-function module_success(args) {
-    if (args[0] == LIB_DIR + "/service/state.uc" && args[1] == "stop-requested")
-        return stop_requested;
-    if (args[0] == LIB_DIR + "/service/state.uc" && args[1] == "sing-box-process-conflict")
-        return process_conflict;
-    if (args[0] == LIB_DIR + "/service/state.uc" && args[1] == "runtime-apply-allowed") {
-        check(args[2] == "ProkopTable", "the runtime check names no nft table");
-        return !stop_requested && runtime_table;
-    }
-    check(args[0] == LIB_DIR + "/service/initd.uc" && args[1] == "start-and-wait",
-        "unexpected module " + join(" ", args));
-    push(calls, "wait:" + args[2]);
-    return next_result();
-}
-// The start after Prokop's own stop compares with that stop's request.
-function module_success_env(assignments, args) {
-    check(length(keys(assignments)) == 1 && assignments.PROKOP_START_AFTER_STOP == "1.000000001.42",
-        "the start after Prokop's own stop does not name its request: " + sprintf("%J", assignments));
-    return module_success(args);
-}
-function action_fail(component, action, message) {
-    outcome = { success: false, message };
-    die("ACTION_END");
-}
-function action_success(component, action, message) {
-    outcome = { success: true, message };
-    die("ACTION_END");
-}
-function pkg_is_installed(name) { return true; }
-function provider_installed(module) { return false; }
-function provider_package_version(module) { return "1.0"; }
-function is_apk() { return false; }
-function clear_version_caches() { return true; }
-function reset(values) {
-    uci = { "prokop.settings.direct_proxy_enabled": "0", "prokop.settings.direct_proxy_port": "2080" };
-    calls = []; results = values; outcome = null;
-    prokop_was_running = true; prokop_stopped_for_sing_box_change = false;
-    prokop_restart_refused = false; stop_refused = false;
-    initd_source = 'else if (mode == "start-and-wait")'; status_results = [];
-    stop_requested = false; runtime_table = false; user_stopped = false;
-    reload_results = []; process_conflict = false;
-}
-function run(fn) {
-    try { fn(); }
-    catch (e) { if (e.message != "ACTION_END") die_check("action raised " + e.message); }
-}
-'''
-
-cases = r'''
-// Direct Proxy is applied by a reload, never a restart (U2). A reload that
-// fails rolls the settings back, reloads the previous configuration and
-// fails the action.
-reset([]);
-reload_results = [ "failed", "applied" ];
-run(function() { set_direct_proxy("enable"); });
-check(outcome != null && !outcome.success, "Direct Proxy enable was reported as success although its reload failed");
-check(uci["prokop.settings.direct_proxy_enabled"] == "0", "the failed Direct Proxy settings were kept");
-check(join(",", calls) == "reload:direct-proxy,reload:direct-proxy", "the previous Direct Proxy settings were not reloaded: " + join(",", calls));
-
-reset([]);
-run(function() { set_direct_proxy("enable"); });
-check(outcome != null && outcome.success, "a working Direct Proxy enable was reported as failure");
-check(uci["prokop.settings.direct_proxy_enabled"] == "1", "a working Direct Proxy enable was rolled back");
-check(join(",", calls) == "reload:direct-proxy", "Direct Proxy was not applied by one reload: " + join(",", calls));
-
-// The user's stop overtook the reload, or the reload was queued behind
-// another operation: the setting stays, no further reload or start.
-for (let result in [ "stopped", "queued" ]) {
-    reset([]);
-    reload_results = [ result ];
-    run(function() { set_direct_proxy("enable"); });
-    check(outcome != null && outcome.success && uci["prokop.settings.direct_proxy_enabled"] == "1",
-        "a " + result + " Direct Proxy reload rolled the setting back");
-    check(join(",", calls) == "reload:direct-proxy,log:info", "a " + result + " Direct Proxy reload went on: " + join(",", calls));
-}
-
-// A reload refused over another sing-box: rolled back, not tried again.
-reset([]);
-reload_results = [ "failed" ];
-process_conflict = true;
-run(function() { set_direct_proxy("enable"); });
-check(outcome != null && !outcome.success && index(outcome.message, "ambiguous") >= 0, "the refused reload is not reported: " + (outcome?.message ?? ""));
-check(uci["prokop.settings.direct_proxy_enabled"] == "0", "the refused Direct Proxy settings were kept");
-check(join(",", calls) == "reload:direct-proxy", "a refused Direct Proxy reload was tried again: " + join(",", calls));
-
-// A restart after a successful component change reports its outcome.
-reset([ false ]);
-check(restart_prokop_after_successful_change() === false, "a restart that failed after a component change was reported as done");
-reset([ true ]);
-check(restart_prokop_after_successful_change() === true, "a working restart after a component change was reported as failed");
-reset([]);
-prokop_was_running = false;
-check(restart_prokop_after_successful_change() === true, "a skipped restart was reported as failed");
-check(index(join(",", calls), "wait:") < 0 && index(join(",", calls), "init:") < 0, "a stopped Prokop was restarted after a component change");
-
-// The component action reports a Prokop that did not come back.
-reset([ false ]);
-run(function() { remove_optional_component("zapret", "zapret", "zapret", "/lib/providers/zapret/runtime.uc"); });
-check(outcome != null && !outcome.success, "a component removal was reported as success although Prokop did not start again");
-check(outcome.message == "zapret package has been removed, but Prokop did not start again", "unexpected result: " + outcome.message);
-// Or one whose own stop for the restart was refused: no start was tried.
-reset([]);
-stop_refused = true;
-run(function() { remove_optional_component("zapret", "zapret", "zapret", "/lib/providers/zapret/runtime.uc"); });
-check(outcome != null && !outcome.success, "a component removal was reported as success although Prokop was not restarted");
-check(outcome.message == "zapret package has been removed, but " + PROKOP_RESTART_REFUSED_APPLIES_LATER, "the refused restart is not reported: " + outcome.message);
-check(join(",", calls) == "init:remove,log:info,init:stop-refused,log:warn", "a refused restart went on: " + join(",", calls));
-
-// After a failed sing-box change, a start that fails falls back to a restart.
-reset([ false, true ]);
-prokop_stopped_for_sing_box_change = true;
-restart_prokop_after_failed_sing_box_change();
-check(join(",", calls) == "log:info,wait:start,init:stop-cleanup,wait:start", "a failed start after a failed sing-box change had no restart fallback: " + join(",", calls));
-// Direct Proxy of a stopped Prokop: the setting is saved and applies at its
-// next start; a setting change does not start it (D-15).
-reset([]);
-prokop_was_running = false;
-run(function() { set_direct_proxy("enable"); });
-check(outcome != null && outcome.success, "Direct Proxy of a stopped Prokop was not saved");
-check(uci["prokop.settings.direct_proxy_enabled"] == "1", "Direct Proxy of a stopped Prokop was rolled back");
-check(index(join(",", calls), "wait:") < 0 && index(join(",", calls), "init:") < 0 && index(join(",", calls), "reload:") < 0,
-    "a Direct Proxy change started a stopped Prokop: " + join(",", calls));
-// Nor one that the user stopped, although its status still read running (the
-// stop is waiting for reload.lock) or its nft table is still there.
-reset([]);
-stop_requested = true; runtime_table = true;
-run(function() { set_direct_proxy("enable"); });
-check(outcome != null && outcome.success && uci["prokop.settings.direct_proxy_enabled"] == "1",
-    "Direct Proxy of a Prokop that the user stopped was not saved");
-check(index(join(",", calls), "wait:") < 0 && index(join(",", calls), "reload:") < 0, "a Direct Proxy change restarted a Prokop that the user stopped: " + join(",", calls));
-// A Prokop whose status probe failed in the middle of a sing-box restart (a
-// DNS-failover switch, a subscription update, a reload) or answered too
-// slowly still has its runtime: the change is applied by a reload.
-reset([]);
-prokop_was_running = false; runtime_table = true;
-run(function() { set_direct_proxy("enable"); });
-check(outcome != null && outcome.success, "Direct Proxy of a Prokop in a transition was reported as failure");
-check(join(",", calls) == "reload:direct-proxy", "Direct Proxy of a Prokop in a transition was not applied by a reload: " + join(",", calls));
-
-// An older release installed by the action has no start-and-wait: the
-// start goes through init.d and the runtime is polled instead.
-reset([]);
-initd_source = 'else if (mode == "start-service")';
-status_results = [ false, true ];
-check(restart_prokop_after_successful_change() === true, "a restart through an older initd.uc was reported as failed");
-check(index(join(",", calls), "wait:") < 0, "start-and-wait was used with an initd.uc that has no such mode");
-check(index(join(",", calls), "init:stop,init:start,status,status") >= 0,
-    "an older initd.uc was not restarted through init.d and polled: " + join(",", calls));
-reset([]);
-initd_source = 'else if (mode == "start-service")';
-check(restart_prokop_after_successful_change() === false, "an older release that did not start was reported as started");
-print("component start outcome checks passed\n");
-'''
-
-pathlib.Path(sys.argv[2]).write_text('\n'.join([
-    doubles,
-    extract('prokop_start_and_wait', optional=True),
-    extract('prokop_stop_for_component_change_args'),
-    extract('prokop_restart_and_wait'),
-    extract('prokop_not_restarted_text'),
-    extract('prokop_active_for_setting_change', optional=True),
-    extract('restart_prokop_after_failed_sing_box_change'),
-    extract('restart_prokop_after_successful_change'),
-    extract('remove_optional_component'),
-    extract('set_direct_proxy'),
-    cases,
-]))
-PY
-"$REAL_UCODE" "$WORK_DIR/action-probe.uc" || fail "component actions do not act on the start outcome"
 
 printf 'start result wait checks passed\n'

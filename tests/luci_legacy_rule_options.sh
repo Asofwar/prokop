@@ -3,8 +3,8 @@ set -euo pipefail
 
 # Legacy rule conditions in the LuCI rule editor (UC-042, UC-043, D-6):
 # the real section.js runs under node (tests/helpers/luci_form_harness.js)
-# and the backend's own read layer (routing/rule_conditions.uc, config/rule.uc,
-# config/connections.uc) reports what sing-box and nft are built from.
+# and the backend's own read layer (routing/rule_conditions, config/rule,
+# config/connections) reports what sing-box and nft are built from.
 # - Opening a rule and saving it unchanged leaves UCI byte-for-byte unchanged,
 #   legacy options included (a legacy `list interfaces` used to be dropped).
 # - Every condition field shows the values the backend uses: text mode

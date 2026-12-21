@@ -13,15 +13,20 @@ ip addr add 192.0.2.9/24 dev wan
 ip route add default dev wan
 ip link add wgtest type dummy
 ip link set wgtest up
+native_routes() {
+    "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$PROKOP_LIB" native-routes "$PROKOP_RUNTIME_STATE_DIR/routes.json"
+}
 native() {
-    ucode -L "$PROKOP_LIB" -e 'let n=require("routing.native"); let plan=n.prepare([{".name":"ai", action:"connection",dns_mode:"native",interface:"wgtest"}]); if (!plan) exit(1); print(values(plan.wanted)[0].mark);'
+    printf '%s\n' '{"section":[{".name":"ai",".type":"section","action":"connection","dns_mode":"native","interface":"wgtest"}]}' >"$PROKOP_RUNTIME_STATE_DIR/routes.json"
+    native_routes | jq -er 'first(.[]).mark'
 }
 mark=$(native)
 [[ "$(native)" == "$mark" ]]
 ip route get 203.0.113.23 mark "$mark" | grep -q 'dev wgtest'
 ip link del wgtest
 if ip route get 203.0.113.23 mark "$mark" 2>/dev/null; then exit 1; fi
-ucode -L "$PROKOP_LIB" -e 'if (!require("routing.native").rollback({})) exit(1);'
+echo '{"section":[]}' >"$PROKOP_RUNTIME_STATE_DIR/routes.json"
+native_routes >/dev/null
 if ip rule show | grep -q "$mark"; then exit 1; fi
 nft -f - <<EOF
 add table inet ProkopTable
@@ -37,7 +42,7 @@ add chain inet ProkopTable priority_rules { type filter hook prerouting priority
 include "$(dirname "$batch")/protected"
 EOF
 work=$(dirname "$batch")
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/nft/apply.uc" killswitch-render-fixture \
+"$PROKOP_RUST_CORE" router-v1 nft/apply "$PROKOP_LIB" killswitch-render-fixture \
     "$work/protected.json" ProkopTable ProkopKillswitch "$work/guard.nft" 198.18.0.0/15 fc00::/18
 nft -f "$work/guard.nft"
 [[ -n "${NATIVE_DNSMASQ:-}" ]] || exit 0

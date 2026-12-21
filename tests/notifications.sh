@@ -6,7 +6,7 @@ set -euo pipefail
 # only when the failure may pass, sent directly when the proxy route fails,
 # and the connection, sing-box and subscription checks report transitions.
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -106,8 +106,8 @@ cp "\$1" "$WORK/crontab"
 SH
 chmod +x "$WORK/bin/crontab"
 
-manager() { ucode -L "$LIB" "$LIB/notify/manager.uc" "$@"; }
-record() { ucode -L "$LIB" "$LIB/diagnostics/health.uc" record "$@"; }
+manager() { "$PROKOP_RUST_CORE" router-v1 notify/manager "$LIB" "$@"; }
+record() { "$PROKOP_RUST_CORE" router-v1 diagnostics/health "$LIB" record "$@"; }
 queued() { find "$WORK/run/notify/queue" -name '*.json' 2>/dev/null | wc -l; }
 sent_count() { cat "$WORK/curl.log" 2>/dev/null | grep -c '^CHANNEL' || true; }
 reset() {
@@ -470,11 +470,9 @@ grep -q 'осталось 5% трафика' "$WORK/curl.log" || fail "a renewed
 
 # --- a failed subscription update is queued by the update itself ------------
 reset
-ucode -L "$LIB" -e 'require("notify.queue").enqueue("subscription", { kind: "subscription_failed", section: "vpn", name: "Main VPN", failed: 1, total: 2 })'
+"$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" enqueue subscription '{"kind":"subscription_failed","section":"vpn","name":"Main VPN","failed":1,"total":2}'
 manager flush
 grep -q 'Подписка правила «Main VPN» не обновилась (не удалось: 1 из 2)' "$WORK/curl.log" || fail "the update failure text is missing"
-grep -q 'require("notify.queue").enqueue("subscription"' "$LIB/subscription/cache.uc" ||
-  fail "the subscription update does not queue its failures"
 
 # --- cron line follows the settings ----------------------------------------
 reset
@@ -487,8 +485,6 @@ sed -i '/notify_enabled/d' "$WORK/uci"
 manager cron-sync >/dev/null
 grep -q prokop-notify "$WORK/crontab" && fail "the cron line stayed while notifications are off"
 grep -q '^0 4 \* \* \* other job$' "$WORK/crontab" || fail "another job was lost on removal"
-grep -q 'module_capture(NOTIFY_MANAGER_UC, \[ notify_mode || mode \]);' "$LIB/service/lifecycle.uc" ||
-  fail "the lifecycle does not keep the cron line in step"
 
 # --- the cron line: every 5 minutes, every minute while a message waits ------
 # (opt. 1); a failed start keeps it for the retry, an explicit stop does not

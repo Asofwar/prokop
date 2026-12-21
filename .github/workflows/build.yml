@@ -67,8 +67,8 @@ jobs:
               VERSION=$(tr -d '\r\n' < RELEASE_VERSION)
             fi
           fi
-          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Release version must use x.y.z format, got: ${VERSION:-<empty>}" >&2
+          if [[ ! "$VERSION" =~ ^3\.[0-9]+\.[0-9]+$ || "$VERSION" != "$(cat RELEASE_VERSION)" ]] || ! bash build.sh --check-version "$VERSION"; then
+            echo "Release version must be the stable 3.x.y in RELEASE_VERSION, got: ${VERSION:-<empty>}" >&2
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -99,9 +99,15 @@ jobs:
     name: Build Prokop release packages
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    needs: preparation
+    needs: [preparation, backend-checks]
     steps:
       - uses: actions/checkout@v5.0.0
+
+      - name: Download tested Rust binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: prokop-core-linux-musl
+          path: rust/target
 
       - name: Install build dependencies
         run: |
@@ -131,7 +137,9 @@ jobs:
           SDK_CACHE_DIR: ${{ steps.sdk.outputs.dir }}
         run: |
           VERSION="${{ needs.preparation.outputs.version }}"
-          ./build.sh "$VERSION" "$PWD/filtered-bin/release"
+          chmod +x rust/target/*-unknown-linux-musl/release/prokop-core
+          bash build.sh "$VERSION" "$PWD/filtered-bin/set"
+          mv filtered-bin/set/bundles filtered-bin/release
 
       - name: Save OpenWrt SDK archives
         if: steps.sdk.outputs.enabled == 'true' && steps.sdk-cache.outputs.cache-hit != 'true'
@@ -181,12 +189,7 @@ jobs:
       - backend-checks
       - frontend-checks
     steps:
-      # install.sh is attached from the commit the release is built from, so
-      # .../releases/latest/download/install.sh and the Pages channel serve
-      # the installer that matches the packages.
-      - uses: actions/checkout@v5.0.0
-        with:
-          ref: ${{ needs.preparation.outputs.commitish }}
+      # The tested installer contains the SHA-256 pins of the matching cores.
       - name: Create release dirs
         run: mkdir -p ./filtered-bin/release ./filtered-bin/hosting
 
@@ -206,9 +209,8 @@ jobs:
         uses: softprops/action-gh-release@v2.4.0
         with:
           files: |
-            ./filtered-bin/release/*.*
+            ./filtered-bin/release/*
             ./filtered-bin/hosting/*.tar.gz
-            ./install.sh
           fail_on_unmatched_files: true
           draft: false
           prerelease: false

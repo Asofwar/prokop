@@ -21,7 +21,7 @@ fn commit(router: &Router, package: &str, changes: &[Change<'_>], rollback: bool
     let path = if package == uci::package() {
         config_file()
     } else {
-        format!("/etc/config/{package}")
+        package_config(package)
     };
     let mut db = router.cursor()?;
     require(db.open(package, &path))?;

@@ -9,11 +9,11 @@ set -euo pipefail
 # A lock left by the previous package version (mkdir, then <lock>/pid) keeps
 # its meaning across an upgrade: a live owner holds it, a dead one does not.
 #
-# service/state.uc, service/initd.uc, config/snapshots.uc, autotune/apply.uc
-# and service/ui.uc are the real code.
+# service/state, service/initd, config/snapshots, autotune/apply
+# and service/ui are the real code.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -58,8 +58,8 @@ printf '#!/bin/sh\nexit 0\n' >"$WORK_DIR/bin/no-init"
 printf '#!/bin/sh\nexit 1\n' >"$WORK_DIR/bin/nft"
 chmod +x "$WORK_DIR/bin/logger" "$WORK_DIR/bin/no-init" "$WORK_DIR/bin/nft"
 
-state() { ucode -L "$LIB" "$LIB/service/state.uc" "$@"; }
-initd() { ucode -L "$LIB" "$LIB/service/initd.uc" "$@"; }
+state() { "$PROKOP_RUST_CORE" router-v1 service/state "$LIB" "$@"; }
+initd() { "$PROKOP_RUST_CORE" router-v1 service/initd "$LIB" "$@"; }
 # The live owner, read through the shared helper; empty when there is none.
 owner_of() { state runtime-dir-lock-owner "$LOCK" 2>/dev/null || true; }
 acquire() { state acquire-runtime-dir-lock "$LOCK" "$1" >/dev/null 2>&1; }
@@ -105,8 +105,8 @@ new_dead_owner() {
 
 # race ROUND SETUP CONTENDER...: the contenders start together on a busy-wait
 # barrier against the lock SETUP left; exactly one of them may get it.
-# CONTENDER is "state:<owner>" (service/state.uc) or "initd:<owner>" (the
-# in-process lock of service/initd.uc, as init.d reload takes it).
+# CONTENDER is "state:<owner>" (service/state) or "initd:<owner>" (the
+# in-process lock of service/initd, as init.d reload takes it).
 race() {
   local round="$1" setup="$2" gate="$WORK_DIR/gate" contender kind owner pids=() winners=0 winner="" deadline
   shift 2
@@ -168,7 +168,7 @@ for round in $(seq 1 25); do
   race "$round" legacy-dead "state:$A" "state:$B"
 done
 # init.d reload takes reload.lock in-process: the same protocol, also against
-# the service/state.uc helper.
+# the service/state helper.
 for round in $(seq 1 25); do
   race "$round" free "initd:$A" "initd:$B"
 done
@@ -199,7 +199,7 @@ state release-runtime-dir-lock "$LOCK" "$C"
 # The helper releases for the owner that runs it, as callers of the previous
 # package version run `release-runtime-dir-lock <lock>` without an owner.
 bash -c 'while [ ! -e "$1" ]; do sleep 0.05; done
-  ucode -L "$2" "$2/service/state.uc" release-runtime-dir-lock "$3"' _ "$WORK_DIR/release.gate" "$LIB" "$LOCK" &
+  "$PROKOP_RUST_CORE" router-v1 "service/state" "$2" release-runtime-dir-lock "$3"' _ "$WORK_DIR/release.gate" "$LIB" "$LOCK" &
 releaser=$!
 acquire "$releaser" || fail "the lock was refused to the releasing owner"
 : >"$WORK_DIR/release.gate"
@@ -262,42 +262,34 @@ if [ ! -d "$LOCK" ] || [ "$(owner_of)" != "$A" ]; then fail "the lock replacing 
 reset_lock
 
 # 4b. Breaking a stale lock never removes a record that appeared after the
-#     lock was inspected. The races above hit that gap only now and then, so
-#     here it is forced: a stand-in core/process_identity runs HOOK the first
-#     time the contender asks whether the dead owner runs, i.e. after it read
-#     the stale lock and before it cleans it up.
-mkdir -p "$WORK_DIR/hook/core"
-cat >"$WORK_DIR/hook/core/process_identity.uc" <<'UC'
-let real = loadfile(getenv("PROKOP_LIB") + "/core/process_identity.uc")();
-let fired = false;
-let hooked = {};
-for (let name in real)
-    hooked[name] = real[name];
-hooked.start_ticks = function(pid) {
-    let ticks = real.start_ticks(pid);
-    if (!fired && "" + pid == getenv("HOOK_PID")) {
-        fired = true;
-        system(getenv("HOOK"));
-    }
-    return ticks;
-};
-return hooked;
-UC
-printf 'let lock = require("core.runtime_lock");\nexit(lock.acquire(ARGV[0], ARGV[1]) ? 0 : 1);\n' \
-  >"$WORK_DIR/hook/acquire.uc"
+# Pause after reading the stale lock to let a new contender publish first.
+cat >"$WORK_DIR/contender" <<'SH'
+#!/bin/sh
+set -eu
+unset PROKOP_TEST_STALE_LOCK
+if [ "$TEST_LAYOUT" = pid ]; then
+    rm "$TEST_LOCK/pid"
+    rmdir "$TEST_LOCK"
+    mkdir "$TEST_LOCK"
+    echo "$TEST_SUCCESSOR" >"$TEST_LOCK/pid"
+else
+    "$PROKOP_RUST_CORE" router-v1 service/state "$TEST_LIB" acquire-runtime-dir-lock "$TEST_LOCK" "$TEST_SUCCESSOR"
+fi
+SH
+chmod +x "$WORK_DIR/contender"
 hooked_acquire() {
-  HOOK_PID="$DEAD" HOOK="$1" ucode -L "$WORK_DIR/hook" -L "$LIB" "$WORK_DIR/hook/acquire.uc" "$LOCK" "$A"
+  TEST_LAYOUT="$1" TEST_LOCK="$LOCK" TEST_SUCCESSOR="$B" TEST_LIB="$LIB" PROKOP_TEST_STALE_LOCK="$WORK_DIR/contender" acquire "$A"
 }
 # Another contender breaks the same stale lock first and publishes its own.
 new_dead_owner; reset_lock; mkdir "$LOCK"; : >"$LOCK/owner.$DEAD.$b_ticks"
-! hooked_acquire "ucode -L '$LIB' '$LIB/service/state.uc' acquire-runtime-dir-lock '$LOCK' '$B'" ||
+! hooked_acquire identity ||
   fail "a contender took the lock its rival had just published over the stale one"
 [ "$(owner_of)" = "$B" ] || fail "breaking a stale lock removed its successor's record"
 [ "$(ls -A "$LOCK")" = "owner.$B.$b_ticks" ] || fail "the successor's lock was changed: $(ls -A "$LOCK" | tr '\n' ' ')"
 # A previous-version contender (still running during an upgrade) breaks it
 # its own way: rm pid, rmdir, mkdir, then writes its pid under the same name.
 new_dead_owner; reset_lock; mkdir "$LOCK"; printf '%s\n' "$DEAD" >"$LOCK/pid"
-! hooked_acquire "rm -f '$LOCK/pid'; rmdir '$LOCK'; mkdir '$LOCK'; printf '%s\n' '$B' >'$LOCK/pid'" ||
+! hooked_acquire pid ||
   fail "a contender took the lock a previous-version owner had just rewritten"
 [ "$(owner_of)" = "$B" ] || fail "breaking a stale lock removed the previous-version owner's new pid"
 reset_lock
@@ -314,9 +306,9 @@ config_hash="$(sha256sum "$PROKOP_CONFIG_FILE" | cut -d' ' -f1)"
 mkdir -p "$WORK_DIR/guard-bin"
 printf '#!/bin/sh\nexit 0\n' >"$WORK_DIR/guard-bin/nft"
 chmod +x "$WORK_DIR/guard-bin/nft"
-snapshot_apply() { PATH="$WORK_DIR/guard-bin:$PATH" ucode -L "$LIB" "$LIB/config/snapshots.uc" apply "$WORK_DIR/candidate" "$config_hash" || true; }
+snapshot_apply() { PATH="$WORK_DIR/guard-bin:$PATH" "$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" apply "$WORK_DIR/candidate" "$config_hash" || true; }
 autotune_action() {
-  ucode -L "$LIB" "$LIB/autotune/apply.uc" status | grep -o '"service_action": *[a-z_"]*' || true
+  "$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" status | grep -o '"service_action": *[a-z_"]*' || true
 }
 # busy: the readers found a service action; free: they found none, and the
 # snapshot apply stops at its next check (the kept guard), before it changes
@@ -335,7 +327,7 @@ reader_case() {
 : >"$PROKOP_PENDING_RELOAD_FILE"
 acquire "$B" || fail "the reader lock was refused"
 reader_case "live owner" busy
-answer="$(ucode -L "$LIB" "$LIB/service/ui.uc" latency-test-async proxy main test 5000 || true)"
+answer="$("$PROKOP_RUST_CORE" router-v1 service/ui "$LIB" latency-test-async proxy main test 5000 || true)"
 printf '%s\n' "$answer" | grep -Fq 'Another latency test is already running' ||
   fail "the UI started a latency test next to a live owner: $answer"
 reset_lock; mkdir "$LOCK"

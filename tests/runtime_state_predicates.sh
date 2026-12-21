@@ -2,10 +2,9 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-STATE_UC="$ROOT_DIR/prokop/files/usr/lib/service/state.uc"
-NFT_UC="$ROOT_DIR/prokop/files/usr/lib/nft/apply.uc"
-UCODE_BIN="$(command -v ucode)"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+STATE_MODULE=service/state
+NFT_MODULE=nft/apply
 WORK_DIR="$(mktemp -d)"
 export ZAPRET_DEFAULT_NFQWS_OPT="--default-zapret"
 export ZAPRET2_DEFAULT_NFQWS2_OPT="--default-zapret2"
@@ -22,8 +21,6 @@ fail() {
   exit 1
 }
 
-# shellcheck source=tests/helpers/source_checks.sh
-source "$ROOT_DIR/tests/helpers/source_checks.sh"
 
 assert_eq() {
   local expected="$1"
@@ -37,113 +34,111 @@ md5_file() {
   md5sum "$1" | awk '{print $1}'
 }
 
-state_ucode() {
-  ucode -L "$PROKOP_LIB" "$STATE_UC" "$@"
+state_worker() {
+  "$PROKOP_RUST_CORE" router-v1 "$STATE_MODULE" "$PROKOP_LIB" "$@"
 }
 
-nft_ucode() {
-  ucode -L "$PROKOP_LIB" "$NFT_UC" "$@"
+nft_worker() {
+  "$PROKOP_RUST_CORE" router-v1 "$NFT_MODULE" "$PROKOP_LIB" "$@"
 }
 
-state_ucode list-has-remote-references "local.lst https://example.com/list.txt" >/dev/null ||
+state_worker list-has-remote-references "local.lst https://example.com/list.txt" >/dev/null ||
   fail "remote reference should be detected"
-if state_ucode list-has-remote-references "local.lst /tmp/list.txt" >/dev/null 2>&1; then
+if state_worker list-has-remote-references "local.lst /tmp/list.txt" >/dev/null 2>&1; then
   fail "local-only references should not be remote"
 fi
 
-state_ucode list-has-remote-sing-box-rulesets "https://example.com/rules.srs" >/dev/null ||
+state_worker list-has-remote-sing-box-rulesets "https://example.com/rules.srs" >/dev/null ||
   fail "remote sing-box ruleset should be detected"
-if state_ucode list-has-remote-sing-box-rulesets "/tmp/rules.srs" >/dev/null 2>&1; then
+if state_worker list-has-remote-sing-box-rulesets "/tmp/rules.srs" >/dev/null 2>&1; then
   fail "local sing-box ruleset should not be remote"
 fi
 
 assert_eq "meta telegram discord" \
-  "$(state_ucode filter-community-subnet-lists "geoblock meta telegram youtube discord")" \
+  "$(state_worker filter-community-subnet-lists "geoblock meta telegram youtube discord")" \
   "community subnet list filter"
 
-state_ucode community-service-has-subnet-list roblox >/dev/null ||
+state_worker community-service-has-subnet-list roblox >/dev/null ||
   fail "roblox should have subnet list"
-if state_ucode community-service-has-subnet-list youtube >/dev/null 2>&1; then
+if state_worker community-service-has-subnet-list youtube >/dev/null 2>&1; then
   fail "youtube should not be a subnet-list community service"
 fi
 
-state_ucode rule-has-list-update-source 1 proxy "youtube telegram" "" "" "" "" >/dev/null ||
+state_worker rule-has-list-update-source 1 proxy "youtube telegram" "" "" "" "" >/dev/null ||
   fail "community subnet service should require list update"
-state_ucode rule-has-list-update-source 1 proxy "" "https://example.com/domains.lst" "" "" "" >/dev/null ||
+state_worker rule-has-list-update-source 1 proxy "" "https://example.com/domains.lst" "" "" "" >/dev/null ||
   fail "remote domain list should require list update"
-state_ucode rule-has-list-update-source 1 proxy "" "" "" "" "local.lst https://example.com/mixed.lst" >/dev/null ||
+state_worker rule-has-list-update-source 1 proxy "" "" "" "" "local.lst https://example.com/mixed.lst" >/dev/null ||
   fail "remote domain_ip list should require list update"
-if state_ucode rule-has-list-update-source 0 proxy "telegram" "https://example.com/domains.lst" "" "" "" >/dev/null 2>&1; then
+if state_worker rule-has-list-update-source 0 proxy "telegram" "https://example.com/domains.lst" "" "" "" >/dev/null 2>&1; then
   fail "disabled rule should not require list update"
 fi
-state_ucode rule-has-list-update-source 1 dns "" "" "" "" "https://example.com/domains.lst" >/dev/null ||
+state_worker rule-has-list-update-source 1 dns "" "" "" "" "https://example.com/domains.lst" >/dev/null ||
   fail "remote DNS domain list should require list update"
-if state_ucode rule-has-list-update-source 1 dns "telegram" "" "" "" "" >/dev/null 2>&1; then
+if state_worker rule-has-list-update-source 1 dns "telegram" "" "" "" "" >/dev/null 2>&1; then
   fail "DNS rules should not import built-in subnet lists"
 fi
 
-state_ucode rule-has-nft-list-update-source 1 proxy "telegram" "" "" "" >/dev/null ||
+state_worker rule-has-nft-list-update-source 1 proxy "telegram" "" "" "" >/dev/null ||
   fail "community subnet service should require nft list update"
-state_ucode rule-has-nft-list-update-source 1 proxy "" "https://example.com/subnets.lst" "" "" >/dev/null ||
+state_worker rule-has-nft-list-update-source 1 proxy "" "https://example.com/subnets.lst" "" "" >/dev/null ||
   fail "remote subnet list should require nft list update"
-if state_ucode rule-has-nft-list-update-source 1 proxy "" "" "" "local.lst" >/dev/null 2>&1; then
+if state_worker rule-has-nft-list-update-source 1 proxy "" "" "" "local.lst" >/dev/null 2>&1; then
   fail "local-only domain_ip list should not require nft list update"
 fi
-if state_ucode rule-has-nft-list-update-source 1 dns "telegram" "https://example.com/subnets.lst" "" "https://example.com/mixed.lst" >/dev/null 2>&1; then
+if state_worker rule-has-nft-list-update-source 1 dns "telegram" "https://example.com/subnets.lst" "" "https://example.com/mixed.lst" >/dev/null 2>&1; then
   fail "DNS rules should never require nft list updates"
 fi
 
-state_ucode rule-has-subscription-update-source 1 "1h" >/dev/null ||
+state_worker rule-has-subscription-update-source 1 "1h" >/dev/null ||
   fail "subscription proxy with update interval should require subscription update"
-if state_ucode rule-has-subscription-update-source 1 "" >/dev/null 2>&1; then
+if state_worker rule-has-subscription-update-source 1 "" >/dev/null 2>&1; then
   fail "empty subscription update interval should not require subscription update"
 fi
-if state_ucode rule-has-subscription-update-source 0 "1h" >/dev/null 2>&1; then
+if state_worker rule-has-subscription-update-source 0 "1h" >/dev/null 2>&1; then
   fail "non-subscription proxy should not require subscription update"
 fi
 
-state_ucode time-sync-needed 2023 >/dev/null ||
+state_worker time-sync-needed 2023 >/dev/null ||
   fail "time sync should be needed for invalid pre-2024 clock"
-if state_ucode time-sync-needed 2024 >/dev/null 2>&1; then
+if state_worker time-sync-needed 2024 >/dev/null 2>&1; then
   fail "time sync should not be needed for current clock"
 fi
 
-if state_ucode sing-box-pid-replaced-fixture 3285 3285 1 >/dev/null 2>&1; then
+if state_worker sing-box-pid-replaced-fixture 3285 3285 1 >/dev/null 2>&1; then
   fail "sing-box reload must not accept the old stable PID"
 fi
-if state_ucode sing-box-pid-replaced-fixture 3285 0 0 >/dev/null 2>&1; then
+if state_worker sing-box-pid-replaced-fixture 3285 0 0 >/dev/null 2>&1; then
   fail "sing-box reload must not accept a missing replacement process"
 fi
-state_ucode sing-box-pid-replaced-fixture 3285 4127 1 >/dev/null ||
+state_worker sing-box-pid-replaced-fixture 3285 4127 1 >/dev/null ||
   fail "sing-box reload should accept a different live sing-box PID"
-if state_ucode sing-box-pid-replaced-fixture 3285 4127 0 >/dev/null 2>&1; then
+if state_worker sing-box-pid-replaced-fixture 3285 4127 0 >/dev/null 2>&1; then
   fail "sing-box reload must reject a replacement PID owned by another executable"
 fi
 assert_eq "3285" \
-  "$(state_ucode sing-box-reload-previous-pid-fixture 3285 old new)" \
+  "$(state_worker sing-box-reload-previous-pid-fixture 3285 old new)" \
   "changed sing-box config replacement PID"
 assert_eq "0" \
-  "$(state_ucode sing-box-reload-previous-pid-fixture 3285 same same)" \
+  "$(state_worker sing-box-reload-previous-pid-fixture 3285 same same)" \
   "unchanged sing-box config replacement PID"
 assert_eq "0" \
-  "$(state_ucode sing-box-reload-previous-pid-fixture missing old new)" \
+  "$(state_worker sing-box-reload-previous-pid-fixture missing old new)" \
   "missing sing-box PID replacement constraint"
-if state_ucode sing-box-runtime-reload-needed-fixture same same 0 >/dev/null 2>&1; then
+if state_worker sing-box-runtime-reload-needed-fixture same same 0 >/dev/null 2>&1; then
   fail "unchanged sing-box config must skip an ordinary runtime reload"
 fi
-state_ucode sing-box-runtime-reload-needed-fixture old new 0 >/dev/null ||
+state_worker sing-box-runtime-reload-needed-fixture old new 0 >/dev/null ||
   fail "changed sing-box config must reload the runtime"
-state_ucode sing-box-runtime-reload-needed-fixture same same 1 >/dev/null ||
+state_worker sing-box-runtime-reload-needed-fixture same same 1 >/dev/null ||
   fail "forced runtime reload must reload unchanged sing-box config"
 
 assert_eq "8" \
-  "$(state_ucode process-age-seconds-fixture 786161359 786162159)" \
+  "$(state_worker process-age-seconds-fixture 786161359 786162159)" \
   "process age on a shared kernel tick scale"
-if state_ucode process-age-seconds-fixture 786162159 786161359 >/dev/null 2>&1; then
+if state_worker process-age-seconds-fixture 786162159 786161359 >/dev/null 2>&1; then
   fail "process age must reject a current tick value older than the process"
 fi
-source_refute_text "process age must not mix process start ticks with virtualized /proc/uptime" \
-  -F '/proc/uptime' "$(source_function "$STATE_UC" process_age_seconds)"
 
 # Stable start: the runtime state counts every sing-box executable in /proc
 # and accepts the procd-owned process only as the sole one. Other tests
@@ -191,17 +186,18 @@ cat >"$WORK_DIR/stable-start-bin/netstat" <<'SH'
 #!/usr/bin/env bash
 cat "${SING_BOX_TEST_NETSTAT_FILE:?}"
 SH
-cat >"$WORK_DIR/stable-start-bin/ucode" <<'SH'
+export PROKOP_TEST_DRIVER="$WORK_DIR/stable-start-bin/peer"
+cat >"$WORK_DIR/stable-start-bin/peer" <<'SH'
 #!/usr/bin/env bash
-if [ "$#" -ge 4 ] && [ "${3##*/}" = "runtime.uc" ] && [ "$4" = "clash-api-ready" ]; then
+if [ "$#" -ge 4 ] && [ "${2##*/}" = "runtime" ] && [ "$4" = "clash-api-ready" ]; then
   exit "${SING_BOX_TEST_CLASH_STATUS:-0}"
 fi
-if [ "$#" -ge 4 ] && [ "$1" = "-L" ] && [ "${3##*/}" = "apply.uc" ] && [ "$4" = "tproxy-route-rule-present" ]; then
+if [ "$#" -ge 4 ] && [ "$1" = router-v1 ] && [ "${2##*/}" = "apply" ] && [ "$4" = "tproxy-route-rule-present" ]; then
   exit 0
 fi
-exec "${REAL_UCODE:?}" "$@"
+exec "${PROKOP_RUST_CORE:?}" "$@"
 SH
-chmod 0755 "$WORK_DIR/stable-start-bin/ubus" "$WORK_DIR/stable-start-bin/nft" "$WORK_DIR/stable-start-bin/ucode" "$WORK_DIR/stable-start-bin/netstat"
+chmod 0755 "$WORK_DIR/stable-start-bin/ubus" "$WORK_DIR/stable-start-bin/nft" "$WORK_DIR/stable-start-bin/peer" "$WORK_DIR/stable-start-bin/netstat"
 cat >"$WORK_DIR/sing-box.netstat" <<'EOF_NETSTAT'
 tcp        0      0 127.0.0.42:53           0.0.0.0:*               LISTEN
 tcp        0      0 0.0.0.0:1602            0.0.0.0:*               LISTEN
@@ -224,38 +220,34 @@ stable_start_checks() {
     fail "stable-start fixture: the sing-box double did not start"
   printf '%s\n' "$sing_box_pid" >"$WORK_DIR/sing-box.pid"
   if ! PATH="$WORK_DIR/stable-start-bin:$PATH" \
-    REAL_UCODE="$UCODE_BIN" \
     SING_BOX_TEST_PID_FILE="$WORK_DIR/sing-box.pid" \
     SING_BOX_TEST_NETSTAT_FILE="$WORK_DIR/sing-box.netstat" \
-    state_ucode sing-box-service-running; then
+    state_worker sing-box-service-running; then
     owned_kill TERM "$sing_box_pid" || true
     wait "$sing_box_pid" 2>/dev/null || true
     fail "stable-start fixture must expose a running sing-box process"
   fi
   if ! PATH="$WORK_DIR/stable-start-bin:$PATH" \
-    REAL_UCODE="$UCODE_BIN" \
     SING_BOX_TEST_PID_FILE="$WORK_DIR/sing-box.pid" \
     SING_BOX_TEST_NETSTAT_FILE="$WORK_DIR/sing-box.netstat" \
-    state_ucode prokop-running prokop ProkopTable 0x00100000; then
+    state_worker prokop-running prokop ProkopTable 0x00100000; then
     owned_kill TERM "$sing_box_pid" || true
     wait "$sing_box_pid" 2>/dev/null || true
     fail "stable-start fixture must expose configured Prokop networking"
   fi
   sed '/127.0.0.42:53/d' "$WORK_DIR/sing-box.netstat" >"$WORK_DIR/sing-box.no-dns.netstat"
   if PATH="$WORK_DIR/stable-start-bin:$PATH" \
-    REAL_UCODE="$UCODE_BIN" \
     SING_BOX_TEST_PID_FILE="$WORK_DIR/sing-box.pid" \
     SING_BOX_TEST_NETSTAT_FILE="$WORK_DIR/sing-box.no-dns.netstat" \
-    state_ucode prokop-running prokop ProkopTable 0x00100000 >/dev/null 2>&1; then
+    state_worker prokop-running prokop ProkopTable 0x00100000 >/dev/null 2>&1; then
     owned_kill TERM "$sing_box_pid" || true
     wait "$sing_box_pid" 2>/dev/null || true
     fail "runtime state must reject sing-box without the DNS inbound"
   fi
   if ! PATH="$WORK_DIR/stable-start-bin:$PATH" \
-    REAL_UCODE="$UCODE_BIN" \
     SING_BOX_TEST_PID_FILE="$WORK_DIR/sing-box.pid" \
     SING_BOX_TEST_NETSTAT_FILE="$WORK_DIR/sing-box.netstat" \
-    state_ucode wait-prokop-stable-start prokop ProkopTable 0x00100000 2 2; then
+    state_worker wait-prokop-stable-start prokop ProkopTable 0x00100000 2 2; then
     owned_kill TERM "$sing_box_pid" || true
     wait "$sing_box_pid" 2>/dev/null || true
     fail "stable-start wait must check runtime state after its final sleep"
@@ -263,23 +255,23 @@ stable_start_checks() {
   owned_kill TERM "$sing_box_pid" || true
   wait "$sing_box_pid" 2>/dev/null || true
 }
-export ROOT_DIR WORK_DIR UCODE_BIN PROKOP_LIB STATE_UC
-export -f fail state_ucode stable_start_checks
+export ROOT_DIR WORK_DIR PROKOP_LIB STATE_MODULE
+export -f fail state_worker stable_start_checks
 "${ISOLATE[@]}" bash -eo pipefail -c stable_start_checks
 
 PENDING_RELOAD_FILE="$WORK_DIR/reload.pending"
-state_ucode mark-pending-reload "$PENDING_RELOAD_FILE" "reload_busy"
+state_worker mark-pending-reload "$PENDING_RELOAD_FILE" "reload_busy"
 grep -Fxq "reason=reload_busy" "$PENDING_RELOAD_FILE" ||
-  fail "pending reload reason should be written by ucode"
+  fail "pending reload reason should be written by Rust"
 updated_at="$(sed -n 's/^updated_at=//p' "$PENDING_RELOAD_FILE")"
 case "$updated_at" in
   ''|*[!0-9]*) fail "pending reload updated_at should be numeric, got '$updated_at'" ;;
 esac
-state_ucode consume-pending-reload "$PENDING_RELOAD_FILE" >/dev/null ||
+state_worker consume-pending-reload "$PENDING_RELOAD_FILE" >/dev/null ||
   fail "pending reload should be consumed"
 [ ! -e "$PENDING_RELOAD_FILE" ] ||
   fail "pending reload file should be removed after consume"
-if state_ucode consume-pending-reload "$PENDING_RELOAD_FILE" >/dev/null 2>&1; then
+if state_worker consume-pending-reload "$PENDING_RELOAD_FILE" >/dev/null 2>&1; then
   fail "missing pending reload should not be consumed"
 fi
 
@@ -288,8 +280,8 @@ cat >"$WORK_DIR/fake-init" <<'SH'
 printf '%s\n' "$1" >"$PROKOP_FAKE_INIT_CAPTURE"
 SH
 chmod +x "$WORK_DIR/fake-init"
-state_ucode mark-pending-reload "$PENDING_RELOAD_FILE" "reload_busy"
-state_ucode run-pending-reload-if-requested "$PENDING_RELOAD_FILE" "$WORK_DIR/fake-init"
+state_worker mark-pending-reload "$PENDING_RELOAD_FILE" "reload_busy"
+state_worker run-pending-reload-if-requested "$PENDING_RELOAD_FILE" "$WORK_DIR/fake-init"
 for _ in $(seq 1 20); do
   [ -s "$PROKOP_FAKE_INIT_CAPTURE" ] && break
   sleep 0.1
@@ -300,60 +292,60 @@ assert_eq "reload" \
 [ ! -e "$PENDING_RELOAD_FILE" ] ||
   fail "pending reload should be consumed when worker is started"
 
-# The owner is read through the lock helper (core/runtime_lock.uc); the
+# The owner is read through the lock helper (core/runtime_lock); the
 # protocol itself: runtime_dir_lock_owner.sh.
 LOCK_DIR="$WORK_DIR/runtime.lock"
-state_ucode acquire-runtime-dir-lock "$LOCK_DIR" "$$" ||
-  fail "ucode should acquire runtime dir lock"
-assert_eq "$$" "$(state_ucode runtime-dir-lock-owner "$LOCK_DIR")" "runtime lock owner pid"
-if state_ucode acquire-runtime-dir-lock "$LOCK_DIR" "$$" >/dev/null 2>&1; then
-  fail "ucode should reject a lock held by a live pid"
+state_worker acquire-runtime-dir-lock "$LOCK_DIR" "$$" ||
+  fail "Rust should acquire runtime dir lock"
+assert_eq "$$" "$(state_worker runtime-dir-lock-owner "$LOCK_DIR")" "runtime lock owner pid"
+if state_worker acquire-runtime-dir-lock "$LOCK_DIR" "$$" >/dev/null 2>&1; then
+  fail "Rust should reject a lock held by a live pid"
 fi
-if state_ucode acquire-runtime-dir-lock-wait "$LOCK_DIR" "$$" 0 >/dev/null 2>&1; then
-  fail "ucode wait lock should time out for a live holder"
+if state_worker acquire-runtime-dir-lock-wait "$LOCK_DIR" "$$" 0 >/dev/null 2>&1; then
+  fail "Rust wait lock should time out for a live holder"
 fi
-state_ucode release-runtime-dir-lock "$LOCK_DIR" "$$"
+state_worker release-runtime-dir-lock "$LOCK_DIR" "$$"
 [ ! -e "$LOCK_DIR" ] ||
-  fail "ucode should remove runtime dir lock"
+  fail "Rust should remove runtime dir lock"
 
 # A lock of the previous package version whose owner is gone.
 mkdir -p "$LOCK_DIR"
 printf '%s\n' 999999 >"$LOCK_DIR/pid"
-state_ucode acquire-runtime-dir-lock "$LOCK_DIR" "$$" ||
-  fail "ucode should replace a stale runtime dir lock"
-assert_eq "$$" "$(state_ucode runtime-dir-lock-owner "$LOCK_DIR")" "stale runtime lock owner pid"
-state_ucode release-runtime-dir-lock "$LOCK_DIR" "$$"
+state_worker acquire-runtime-dir-lock "$LOCK_DIR" "$$" ||
+  fail "Rust should replace a stale runtime dir lock"
+assert_eq "$$" "$(state_worker runtime-dir-lock-owner "$LOCK_DIR")" "stale runtime lock owner pid"
+state_worker release-runtime-dir-lock "$LOCK_DIR" "$$"
 [ ! -e "$LOCK_DIR" ] ||
-  fail "ucode should remove the replaced runtime dir lock"
+  fail "Rust should remove the replaced runtime dir lock"
 
 SNAPSHOT_FILE="$WORK_DIR/reload-state.snapshot"
 TARGET_RELOAD_STATE="$WORK_DIR/reload-state.target"
 CACHE_DIR="$WORK_DIR/rule-cache"
 mkdir -p "$CACHE_DIR"
 printf 'format=1\nservice_trigger_signature=abc\n' >"$SNAPSHOT_FILE"
-state_ucode write-captured-reload-state "$TARGET_RELOAD_STATE" "$SNAPSHOT_FILE" 1 "$CACHE_DIR" 1 1
+state_worker write-captured-reload-state "$TARGET_RELOAD_STATE" "$SNAPSHOT_FILE" 1 "$CACHE_DIR" 1 1
 assert_eq "format=1
 service_trigger_signature=abc" "$(cat "$TARGET_RELOAD_STATE")" "captured reload state copy"
 [ ! -e "$SNAPSHOT_FILE" ] ||
-  fail "ucode should clear captured reload snapshot after final write"
+  fail "Rust should clear captured reload snapshot after final write"
 [ ! -e "$CACHE_DIR" ] ||
-  fail "ucode should clean rule condition cache after final reload state write"
+  fail "Rust should clean rule condition cache after final reload state write"
 
 printf 'format=1\n' >"$SNAPSHOT_FILE"
 printf 'old=1\n' >"$TARGET_RELOAD_STATE"
 printf 'stale=1\n' >"$TARGET_RELOAD_STATE.snapshot.100.200"
 printf 'stale=1\n' >"$TARGET_RELOAD_STATE.snapshot.interrupted"
 printf 'keep=1\n' >"$WORK_DIR/unrelated.snapshot.100.200"
-state_ucode clear-reload-state "$TARGET_RELOAD_STATE" "$SNAPSHOT_FILE"
+state_worker clear-reload-state "$TARGET_RELOAD_STATE" "$SNAPSHOT_FILE"
 [ ! -e "$TARGET_RELOAD_STATE" ] ||
-  fail "ucode should clear reload state file"
+  fail "Rust should clear reload state file"
 [ ! -e "$SNAPSHOT_FILE" ] ||
-  fail "ucode should clear reload state snapshot file"
+  fail "Rust should clear reload state snapshot file"
 [ ! -e "$TARGET_RELOAD_STATE.snapshot.100.200" ] &&
   [ ! -e "$TARGET_RELOAD_STATE.snapshot.interrupted" ] ||
-  fail "ucode should clear stale snapshots owned by the reload state file"
+  fail "Rust should clear stale snapshots owned by the reload state file"
 [ -e "$WORK_DIR/unrelated.snapshot.100.200" ] ||
-  fail "ucode should preserve unrelated snapshot files"
+  fail "Rust should preserve unrelated snapshot files"
 
 cat >"$WORK_DIR/service-dns-state.json" <<'JSON'
 {
@@ -404,13 +396,13 @@ cat >"$WORK_DIR/dnsmasq-signature.expected" <<'EOF_DNSMASQ_SIG'
 EOF_DNSMASQ_SIG
 
 assert_eq "$(md5_file "$WORK_DIR/service-trigger.expected")" \
-  "$(state_ucode service-trigger-signature-fixture "$WORK_DIR/service-dns-state.json")" \
+  "$(state_worker service-trigger-signature-fixture "$WORK_DIR/service-dns-state.json")" \
   "service trigger signature hash"
 assert_eq "$(md5_file "$WORK_DIR/dnsmasq-signature.expected")" \
-  "$(state_ucode dnsmasq-signature-fixture "$WORK_DIR/service-dns-state.json")" \
+  "$(state_worker dnsmasq-signature-fixture "$WORK_DIR/service-dns-state.json")" \
   "dnsmasq signature hash"
 assert_eq "1" \
-  "$(state_ucode dont-touch-dhcp-fixture "$WORK_DIR/service-dns-state.json")" \
+  "$(state_worker dont-touch-dhcp-fixture "$WORK_DIR/service-dns-state.json")" \
   "dont_touch_dhcp value"
 
 cat >"$WORK_DIR/service-trigger-disabled.json" <<'JSON'
@@ -429,10 +421,10 @@ cat >"$WORK_DIR/service-trigger-disabled.expected" <<'EOF_SERVICE_TRIGGER_DISABL
 EOF_SERVICE_TRIGGER_DISABLED
 
 assert_eq "$(md5_file "$WORK_DIR/service-trigger-disabled.expected")" \
-  "$(state_ucode service-trigger-signature-fixture "$WORK_DIR/service-trigger-disabled.json")" \
+  "$(state_worker service-trigger-signature-fixture "$WORK_DIR/service-trigger-disabled.json")" \
   "disabled service trigger signature hash"
 assert_eq "0" \
-  "$(state_ucode dont-touch-dhcp-fixture "$WORK_DIR/service-trigger-disabled.json")" \
+  "$(state_worker dont-touch-dhcp-fixture "$WORK_DIR/service-trigger-disabled.json")" \
   "default dont_touch_dhcp value"
 
 cat >"$WORK_DIR/service-trigger-default-delay.json" <<'JSON'
@@ -454,7 +446,7 @@ wan
 EOF_SERVICE_TRIGGER_DEFAULT_DELAY
 
 assert_eq "$(md5_file "$WORK_DIR/service-trigger-default-delay.expected")" \
-  "$(state_ucode service-trigger-signature-fixture "$WORK_DIR/service-trigger-default-delay.json")" \
+  "$(state_worker service-trigger-signature-fixture "$WORK_DIR/service-trigger-default-delay.json")" \
   "default badwan reload delay signature hash"
 
 cat >"$WORK_DIR/sing-box-signature.json" <<'JSON'
@@ -928,7 +920,7 @@ disabled
 EOF_SING_BOX_SIG
 
 assert_eq "$(md5_file "$WORK_DIR/sing-box-signature.expected")" \
-  "$(state_ucode sing-box-signature-fixture "$WORK_DIR/sing-box-signature.json")" \
+  "$(state_worker sing-box-signature-fixture "$WORK_DIR/sing-box-signature.json")" \
   "sing-box signature hash"
 
 cat >"$WORK_DIR/dpi-signatures.json" <<'JSON'
@@ -1073,19 +1065,19 @@ cat >"$WORK_DIR/byedpi-runtime.expected" <<'EOF_BYEDPI_RUNTIME'
 EOF_BYEDPI_RUNTIME
 
 assert_eq "$(md5_file "$WORK_DIR/zapret-queue.expected")" \
-  "$(state_ucode zapret-queue-signature-fixture "$WORK_DIR/dpi-signatures.json")" \
+  "$(state_worker zapret-queue-signature-fixture "$WORK_DIR/dpi-signatures.json")" \
   "zapret queue signature hash"
 assert_eq "$(md5_file "$WORK_DIR/zapret2-queue.expected")" \
-  "$(state_ucode zapret2-queue-signature-fixture "$WORK_DIR/dpi-signatures.json")" \
+  "$(state_worker zapret2-queue-signature-fixture "$WORK_DIR/dpi-signatures.json")" \
   "zapret2 queue signature hash"
 assert_eq "$(md5_file "$WORK_DIR/zapret-runtime.expected")" \
-  "$(state_ucode zapret-runtime-signature-fixture "$WORK_DIR/dpi-signatures.json")" \
+  "$(state_worker zapret-runtime-signature-fixture "$WORK_DIR/dpi-signatures.json")" \
   "zapret runtime signature hash"
 assert_eq "$(md5_file "$WORK_DIR/zapret2-runtime.expected")" \
-  "$(state_ucode zapret2-runtime-signature-fixture "$WORK_DIR/dpi-signatures.json")" \
+  "$(state_worker zapret2-runtime-signature-fixture "$WORK_DIR/dpi-signatures.json")" \
   "zapret2 runtime signature hash"
 assert_eq "$(md5_file "$WORK_DIR/byedpi-runtime.expected")" \
-  "$(state_ucode byedpi-runtime-signature-fixture "$WORK_DIR/dpi-signatures.json")" \
+  "$(state_worker byedpi-runtime-signature-fixture "$WORK_DIR/dpi-signatures.json")" \
   "byedpi runtime signature hash"
 
 cat >"$WORK_DIR/reload-state-signatures.json" <<'JSON'
@@ -1303,34 +1295,34 @@ https://example.com/dns-domains.lst
 EOF_CRON_SIG
 
 assert_eq "$(md5_file "$WORK_DIR/list-signature.expected")" \
-  "$(state_ucode list-update-signature-fixture "$WORK_DIR/reload-state-signatures.json")" \
+  "$(state_worker list-update-signature-fixture "$WORK_DIR/reload-state-signatures.json")" \
   "list update signature hash"
 assert_eq "$(md5_file "$WORK_DIR/cron-signature.expected")" \
-  "$(state_ucode cron-signature-fixture "$WORK_DIR/reload-state-signatures.json")" \
+  "$(state_worker cron-signature-fixture "$WORK_DIR/reload-state-signatures.json")" \
   "cron signature hash"
-nft_signature="$(nft_ucode nft-runtime-signature-fixture "$WORK_DIR/reload-state-signatures.json")"
+nft_signature="$(nft_worker nft-runtime-signature-fixture "$WORK_DIR/reload-state-signatures.json")"
 assert_eq "$nft_signature" \
-  "$(state_ucode nft-signature-fixture "$WORK_DIR/reload-state-signatures.json")" \
+  "$(state_worker nft-signature-fixture "$WORK_DIR/reload-state-signatures.json")" \
   "state reload nft signature parity"
 assert_eq "list_proxy urltest_custom" \
-  "$(state_ucode urltest-enabled-sections-fixture "$WORK_DIR/reload-state-signatures.json")" \
+  "$(state_worker urltest-enabled-sections-fixture "$WORK_DIR/reload-state-signatures.json")" \
   "urltest enabled sections"
 assert_eq "6h" \
-  "$(state_ucode settings-update-interval-fixture "$WORK_DIR/reload-state-signatures.json")" \
+  "$(state_worker settings-update-interval-fixture "$WORK_DIR/reload-state-signatures.json")" \
   "settings update interval"
 assert_eq "4h" \
-  "$(state_ucode subscription-update-interval-fixture "$WORK_DIR/reload-state-signatures.json" list_proxy)" \
+  "$(state_worker subscription-update-interval-fixture "$WORK_DIR/reload-state-signatures.json" list_proxy)" \
   "default subscription update interval"
 assert_eq "" \
-  "$(state_ucode subscription-update-interval-fixture "$WORK_DIR/reload-state-signatures.json" sub_paused)" \
+  "$(state_worker subscription-update-interval-fixture "$WORK_DIR/reload-state-signatures.json" sub_paused)" \
   "disabled subscription update interval"
 assert_eq "3m" \
-  "$(state_ucode urltest-check-interval-fixture "$WORK_DIR/reload-state-signatures.json" list_proxy)" \
+  "$(state_worker urltest-check-interval-fixture "$WORK_DIR/reload-state-signatures.json" list_proxy)" \
   "default urltest check interval"
 assert_eq "7m" \
-  "$(state_ucode urltest-check-interval-fixture "$WORK_DIR/reload-state-signatures.json" urltest_custom)" \
+  "$(state_worker urltest-check-interval-fixture "$WORK_DIR/reload-state-signatures.json" urltest_custom)" \
   "custom urltest check interval"
-state_ucode has-subscription-update-sources-fixture "$WORK_DIR/reload-state-signatures.json" >/dev/null ||
+state_worker has-subscription-update-sources-fixture "$WORK_DIR/reload-state-signatures.json" >/dev/null ||
   fail "fixture should have subscription update sources"
 
 cat >"$WORK_DIR/dns-action-signature-udp.json" <<'JSON'
@@ -1354,38 +1346,38 @@ cat >"$WORK_DIR/dns-action-signature-device.json" <<'JSON'
   ]
 }
 JSON
-if [ "$(state_ucode sing-box-signature-fixture "$WORK_DIR/dns-action-signature-udp.json")" = \
-  "$(state_ucode sing-box-signature-fixture "$WORK_DIR/dns-action-signature-dot.json")" ]; then
+if [ "$(state_worker sing-box-signature-fixture "$WORK_DIR/dns-action-signature-udp.json")" = \
+  "$(state_worker sing-box-signature-fixture "$WORK_DIR/dns-action-signature-dot.json")" ]; then
   fail "DNS action protocol should change the sing-box signature"
 fi
-if [ "$(state_ucode sing-box-signature-fixture "$WORK_DIR/dns-action-signature-udp.json")" = \
-  "$(state_ucode sing-box-signature-fixture "$WORK_DIR/dns-action-signature-device.json")" ]; then
+if [ "$(state_worker sing-box-signature-fixture "$WORK_DIR/dns-action-signature-udp.json")" = \
+  "$(state_worker sing-box-signature-fixture "$WORK_DIR/dns-action-signature-device.json")" ]; then
   fail "DNS action devices should change the sing-box signature"
 fi
-if [ "$(nft_ucode nft-runtime-signature-fixture "$WORK_DIR/dns-action-signature-udp.json")" = \
-  "$(nft_ucode nft-runtime-signature-fixture "$WORK_DIR/dns-action-signature-device.json")" ]; then
+if [ "$(nft_worker nft-runtime-signature-fixture "$WORK_DIR/dns-action-signature-udp.json")" = \
+  "$(nft_worker nft-runtime-signature-fixture "$WORK_DIR/dns-action-signature-device.json")" ]; then
   fail "DNS action devices should change the nft signature"
 fi
 
 cat >"$WORK_DIR/reload-state.expected" <<EOF_RELOAD_STATE
 format=1
-service_trigger_signature=$(state_ucode service-trigger-signature-fixture "$WORK_DIR/reload-state-signatures.json")
-dnsmasq_signature=$(state_ucode dnsmasq-signature-fixture "$WORK_DIR/reload-state-signatures.json")
-sing_box_signature=$(state_ucode sing-box-signature-fixture "$WORK_DIR/reload-state-signatures.json")
+service_trigger_signature=$(state_worker service-trigger-signature-fixture "$WORK_DIR/reload-state-signatures.json")
+dnsmasq_signature=$(state_worker dnsmasq-signature-fixture "$WORK_DIR/reload-state-signatures.json")
+sing_box_signature=$(state_worker sing-box-signature-fixture "$WORK_DIR/reload-state-signatures.json")
 nft_signature=$nft_signature
-zapret_queue_signature=$(state_ucode zapret-queue-signature-fixture "$WORK_DIR/reload-state-signatures.json")
-zapret_runtime_signature=$(state_ucode zapret-runtime-signature-fixture "$WORK_DIR/reload-state-signatures.json")
-zapret2_queue_signature=$(state_ucode zapret2-queue-signature-fixture "$WORK_DIR/reload-state-signatures.json")
-zapret2_runtime_signature=$(state_ucode zapret2-runtime-signature-fixture "$WORK_DIR/reload-state-signatures.json")
-byedpi_runtime_signature=$(state_ucode byedpi-runtime-signature-fixture "$WORK_DIR/reload-state-signatures.json")
-list_signature=$(state_ucode list-update-signature-fixture "$WORK_DIR/reload-state-signatures.json")
-cron_signature=$(state_ucode cron-signature-fixture "$WORK_DIR/reload-state-signatures.json")
+zapret_queue_signature=$(state_worker zapret-queue-signature-fixture "$WORK_DIR/reload-state-signatures.json")
+zapret_runtime_signature=$(state_worker zapret-runtime-signature-fixture "$WORK_DIR/reload-state-signatures.json")
+zapret2_queue_signature=$(state_worker zapret2-queue-signature-fixture "$WORK_DIR/reload-state-signatures.json")
+zapret2_runtime_signature=$(state_worker zapret2-runtime-signature-fixture "$WORK_DIR/reload-state-signatures.json")
+byedpi_runtime_signature=$(state_worker byedpi-runtime-signature-fixture "$WORK_DIR/reload-state-signatures.json")
+list_signature=$(state_worker list-update-signature-fixture "$WORK_DIR/reload-state-signatures.json")
+cron_signature=$(state_worker cron-signature-fixture "$WORK_DIR/reload-state-signatures.json")
 urltest_enabled_sections=list_proxy urltest_custom
-dont_touch_dhcp=$(state_ucode dont-touch-dhcp-fixture "$WORK_DIR/reload-state-signatures.json")
+dont_touch_dhcp=$(state_worker dont-touch-dhcp-fixture "$WORK_DIR/reload-state-signatures.json")
 EOF_RELOAD_STATE
 
 assert_eq "$(cat "$WORK_DIR/reload-state.expected")" \
-  "$(state_ucode reload-state-text-fixture "$WORK_DIR/reload-state-signatures.json" 1)" \
+  "$(state_worker reload-state-text-fixture "$WORK_DIR/reload-state-signatures.json" 1)" \
   "reload state aggregate text"
 
 cat >"$WORK_DIR/disabled-update-interval.json" <<'JSON'
@@ -1398,7 +1390,7 @@ cat >"$WORK_DIR/disabled-update-interval.json" <<'JSON'
 JSON
 
 assert_eq "" \
-  "$(state_ucode settings-update-interval-fixture "$WORK_DIR/disabled-update-interval.json")" \
+  "$(state_worker settings-update-interval-fixture "$WORK_DIR/disabled-update-interval.json")" \
   "disabled settings update interval"
 
 cat >"$WORK_DIR/empty-update-interval.json" <<'JSON'
@@ -1411,7 +1403,7 @@ cat >"$WORK_DIR/empty-update-interval.json" <<'JSON'
 JSON
 
 assert_eq "1d" \
-  "$(state_ucode settings-update-interval-fixture "$WORK_DIR/empty-update-interval.json")" \
+  "$(state_worker settings-update-interval-fixture "$WORK_DIR/empty-update-interval.json")" \
   "empty settings update interval default"
 
 cat >"$WORK_DIR/no-subscription-source.json" <<'JSON'
@@ -1435,7 +1427,7 @@ cat >"$WORK_DIR/no-subscription-source.json" <<'JSON'
 }
 JSON
 
-if state_ucode has-subscription-update-sources-fixture "$WORK_DIR/no-subscription-source.json" >/dev/null 2>&1; then
+if state_worker has-subscription-update-sources-fixture "$WORK_DIR/no-subscription-source.json" >/dev/null 2>&1; then
   fail "implicit or disabled subscription updates should not require subscription update"
 fi
 
@@ -1473,11 +1465,11 @@ cat >"$WORK_DIR/source-detection.json" <<'JSON'
 }
 JSON
 
-state_ucode has-list-update-sources-fixture "$WORK_DIR/source-detection.json" >/dev/null ||
+state_worker has-list-update-sources-fixture "$WORK_DIR/source-detection.json" >/dev/null ||
   fail "fixture should have general list update sources"
-state_ucode has-nft-list-update-sources-fixture "$WORK_DIR/source-detection.json" >/dev/null ||
+state_worker has-nft-list-update-sources-fixture "$WORK_DIR/source-detection.json" >/dev/null ||
   fail "fixture should have nft list update sources"
-state_ucode has-remote-sing-box-ruleset-sources-fixture "$WORK_DIR/source-detection.json" >/dev/null ||
+state_worker has-remote-sing-box-ruleset-sources-fixture "$WORK_DIR/source-detection.json" >/dev/null ||
   fail "fixture should have remote sing-box ruleset sources"
 
 cat >"$WORK_DIR/general-only-source.json" <<'JSON'
@@ -1492,9 +1484,9 @@ cat >"$WORK_DIR/general-only-source.json" <<'JSON'
 }
 JSON
 
-state_ucode has-list-update-sources-fixture "$WORK_DIR/general-only-source.json" >/dev/null ||
+state_worker has-list-update-sources-fixture "$WORK_DIR/general-only-source.json" >/dev/null ||
   fail "remote domain list should require general list update"
-if state_ucode has-nft-list-update-sources-fixture "$WORK_DIR/general-only-source.json" >/dev/null 2>&1; then
+if state_worker has-nft-list-update-sources-fixture "$WORK_DIR/general-only-source.json" >/dev/null 2>&1; then
   fail "remote domain list alone should not require nft list update"
 fi
 
@@ -1516,13 +1508,13 @@ cat >"$WORK_DIR/disabled-only-source.json" <<'JSON'
 }
 JSON
 
-if state_ucode has-list-update-sources-fixture "$WORK_DIR/disabled-only-source.json" >/dev/null 2>&1; then
+if state_worker has-list-update-sources-fixture "$WORK_DIR/disabled-only-source.json" >/dev/null 2>&1; then
   fail "disabled rule should not require general list update"
 fi
-if state_ucode has-nft-list-update-sources-fixture "$WORK_DIR/disabled-only-source.json" >/dev/null 2>&1; then
+if state_worker has-nft-list-update-sources-fixture "$WORK_DIR/disabled-only-source.json" >/dev/null 2>&1; then
   fail "disabled rule should not require nft list update"
 fi
-if state_ucode has-remote-sing-box-ruleset-sources-fixture "$WORK_DIR/disabled-only-source.json" >/dev/null 2>&1; then
+if state_worker has-remote-sing-box-ruleset-sources-fixture "$WORK_DIR/disabled-only-source.json" >/dev/null 2>&1; then
   fail "disabled rule should not require remote sing-box ruleset refresh"
 fi
 

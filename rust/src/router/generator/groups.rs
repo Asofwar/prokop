@@ -197,11 +197,10 @@ fn filtered(group: &Value, pool: &Pool) -> Vec<String> {
 
 impl Generator<'_> {
     pub(super) fn override_group(&self, out: &mut Value, name: &str, tag: &str) {
-        if let Some(o) = self
-            .overrides
-            .iter()
-            .find(|o| o["rule"] == name && o["tag"] == tag)
-        {
+        Self::apply_override(self.overrides, out, name, tag);
+    }
+    fn apply_override(rows: &[Value], out: &mut Value, name: &str, tag: &str) {
+        if let Some(o) = rows.iter().find(|o| o["rule"] == name && o["tag"] == tag) {
             set(out, "url", o.s("testing_url"));
             set(out, "interval", o.s("check_interval"));
             set(
@@ -383,5 +382,38 @@ impl Generator<'_> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_reassigned_name_only_matches_its_current_owner() {
+        let metadata = json!({"names":{"fresh":"Berlin #1","renamed":"Berlin #2"},"filterNames":{"renamed":["Berlin #1"]}});
+        let mut names = HashSet::from(["Berlin #1".to_owned(), "Berlin #2".to_owned()]);
+        let filter = Filter::new(&json!({"include_outbounds":["Berlin #1"]}), true);
+        assert!(filter.matches("fresh", &metadata, &names));
+        assert!(!filter.matches("renamed", &metadata, &names));
+        let second = Filter::new(&json!({"include_outbounds":["Berlin #2"]}), true);
+        assert!(second.matches("renamed", &metadata, &names));
+        names.remove("Berlin #1");
+        assert!(filter.matches("renamed", &metadata, &names));
+    }
+    #[test]
+    fn a_urltest_override_is_scoped_to_its_rule_and_tag() {
+        let entries = [
+            json!({"rule":"main","tag":"group","testing_url":"https://example.com/generate_204","check_interval":"70s","tolerance":"175","idle_timeout":"30m","interrupt_exist_connections":"1"}),
+        ];
+        let original = json!({"type":"urltest","url":"source","interval":"3m","tolerance":50,"idle_timeout":"30m","interrupt_exist_connections":false});
+        let mut route = original.clone();
+        Generator::apply_override(&entries, &mut route, "other", "group");
+        Generator::apply_override(&entries, &mut route, "main", "other");
+        assert_eq!(route, original);
+        Generator::apply_override(&entries, &mut route, "main", "group");
+        assert_eq!(
+            route,
+            json!({"type":"urltest","url":"https://example.com/generate_204","interval":"70s","tolerance":175,"idle_timeout":"30m","interrupt_exist_connections":true})
+        );
     }
 }

@@ -1,61 +1,36 @@
 #!/usr/bin/env bash
-# Exercise the same exported parser used by cache.uc, including worker refusal.
+# Feed comparison, validation and stable aliases, including malformed private input.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-export CORE TRACE
 CORE=$(realpath "${1:-rust/target/release/prokop-core}")
 test -x "$CORE"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-TRACE="$tmp/trace"
-lib="$PWD/prokop/files/usr/lib"
+lib="$tmp/lib"
+mkdir "$lib"
+export PROKOP_LIB="$lib"
 left="$tmp/left 'cache'"
 right="$tmp/right cache"
-cat >"$tmp/worker" <<'SH'
-#!/bin/sh
-# Exercise the standalone v1 protocol of a pre-router worker.
-[ "$1" != router-v1 ] || exit 2
-case "$*" in *private-sentinel*) exit 99 ;; esac
-"$CORE" "$@" >"$TRACE.reply" 2>"$TRACE.err"
-rc=$?
-echo "$1:$rc" >>"$TRACE"
-if grep -q 'private-sentinel' "$TRACE.reply" "$TRACE.err"; then exit 98; fi
-cat "$TRACE.reply"
-exit "$rc"
-SH
-chmod +x "$tmp/worker"
-
 check() {
-    local trace=$1 want=$2 worker status
-    shift 2
-    : >"$TRACE"
-    for worker in off "$tmp/worker" "$CORE"; do
-        status=0
-        PROKOP_RUST_CORE="$worker" ucode -L "$lib" "$lib/subscription/parser.uc" "$@" || status=$?
-        [[ $status == "$want" ]] || { echo "$1 returned $status instead of $want" >&2; exit 1; }
-    done
-    [[ $(cat "$TRACE") == "$trace" ]] || { echo "expected $trace, got $(cat "$TRACE")" >&2; exit 1; }
-    [[ ! -s $TRACE.err ]]
-    ! grep -q 'private-sentinel' "$TRACE.reply"
+    local want=$1 status=0
+    shift
+    "$CORE" router-v1 subscription/parser "$lib" "$@" >"$tmp/result" 2>"$tmp/error" || status=$?
+    [[ $status == "$want" ]] || { echo "$1 returned $status instead of $want" >&2; exit 1; }
+    if grep -q 'private-sentinel' "$tmp/result" "$tmp/error"; then exit 1; fi
 }
-equal() {
-    check "compare-v1:${2:-0}" "$1" runtime-outbounds-equal "$left" "$right" "${3:-named}"
-}
-validate() {
-    check "validate-v1:${2:-0}" "$1" validate-subscription "$right"
-}
-
+equal() { check "$1" runtime-outbounds-equal "$left" "$right" "${2:-named}"; }
+validate() { check "$1" validate-subscription "$right"; }
 echo '{"outbounds":[{"tag":"A","password":"private-sentinel","share_link":"ignored","tls":{"x":1,"y":2}},{"tag":"B","outbounds":["A","B"]}]}' >"$left"
 echo '{"outbounds":[{"outbounds":["A","B"],"tag":"B"},{"tls":{"y":2,"x":1,"__prokop_filter_names":["x"]},"password":"private-sentinel","tag":"A"}]}' >"$right"
 equal 0
 validate 0
 sed -i 's/"tag":"A"/"tag":"renamed"/' "$right"
 equal 1
-equal 0 0 without-names
+equal 0 without-names
 sed -i 's/"A","B"/"B","A"/' "$right"
-equal 1 0 without-names
+equal 1 without-names
 sed 's/private-sentinel/new-password/' "$left" >"$right"
-equal 1 0 without-names
+equal 1 without-names
 echo '{"outbounds":[{"x":1},{"x":1}]}' >"$left"
 echo '{"outbounds":[{"x":1}]}' >"$right"
 equal 1
@@ -79,8 +54,8 @@ echo '{"outbounds":[{"n":1.0}]}' >"$left"
 echo '{"outbounds":[{"n":1}]}' >"$right"
 equal 1
 echo '{"outbounds":[{"tag":"private-sentinel"},' >"$right"
-validate 1 3
-equal 1 3
+validate 1
+equal 1
 
 # The old feed supplies aliases, the provider must not inject its own.
 cat >"$left" <<'JSON'
@@ -95,41 +70,8 @@ cat >"$right" <<'JSON'
  {"type":"vless","server":"a.example","uuid":"different","__prokop_filter_names":["Injected"],"tag":"A"},
  {"type":"urltest","server":"a.example","tag":"Group","__prokop_filter_names":["Injected"]}]}
 JSON
-preserve() {
-    PROKOP_RUST_CORE="$1" ucode -L "$lib" -e '
-    if (!require("subscription.filter_identity").preserve_file(ARGV[0],ARGV[1])) exit(1);
-    ' "$2" "$3"
-}
-: >"$TRACE"
-cp "$right" "$tmp/ref"
-cp "$right" "$tmp/out"
-preserve off "$left" "$tmp/ref"
-preserve "$tmp/worker" "$left" "$tmp/out"
-cmp "$tmp/ref" "$tmp/out"
-[[ $(cat "$TRACE") == aliases-v1:0 ]]
-[[ $(stat -c %a "$tmp/out") == 600 ]]
+"$CORE" aliases-v1 "$right" "$left" |jq -e '.feed' >"$tmp/out"
 jq -e '.outbounds[0].__prokop_filter_names==["First","A","Old name","B"] and
   (.outbounds[1:]|all(has("__prokop_filter_names")|not))' "$tmp/out" >/dev/null
-: >"$TRACE"
-preserve "$tmp/worker" "$tmp/missing" "$right"
-[[ $(cat "$TRACE") == aliases-v1:0 ]]
-if grep -q Injected "$right"; then exit 1; fi
-
-# Wrong operation, wrong types, and a valid answer followed by a crash.
-echo '{"outbounds":[{"server":"node.example"}]}' >"$right"
-cp "$right" "$left"
-cat >"$tmp/worker" <<'SH'
-#!/bin/sh
-# Exercise the standalone v1 protocol of a pre-router worker.
-[ "$1" != router-v1 ] || exit 2
-echo called >>"$TRACE"
-echo "$REPLY"
-exit "$RC"
-SH
-export RC=0 REPLY='{"version":1,"kind":"validate","valid":"false"}'
-check called 0 validate-subscription "$right"
-export REPLY='{"version":1,"kind":"validate","equal":false}'
-check called 0 runtime-outbounds-equal "$left" "$right"
-export REPLY='{"version":1,"kind":"compare","equal":false}' RC=1
-check called 0 runtime-outbounds-equal "$left" "$right"
-echo 'Rust/ucode subscriptions: PASS'
+"$CORE" aliases-v1 "$right" | jq -e '.feed.outbounds|all(has("__prokop_filter_names")|not)' >/dev/null
+echo 'Native feed comparison and alias checks passed'

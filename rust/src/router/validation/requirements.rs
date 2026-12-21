@@ -54,20 +54,44 @@ fn probe() -> Option<String> {
         .ok()?;
     Some(out)
 }
+// Older indexes use "version:arch". apk-tools v3 separates the fields
+// with spaces. Match the package and the numeric release suffix exactly.
+fn apk_version(line: &str) -> Option<String> {
+    let package = line.split_ascii_whitespace().next()?.split(':').next()?;
+    let body = package.strip_prefix("sing-box-")?;
+    let body = body
+        .strip_prefix("tiny-")
+        .or_else(|| body.strip_prefix("extended-"))
+        .unwrap_or(body);
+    let (version, release) = body.rsplit_once("-r")?;
+    (digits(release) && version.as_bytes().first().is_some_and(u8::is_ascii_digit))
+        .then(|| version.replace('_', "-"))
+}
+
+#[test]
+fn apk_sing_box_formats() {
+    let line="sing-box-1.13.21-r2 aarch64_cortex-a53 {feeds/packages/net/sing-box} (GPL-3.0-or-later) [installed]";
+    assert_eq!(apk_version(line).as_deref(), Some("1.13.21"));
+    assert_eq!(
+        apk_version("sing-box-tiny-1.12.0_beta2-r3:x86_64").as_deref(),
+        Some("1.12.0-beta2")
+    );
+    for bad in [
+        "sing-box-docs-1.13.21-r2",
+        "sing-box-1.12-r",
+        "sing-box-1.12-r1x",
+        "other-1.13.21-r1",
+    ] {
+        assert_eq!(apk_version(bad), None);
+    }
+}
 fn installed() -> String {
     if which("apk").is_some() {
-        for line in output("apk", &["list", "--installed"]).lines() {
-            if let Some((version, _)) = line
-                .strip_prefix("sing-box-")
-                .and_then(|v| v.split_once(':'))
-                .and_then(|(v, _)| v.rsplit_once("-r"))
-                .filter(|(v, r)| digits(r) && !v.contains(char::is_whitespace))
-            {
-                return version
-                    .strip_prefix("tiny-")
-                    .unwrap_or(version)
-                    .replace('_', "-");
-            }
+        if let Some(version) = output("apk", &["list", "--installed"])
+            .lines()
+            .find_map(apk_version)
+        {
+            return version;
         }
     }
     let out = output("opkg", &["list-installed", "sing-box"]);

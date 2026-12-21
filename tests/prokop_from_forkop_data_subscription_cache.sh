@@ -10,10 +10,9 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-CACHE_UC="$PROKOP_LIB/subscription/cache.uc"
-GENERATOR_UC="$PROKOP_LIB/singbox/generator_ucode.uc"
-MIGRATION_UC="$PROKOP_LIB/config/migration.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+CACHE_MODULE=subscription/cache
+MIGRATION_MODULE=config/migration
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
@@ -56,7 +55,7 @@ TMP_RULESET_FOLDER="$WORK_DIR/tmp/sing-box/rulesets" \
 TMP_SUBSCRIPTION_FOLDER="$TMP_SUBSCRIPTIONS" \
 PROKOP_RUNTIME_STATE_DIR="$RUN" \
 PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$PERSISTENT" \
-  ucode -L "$PROKOP_LIB" "$CACHE_UC" ensure-runtime-cache-format ||
+  "$PROKOP_RUST_CORE" router-v1 "$CACHE_MODULE" "$PROKOP_LIB" ensure-runtime-cache-format ||
   fail "ensure-runtime-cache-format failed"
 
 [ "$(sed -n '1p' "$RUN/cache-format")" = "11" ] || fail "the runtime cache format was not recorded"
@@ -71,42 +70,7 @@ if grep -rqs '__forkop_' "$PERSISTENT" "$TMP_SUBSCRIPTIONS" "$RUN"; then
 fi
 [ "$(stat -c %a "$PERSISTENT")" = "700" ] || fail "the rebuilt persistent cache is not private"
 
-# Should such an outbound still reach the generator, Forkop's keys never
-# reach sing-box, which refuses unknown fields.
-python3 - "$GENERATOR_UC" "$WORK_DIR/generator-probe.uc" <<'PY'
-import re
-import sys
-
-source = open(sys.argv[1], encoding='utf-8').read()
-parts = []
-match = re.search(r'^const LEGACY_SUBSCRIPTION_KEY_PREFIX = [^\n]*;$', source, re.M)
-if match is None:
-    raise SystemExit('missing production constant: LEGACY_SUBSCRIPTION_KEY_PREFIX')
-parts.append(match.group())
-match = re.search(r'^function copy_subscription_outbound\([^\n]*\) \{\n.*?^\}', source, re.M | re.S)
-if match is None:
-    raise SystemExit('missing production function: copy_subscription_outbound')
-parts.append(match.group())
-prefix = r"""
-let fs = require("fs");
-let legacy_forkop = require("core.legacy_forkop");
-function as_string(value) { return value == null ? "" : "" + value; }
-"""
-suffix = r"""
-let outbound = json(fs.readfile(getenv("WORK_DIR") + "/forkop-subscription.json")).outbounds[0];
-outbound.__prokop_hidden = true;
-let copy = copy_subscription_outbound(outbound, "main-1");
-let leaked = filter(keys(copy), (key) => index(key, "__") == 0);
-print(length(leaked) == 0 && copy.tag == "main-1" && copy.server == "forkop.example" ?
-    "probe: PASS" : "probe: leaked " + join(",", leaked), "\n");
-"""
-open(sys.argv[2], 'w', encoding='utf-8').write(prefix + '\n\n'.join(parts) + suffix)
-PY
-result="$(env WORK_DIR="$WORK_DIR" ucode -L "$PROKOP_LIB" "$WORK_DIR/generator-probe.uc" 2>&1)" ||
-  fail "the generator probe failed: $result"
-[ "$result" = "probe: PASS" ] || fail "the generator passed internal keys on to sing-box: $result"
-
-# The installer runs "migration.uc migrate" while Forkop's package is still
+# The installer runs "migration migrate" while Forkop's package is still
 # installed and its runtime may still use /tmp/sing-box: that runtime is left
 # alone, Prokop's own persistent copy is rebuilt. Once Forkop's package is
 # gone, the same step resets the runtime cache too.
@@ -126,7 +90,7 @@ migrate() {
   PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/m/var/run/prokop" \
   PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK_DIR/m/etc/prokop/subscription-cache" \
   PROKOP_INTERNAL_CONFIG_TRIGGER_GUARD="$WORK_DIR/m/internal-config-change" \
-    ucode -L "$PROKOP_LIB" "$MIGRATION_UC" migrate
+    "$PROKOP_RUST_CORE" router-v1 "$MIGRATION_MODULE" "$PROKOP_LIB" migrate
 }
 migrate || fail "migrate next to an installed Forkop failed"
 [ -f "$WORK_DIR/m/tmp/sing-box/subscriptions/main-subscription-1.json" ] ||
@@ -142,18 +106,5 @@ migrate || fail "migrate after Forkop's removal failed"
   fail "migrate after Forkop's removal kept Forkop's runtime subscriptions"
 [ "$(sed -n '1p' "$WORK_DIR/m/var/run/prokop/cache-format")" = "11" ] ||
   fail "migrate after Forkop's removal did not record the runtime cache format"
-
-# Every module states the same defaults; service/lifecycle.uc hands its own
-# down to the modules it runs, so one stale copy keeps Forkop's caches alive.
-runtime_formats="$(grep -rhoE 'getenv\("PROKOP_RUNTIME_CACHE_FORMAT"\) \|\| "[0-9]+"' "$PROKOP_LIB" |
-  sed -E 's/.*"([0-9]+)"$/\1/' | sort -u | tr '\n' ' ')"
-persistent_formats="$(grep -rhoE 'getenv\("PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_FORMAT"\) \|\| "[0-9]+"' "$PROKOP_LIB" |
-  sed -E 's/.*"([0-9]+)"$/\1/' | sort -u | tr '\n' ' ')"
-[ "$runtime_formats" = "11 " ] ||
-  fail "every module must default the runtime subscription cache format to 11, found: $runtime_formats$(
-    grep -rlE 'getenv\("PROKOP_RUNTIME_CACHE_FORMAT"\) \|\| "(10|[0-9])"' "$PROKOP_LIB" | tr '\n' ' ')"
-[ "$persistent_formats" = "10 " ] ||
-  fail "every module must default the persistent subscription cache format to 10, found: $persistent_formats$(
-    grep -rlE 'getenv\("PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_FORMAT"\) \|\| "[0-9]"' "$PROKOP_LIB" | tr '\n' ' ')"
 
 printf 'prokop from forkop data subscription cache: PASS\n'

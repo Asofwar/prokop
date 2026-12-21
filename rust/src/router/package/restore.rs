@@ -111,9 +111,7 @@ impl Package<'_> {
             "/var/run/prokop/component-update-check.timestamp",
         ));
         self.legacy_cleanup();
-        if self.router.standalone() || exists(&self.kill) {
-            self.call(&self.kill, &["postinst"]);
-        }
+        self.call(&self.kill, &["postinst"]);
         if self.router.has_module("components/action")
             && !self.call("components/action", &["reconcile-zapret-manager-launchers"])
         {

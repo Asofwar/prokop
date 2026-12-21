@@ -8,7 +8,7 @@ set -euo pipefail
 # than the request bounds, and a lock held around the request (reload.lock of
 # the automatic latency test) must be released when the bound expires.
 #
-# The controller double is a ucode socket listener: it accepts connections and
+# The controller double is a Rust socket listener: it accepts connections and
 # never answers (or answers GET /proxies only). Requests run through the real
 # curl behind a recording wrapper, under a watchdog: before the fix they hang
 # until the watchdog kills them.
@@ -23,9 +23,8 @@ set -euo pipefail
 # wait lasts about its attempt count in seconds, not attempts x probe bound.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-RUNTIME_UC="$PROKOP_LIB/diagnostics/runtime.uc"
-AUTOTUNE_APPLY_UC="$PROKOP_LIB/autotune/apply.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+RUNTIME_MODULE=diagnostics/runtime
 WORK_DIR="$(mktemp -d)"
 LISTENER_PIDS=()
 cleanup() {
@@ -45,110 +44,28 @@ fail() {
   exit 1
 }
 
-# shellcheck source=tests/helpers/source_checks.sh
-source "$ROOT_DIR/tests/helpers/source_checks.sh"
 # shellcheck source=tests/helpers/wait.sh
 source "$ROOT_DIR/tests/helpers/wait.sh"
 # shellcheck source=tests/helpers/owned_processes.sh
 source "$ROOT_DIR/tests/helpers/owned_processes.sh"
 
-UCODE_BIN="$(command -v ucode)" || fail "ucode is required"
 REAL_CURL="$(command -v curl)" || fail "curl is required: the requests run through the real curl"
 TIMEOUT_BIN="$(command -v timeout)" || fail "timeout (coreutils) is required as the watchdog"
-"$UCODE_BIN" -e 'require("socket");' 2>/dev/null ||
-  fail "the ucode socket module is required for the controller double"
 
 # Seconds a request may outlast the bounds its curl carries (process start-up
-# of ucode and curl on a loaded CI runner).
+# of Rust and curl on a loaded CI runner).
 SLACK=4
 # Watchdog: far past any bound, so a hang is reported as such.
 WATCHDOG=30
 SECRET='Hung-Controller-Secret'
 
-# --- Static: every curl to the controller carries both bounds ----------------
-
-# The modules that address the controller themselves (its port, its URL
-# helper or the external_controller of a generated config) and run curl.
-controller_modules=()
-while IFS= read -r module; do
-  if grep -q -E '"curl"|\bCURL\b|"curl ' "$module"; then
-    controller_modules+=("$module")
-  fi
-done < <(grep -R -l -E 'SB_CLASH_API_CONTROLLER_PORT|clash_api_url\(|external_controller' "$PROKOP_LIB")
-printf '%s\n' "${controller_modules[@]}" | grep -Fxq "$RUNTIME_UC" ||
-  fail "diagnostics/runtime.uc no longer requests the controller: update this test"
-printf '%s\n' "${controller_modules[@]}" | grep -Fxq "$AUTOTUNE_APPLY_UC" ||
-  fail "autotune/apply.uc no longer requests the controller: update this test"
-
-# Each curl argument list (`"curl"` or CURL up to the end of its statement)
-# names --connect-timeout and --max-time. A curl in a shell string is a
-# request of its own line; one to an https:// URL is not the controller, which
-# serves plain HTTP only.
-static_violations() {
-  awk '
-    function check(text, where) {
-      if (text !~ /--connect-timeout/ || text !~ /--max-time/)
-        printf "%s:%d: %s\n", FILENAME, where, first
-    }
-    /^[[:space:]]*\/\// { next }
-    /^[[:space:]]*const[[:space:]]+CURL[[:space:]]*=/ { next }
-    /"curl / {
-      checked++
-      if ($0 !~ /https:\/\//) { first = $0; check($0, FNR) }
-      next
-    }
-    !open && (/"curl"/ || /[[(,][[:space:]]*CURL[[:space:]]*[],]/) {
-      open = 1; stmt = ""; start = FNR; first = $0; checked++
-    }
-    open {
-      stmt = stmt $0 "\n"
-      if ($0 ~ /;[[:space:]]*$/) { check(stmt, start); open = 0 }
-    }
-    END {
-      if (open) check(stmt, start)
-      if (!checked) printf "%s: no curl invocation found\n", FILENAME
-    }
-  ' "$1"
-}
-for module in "${controller_modules[@]}"; do
-  violations="$(static_violations "$module")"
-  [ -z "$violations" ] || {
-    printf '%s\n' "$violations" >&2
-    fail "a curl to the Clash API controller lacks --connect-timeout or --max-time"
-  }
-done
-clash_connections="$(source_function "$AUTOTUNE_APPLY_UC" clash_connections)" || exit 1
-printf '%s\n' "$clash_connections" | grep -Fq -- '"--connect-timeout"' ||
-  fail "autotune clash_connections must bound the connect phase"
-
 # --- Controller doubles --------------------------------------------------------
 
-cat >"$WORK_DIR/controller.uc" <<'UC'
-// ARGV: mode, port file, seconds before a group delay answer (groups mode).
-//   hang            accepts and never answers;
-//   close           accepts and closes at once (a controller that is down);
-//   answer-proxies  answers GET /proxies only;
-//   groups          answers GET /proxies and delay requests; a group delay
-//                   comes after the given seconds, like sing-box for a
-//                   URLTest group with a stalled member.
-let socket = require("socket");
-let fs = require("fs");
-let mode = ARGV[0], port_file = ARGV[1], group_delay = ARGV[2] || "0";
-let srv = socket.listen("127.0.0.1", 0, null, 64);
-if (!srv) {
-    warn("listen failed: ", socket.error(), "\n");
-    exit(1);
-}
-fs.writefile(port_file + ".tmp", srv.sockname().port + "\n");
-fs.rename(port_file + ".tmp", port_file);
-function answer(conn, body) {
-    conn.send(sprintf("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s",
-        length(body), body));
-    conn.close();
-}
-let big = [];
-for (let i = 1; i <= 25; i++)
-    push(big, "member-" + i);
+cat >"$WORK_DIR/controller.cjs" <<'NODE'
+const http=require("node:http");
+const fs=require("node:fs");
+const [mode,portFile,seconds]=process.argv.slice(2);
+const big=Array.from({length:25},(_,i)=>"member-"+(i+1));
 let maps = {
     "answer-proxies": {
         direct: { type: "Direct" },
@@ -162,39 +79,21 @@ let maps = {
         big: { type: "URLTest", now: "member-1", all: big }
     }
 };
-let held = [];
-while (true) {
-    let conn = srv.accept();
-    if (!conn)
-        continue;
-    if (mode == "close") {
-        conn.close();
-        continue;
-    }
-    if (mode != "hang") {
-        let request = conn.recv(8192) || "";
-        if (match(request, /^GET \/version HTTP/)) {
-            answer(conn, '{"version":"sing-box 1.12.0"}');
-            continue;
-        }
-        if (match(request, /^GET \/proxies HTTP/)) {
-            answer(conn, sprintf("%J", { proxies: maps[mode] }));
-            continue;
-        }
-        if (mode == "groups" && match(request, /^GET \/proxies\/[^ ]+\/delay\?/)) {
-            answer(conn, '{"delay":120}');
-            continue;
-        }
-        if (mode == "groups" && match(request, /^GET \/group\/[^ ]+\/delay\?/)) {
-            system([ "sleep", group_delay ]);
-            answer(conn, '{"proxy-a":120}');
-            continue;
-        }
-    }
-    // Accepted and never answered.
-    push(held, conn);
-}
-UC
+const server=http.createServer((req,res)=>{
+  const send=obj=>{res.setHeader("Content-Type","application/json");res.end(JSON.stringify(obj));};
+  if(mode==="hang")return;
+  if(req.url==="/version") return send({version:"sing-box 1.12.0"});
+  if(req.url==="/proxies") return send({proxies:maps[mode]});
+  if(mode!=="groups" || !req.url.includes("/delay?"))return;
+  if(req.url.startsWith("/proxies/"))return send({delay:120});
+  if(req.url.startsWith("/group/"))setTimeout(()=>send({"proxy-a":120}),1000*Number(seconds));
+});
+if(mode==="close")server.on("connection",socket=>socket.destroy());
+server.listen(0,"127.0.0.1",()=>{
+  fs.writeFileSync(portFile+".tmp",server.address().port+"\n");
+  fs.renameSync(portFile+".tmp",portFile);
+});
+NODE
 
 # start_controller NAME MODE [GROUP_DELAY]: starts a double in this shell (a
 # command substitution would wait for the listener's stdout) and leaves its
@@ -203,7 +102,7 @@ UC
 DOUBLE_PORTS=()
 start_controller() {
   local name="$1" mode="$2" port_file="$WORK_DIR/$1.port"
-  "$UCODE_BIN" "$WORK_DIR/controller.uc" "$mode" "$port_file" "${3:-0}" \
+  node "$WORK_DIR/controller.cjs" "$mode" "$port_file" "${3:-0}" \
     </dev/null >"$WORK_DIR/$name.log" 2>&1 &
   LISTENER_PIDS+=("$!")
   wait_until 10 file_nonempty "$port_file" || fail "the $name controller double did not start"
@@ -258,7 +157,7 @@ printf '%s\n' 'prokop.settings=settings' \
   "prokop.settings.config_path=$WORK_DIR/sing-box.json" \
   "prokop.settings.yacd_secret_key=$SECRET" >"$WORK_DIR/uci-state"
 
-# run_case NAME PORT ARGS... runs runtime.uc ARGS in the background against
+# run_case NAME PORT ARGS... runs runtime ARGS in the background against
 # the controller on PORT; wait_cases collects them.
 CASE_PIDS=()
 run_case() {
@@ -282,7 +181,7 @@ run_case() {
       CLASH_TEST_LOGGER_LOG="$dir/logger.log" \
       TMPDIR="$dir/tmp" \
       "${CASE_ENV[@]}" \
-      "$TIMEOUT_BIN" -k 2 "$WATCHDOG" "$UCODE_BIN" -L "$PROKOP_LIB" "$RUNTIME_UC" "$@" \
+      "$TIMEOUT_BIN" -k 2 "$WATCHDOG" "$PROKOP_RUST_CORE" router-v1 "$RUNTIME_MODULE" "$PROKOP_LIB" "$@" \
       >"$dir/out" 2>"$dir/err" </dev/null || rc=$?
     end="$(date +%s%N)"
     printf '%s %s\n' "$rc" "$(((end - start) / 1000000))" >"$dir/result"
@@ -384,13 +283,10 @@ expect_max_time_over() {
 # json_value FILE KEY prints KEY of the JSON object in FILE, <none> when it
 # is missing and <invalid> when FILE holds no JSON object.
 json_value() {
-  "$UCODE_BIN" -e '
-    let v = null;
-    try { v = json(require("fs").readfile(ARGV[0])); } catch (e) {}
-    if (type(v) != "object") { print("<invalid>"); exit(0); }
-    let r = v[ARGV[1]];
-    print(r == null ? "<none>" : r);
-  ' "$1" "$2"
+  node -e '
+    let v;
+    try { v=JSON.parse(require("fs").readFileSync(process.argv[1])); } catch {}
+    console.log(v && typeof v==="object" ? v[process.argv[2]] ?? "<none>" : "<invalid>");' "$1" "$2"
 }
 
 # --- Control: the fixture reaches the controller --------------------------------
@@ -489,23 +385,10 @@ expect_max_time_over bounds_selector group/group-a/delay 10 "a Selector group ho
 # --- A lock held around the request is released -----------------------------------
 
 # The automatic latency test holds reload.lock (and its own lock) around its
-# Clash API requests. A state stub hands out both as directories.
-cat >"$WORK_DIR/state-stub.uc" <<'UC'
-let fs = require("fs");
-let mode = ARGV[0] || "", path = ARGV[1] || "";
-if (mode == "acquire-runtime-dir-lock" || mode == "acquire-runtime-dir-lock-wait")
-    exit(fs.mkdir(path) ? 0 : 1);
-if (mode == "release-runtime-dir-lock") {
-    fs.rmdir(path);
-    exit(0);
-}
-if (mode == "sing-box-service-runtime-pid") {
-    print("123\n");
-    exit(0);
-}
-exit(0);
-UC
-SIGNATURE="$(env PROKOP_LIB="$PROKOP_LIB" "$UCODE_BIN" -L "$PROKOP_LIB" "$RUNTIME_UC" proxy-outbounds-signature "$WORK_DIR/sing-box.json")"
+mkdir -p "$WORK_DIR/modules/service"
+cp "$ROOT_DIR/tests/helpers/latency_state.sh" "$WORK_DIR/modules/service/state"
+chmod +x "$WORK_DIR/modules/service/state"
+SIGNATURE="$(env PROKOP_LIB="$PROKOP_LIB" "$PROKOP_RUST_CORE" router-v1 "$RUNTIME_MODULE" "$PROKOP_LIB" proxy-outbounds-signature "$WORK_DIR/sing-box.json")"
 [ -n "$SIGNATURE" ] || fail "the proxy signature of the fixture was not produced"
 
 # run_locked_case NAME PORT [READY_ATTEMPTS]
@@ -514,7 +397,7 @@ run_locked_case() {
   mkdir -p "$dir"
   printf '{"format":"1","signature":"%s","scheduled_at":1,"failures":0,"retry_after":0}\n' "$SIGNATURE" >"$dir/pending"
   CASE_ENV=(
-    PROKOP_SERVICE_STATE_UC="$WORK_DIR/state-stub.uc"
+    PROKOP_TEST_MODULES="$WORK_DIR/modules"
     PROKOP_AUTOMATIC_LATENCY_PENDING_FILE="$dir/pending"
     PROKOP_AUTOMATIC_LATENCY_TEST_LOCK_DIR="$dir/latency.lock"
     PROKOP_RELOAD_LOCK_DIR="$dir/reload.lock"

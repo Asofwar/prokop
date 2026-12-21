@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Rule-list targets (autotune/lists.uc): a local sing-box rule set measured
+# Rule-list targets (autotune/lists): a local sing-box rule set measured
 # through a deterministic sample of its domains. Keywords and regexes are
 # skipped, a domain without an address at the target's resolver gives its
 # slot to the next one, pinned domains replace the sample, a binary list is

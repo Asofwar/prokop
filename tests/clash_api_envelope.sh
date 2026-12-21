@@ -17,8 +17,8 @@ set -euo pipefail
 # marker is removed); only a run the controller did not answer is retried.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-RUNTIME_UC="$PROKOP_LIB/diagnostics/runtime.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+RUNTIME_MODULE=diagnostics/runtime
 WORK="$(mktemp -d)"
 cleanup() {
   [ -n "${KEEP_WORK:-}" ] || rm -rf "${WORK:?}"
@@ -30,7 +30,6 @@ fail() {
   exit 1
 }
 
-command -v ucode >/dev/null || fail "ucode is required"
 command -v node >/dev/null || fail "node is required"
 
 FAKE_DIR="${WORK:?}/answers"
@@ -82,7 +81,7 @@ no_answer() {
 # clash ACTION ARG...: runs the action, leaves stdout in OUT and rc in RC.
 clash() {
   set +e
-  OUT="$(ucode -L "$PROKOP_LIB" "$RUNTIME_UC" clash-api "$@" 2>/dev/null)"
+  OUT="$("$PROKOP_RUST_CORE" router-v1 "$RUNTIME_MODULE" "$PROKOP_LIB" clash-api "$@" 2>/dev/null)"
   RC=$?
   set -e
 }
@@ -164,11 +163,11 @@ expect_ok "get_proxy_latency" 'value.delay === 42'
 grep -F 'proxies/proxy-a/delay' "$FAKE_CURL_LOG" | tail -n1 | grep -Fq 'url=https://latency.example/generate_204' ||
   fail "get_proxy_latency without a URL must test the configured latency_test_url"
 
-# priority.uc passes its own health URL as the third argument.
+# priority passes its own health URL as the third argument.
 clash get_proxy_latency proxy-a 2000 https://health.example/check
 expect_ok "get_proxy_latency with a URL"
 grep -F 'proxies/proxy-a/delay' "$FAKE_CURL_LOG" | tail -n1 | grep -Fq 'url=https://health.example/check' ||
-  fail "get_proxy_latency must keep its URL argument (singbox/priority.uc)"
+  fail "get_proxy_latency must keep its URL argument (singbox/priority)"
 
 answer proxies_proxy-a_delay '{"message":"An error occurred in the delay test"}'
 clash get_proxy_latency proxy-a 5000
@@ -289,10 +288,10 @@ clash no_such_action
 expect_failure "an unknown action" invalid_input 'Array.isArray(value.available)'
 
 # --- the dashboard latency job end to end (UC-033) -----------------------------
-# service/ui.uc latency-worker -> /usr/bin/prokop clash_api -> runtime.uc.
+# service/ui latency-worker -> /usr/bin/prokop clash_api -> runtime.
 cat >"${WORK:?}/prokop" <<SH
 #!/bin/sh
-exec ucode "$ROOT_DIR/prokop/files/usr/bin/prokop" "\$@"
+exec "$PROKOP_RUST_CORE" cli "\$@"
 SH
 chmod +x "${WORK:?}/prokop"
 job_dir="${WORK:?}/ui-state/latency-actions"
@@ -302,7 +301,7 @@ run_latency_job() {
     "$1" "$2" >"$job"
   PROKOP_BIN="${WORK:?}/prokop" PROKOP_LATENCY_TEST_LOCK_DIR="${WORK:?}/latency.lock" \
   PROKOP_RUNTIME_STATE_DIR="${WORK:?}/run" \
-    ucode -L "$PROKOP_LIB" "$PROKOP_LIB/service/ui.uc" latency-worker "$job" "$1" "$2" 5000 ||
+    "$PROKOP_RUST_CORE" router-v1 service/ui "$PROKOP_LIB" latency-worker "$job" "$1" "$2" 5000 ||
     fail "latency-worker $1 exited non-zero"
   JOB="$job" node -e 'const v = JSON.parse(require("fs").readFileSync(process.env.JOB, "utf8"));
     if (v.running !== false) process.exit(1); process.stdout.write(String(v.success));'
@@ -327,37 +326,31 @@ answer proxies_proxy-a_delay '{"message":"An error occurred in the delay test"}'
   fail "a section latency test where no proxy measured a delay must end as failed"
 
 # --- the automatic latency test --------------------------------------------------
-# Only the lock and readiness answers of service/state.uc are modelled here.
+# Only the lock and readiness answers of service/state are modelled here.
 mkdir -p "${WORK:?}/latency-lib/service"
-ln -s "$PROKOP_LIB/core" "${WORK:?}/latency-lib/core"
-ln -s "$PROKOP_LIB/diagnostics" "${WORK:?}/latency-lib/diagnostics"
-ln -s "$PROKOP_LIB/singbox" "${WORK:?}/latency-lib/singbox"
-cat >"${WORK:?}/latency-lib/service/state.uc" <<'UC'
-if (ARGV[0] == "sing-box-service-runtime-pid") {
-    print("4242\n");
-    exit(0);
-}
-if (ARGV[0] == "single-ready-sing-box-runtime" ||
-    ARGV[0] == "acquire-runtime-dir-lock" ||
-    ARGV[0] == "acquire-runtime-dir-lock-wait" ||
-    ARGV[0] == "release-runtime-dir-lock")
-    exit(0);
-exit(64);
-UC
+cat >"${WORK:?}/latency-lib/service/state" <<'SH'
+#!/bin/sh
+case "$1" in
+  sing-box-service-runtime-pid) echo 4242 ;;
+  single-ready-sing-box-runtime|acquire-runtime-dir-lock|acquire-runtime-dir-lock-wait|release-runtime-dir-lock) exit 0 ;;
+  *) exit 64 ;;
+esac
+SH
+chmod +x "${WORK:?}/latency-lib/service/state"
 printf '%s\n' '{"outbounds":[{"type":"vless","tag":"proxy-a","server":"one.test"},{"type":"trojan","tag":"proxy-b","server":"two.test"}]}' >"${WORK:?}/config.json"
 printf 'prokop.settings.config_path=%s\n' "${WORK:?}/config.json" >>"$uci_state"
-signature="$(ucode -L "$PROKOP_LIB" "$RUNTIME_UC" proxy-outbounds-signature "${WORK:?}/config.json")"
+signature="$("$PROKOP_RUST_CORE" router-v1 "$RUNTIME_MODULE" "$PROKOP_LIB" proxy-outbounds-signature "${WORK:?}/config.json")"
 marker="${WORK:?}/automatic.pending"
 
 run_automatic() {
   printf '{"format":"1","signature":"%s"}\n' "$signature" >"$marker"
   set +e
-  PROKOP_LIB="${WORK:?}/latency-lib" \
+  PROKOP_TEST_MODULES="${WORK:?}/latency-lib" \
   PROKOP_AUTOMATIC_LATENCY_PENDING_FILE="$marker" \
   PROKOP_AUTOMATIC_LATENCY_TEST_LOCK_DIR="${WORK:?}/automatic.lock" \
   PROKOP_PENDING_RELOAD_FILE="${WORK:?}/reload.pending" \
   PROKOP_AUTOMATIC_LATENCY_BATCH_PAUSE=0 \
-    ucode -L "$ROOT_DIR/prokop/files/usr/lib" "$RUNTIME_UC" automatic-latency-test >/dev/null 2>&1
+    "$PROKOP_RUST_CORE" router-v1 "$RUNTIME_MODULE" "$ROOT_DIR/rust/src/router" automatic-latency-test >/dev/null 2>&1
   RC=$?
   set -e
 }

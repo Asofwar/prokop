@@ -1,47 +1,29 @@
 #!/usr/bin/env bash
-# The automatic entry point chooses one parser for the complete response.
+# Check complete-file parsing against the streaming protocol.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-export CORE TRACE
 CORE=$(realpath "${1:-rust/target/release/prokop-core}")
 test -x "$CORE"
-lib="$PWD/prokop/files/usr/lib"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-TRACE="$tmp/trace"
+lib="$tmp/lib"
+mkdir "$lib"
+export PROKOP_LIB="$lib"
 body="$tmp/body 'quoted'"
-cat >"$tmp/worker" <<'SH'
-#!/bin/sh
-# Exercise the standalone v1 protocol of a pre-router worker.
-[ "$1" != router-v1 ] || exit 2
-"$CORE" "$@"
-rc=$?
-echo "$1:$rc" >>"$TRACE"
-exit "$rc"
-SH
-chmod +x "$tmp/worker"
 check() {
-    local format=$1 mode=${2:-validated} expected=${3:-0} rc file action=normalize-content-validated
+    local format=$1 mode=${2:-validated} expected=${3:-0} rc action=normalize-content-validated
     case "$mode" in
         content) action=normalize-content ;;
         clash) action=normalize-clash-yaml ;;
     esac
-    rm -f "$tmp"/{old,new,router,trace}
-    for file in old new router; do
-        export PROKOP_RUST_CORE=off
-        if [[ $file == new ]]; then export PROKOP_RUST_CORE="$tmp/worker"; fi
-        if [[ $file == router ]]; then export PROKOP_RUST_CORE="$CORE"; fi
-        rc=0
-        ucode -L "$lib" "$lib/subscription/parser.uc" "$action" "$body" "$tmp/$file" || rc=$?
-        [[ $rc == "$expected" ]] || { echo "$format $action $file expected $expected got $rc" >&2; exit 1; }
-    done
-    [[ $(cat "$TRACE") == normalize-v1:0 ]] || { echo "$format used a partial parser: $(cat "$TRACE")" >&2; exit 1; }
+    rm -f "$tmp/result"
+    rc=0
+    "$CORE" router-v1 subscription/parser "$lib" "$action" "$body" "$tmp/result" || rc=$?
+    [[ $rc == "$expected" ]] || { echo "$format $action expected $expected got $rc" >&2; exit 1; }
     "$CORE" normalize-v1 "$mode" 16777216 "$body" >"$tmp/stream"
-    if [[ -f "$tmp/old" ]]; then
-        cmp "$tmp/old" "$tmp/new"
-        cmp "$tmp/old" "$tmp/router"
-        [[ $(stat -c %a "$tmp/new") == 600 ]]
-        node - "$tmp/old" "$tmp/stream" "$format" "$expected" <<'JS'
+    if [[ -f "$tmp/result" ]]; then
+        [[ $(stat -c %a "$tmp/result") == 600 ]]
+        node - "$tmp/result" "$tmp/stream" "$format" "$expected" <<'JS'
 const fs=require('fs'),assert=require('assert/strict');
 const [file,raw,format,rc]=process.argv.slice(2);
 const result=JSON.parse(fs.readFileSync(file));
@@ -52,10 +34,9 @@ assert.equal(result.format,format);
 assert.deepEqual(lines.map(line=>JSON.parse(line)),result.outbounds);
 JS
     else
-        test ! -e "$tmp/new"
+        test "$expected" != 0
     fi
 }
-
 cat >"$body" <<'JSON'
 {"outbounds":[
  {"type":"socks","tag":"local","server":"::1","server_port":1080},
@@ -115,7 +96,7 @@ cp "$body" "$tmp/source"
 { echo '['; cat "$tmp/source"; echo ','; cat "$tmp/source"; echo ']'; } >"$body"
 check sing-box-json
 # Compare all supported Clash protocols, including nested options and
-# both forms of quoting, without going through the compatibility parser.
+# both forms of quoting, including quoted fields.
 node <<'JS' >"$body"
 console.log("proxies:");
 const types=["ss","vmess","vless","trojan","tuic","anytls","hysteria2","socks5","bad"];
@@ -158,23 +139,18 @@ JS
 check sing-box-json
 
 # Standalone gzip extraction, used before reading provider metadata.
-: >"$TRACE"
-export PROKOP_RUST_CORE="$tmp/worker"
-action() { ucode -L "$lib" "$lib/subscription/parser.uc" try-decode-gzip-content "$body"; }
+action() { "$CORE" router-v1 subscription/parser "$lib" try-decode-gzip-content "$body"; }
 head -c 100000 /dev/zero >"$tmp/bytes"
 gzip -c "$tmp/bytes" >"$body"
 cp "$body" "$tmp/original"
 if PROKOP_SUBSCRIPTION_MAX_BYTES=99999 action 2>"$tmp/errors"; then exit 1; fi
 cmp "$body" "$tmp/original"
 grep -q 'unpacks to more than 99999 bytes' "$tmp/errors"
-grep -Fxq gunzip-v1:4 "$TRACE"
 PROKOP_SUBSCRIPTION_MAX_BYTES=100000 action
 cmp "$body" "$tmp/bytes"
-grep -Fxq gunzip-v1:0 "$TRACE"
 head -c -2 "$tmp/original" >"$body"
 cp "$body" "$tmp/truncated"
 if action; then exit 1; fi
 cmp "$body" "$tmp/truncated"
-grep -Fxq gunzip-v1:5 "$TRACE"
 test -z "$(find "$tmp" -name '*.gunzip.*' -print -quit)"
-echo 'Rust/ucode full subscription normalizer: PASS'
+echo 'Native full subscription normalizer: PASS'

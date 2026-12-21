@@ -69,7 +69,7 @@ source_refute_text() {
 
 # source_function FILE NAME
 # Prints the top-level function NAME of FILE, from the line starting with
-# `function NAME(` (ucode, JavaScript) or `NAME()` (shell) through the next
+# `function NAME(` (JavaScript) or `NAME()` (shell) through the next
 # line that is a lone `}`. Fails, printing nothing, when there is no such
 # function.
 source_function() {
@@ -101,11 +101,11 @@ source_between() {
 # source_shell_targets ROOT...
 # Prints the files a shell-symbol check reads. A ROOT that is a file is
 # printed as named, whatever its language: a file named to be checked is never
-# skipped, and the ucode entrypoint that replaced a shell script must not bring
-# its retired symbols back. In a ROOT that is a directory only the shell
+# skipped. Only the thin entry points and hooks should remain.
+# In a ROOT that is a directory only the shell
 # scripts are printed: files named *.sh and files whose first line is a sh,
 # ash, dash or bash interpreter line, such as init scripts, uci-defaults and
-# the libexec wrappers; the ucode modules beside them are left out.
+# the libexec wrappers; other resources are excluded.
 source_shell_targets() {
     source_require "$@"
     for source_shell_targets_root in "$@"; do

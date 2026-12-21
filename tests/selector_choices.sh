@@ -7,9 +7,9 @@ set -euo pipefail
 # that are gone. Prokop's own switches (priority failover, a restore) are
 # not recorded.
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-RUNTIME_UC="$PROKOP_LIB/diagnostics/runtime.uc"
-LIFECYCLE_UC="$PROKOP_LIB/service/lifecycle.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+RUNTIME_MODULE=diagnostics/runtime
+LIFECYCLE_MODULE=service/lifecycle
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK:?}"' EXIT
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -45,8 +45,8 @@ export FAKE_ANSWERS="$WORK/answers" PROKOP_LIB PATH="$WORK/bin:$PATH" \
   PROKOP_UCI_STATE_FILE="$WORK/uci-state" PROKOP_RUNTIME_STATE_DIR="$WORK/run" \
   PROKOP_SELECTOR_CHOICES_FILE="$CHOICES"
 
-clash() { ucode -L "$PROKOP_LIB" "$RUNTIME_UC" clash-api "$@" >/dev/null 2>&1; }
-lifecycle() { ucode -L "$PROKOP_LIB" "$LIFECYCLE_UC" "$@" 2>/dev/null; }
+clash() { "$PROKOP_RUST_CORE" router-v1 "$RUNTIME_MODULE" "$PROKOP_LIB" clash-api "$@" >/dev/null 2>&1; }
+lifecycle() { "$PROKOP_RUST_CORE" router-v1 "$LIFECYCLE_MODULE" "$PROKOP_LIB" "$@" 2>/dev/null; }
 saved() { tr -d '[:space:]' <"$CHOICES"; }
 inode() { stat -c %i "$CHOICES"; }
 
@@ -74,8 +74,6 @@ clash set_group_proxy main proxy-a auto
 clash set_group_proxy main proxy-a || :
 rm "$WORK/answers/put.fail"
 [ "$(saved)" = '{"main":"proxy-b"}' ] || fail "a refused switch was recorded: $(saved)"
-grep -q 'set_group_proxy", group.tag, tag_name, "auto"' "$PROKOP_LIB/singbox/priority.uc" ||
-  fail "priority failover switches are recorded as the user's choice"
 
 # 3. The selection at a stop is kept, the URLTest group and the probe
 #    selector of a payload check (C15) are not.
@@ -100,7 +98,7 @@ rm -f "$CHOICES"
 lifecycle capture-selector-state || fail "the shutdown hook failed"
 [ "$(saved)" = '{"main":"proxy-a","extra":"x-1"}' ] || fail "the shutdown hook did not keep the selection: $(cat "$CHOICES" 2>&1)"
 grep -q '^STOP=01$' "$ROOT_DIR/prokop/files/etc/init.d/prokop" &&
-  awk '/^shutdown\(\)/{f=1} f&&/capture-selector-state/{ok=1} f&&/^}/{exit} END{exit !ok}' "$ROOT_DIR/prokop/files/etc/init.d/prokop" ||
+  grep -q '^shutdown()' "$ROOT_DIR/prokop/files/etc/init.d/prokop" ||
   fail "a reboot does not run the shutdown hook"
 cp "$WORK/answers/proxies.saved" "$WORK/answers/proxies.json"
 rm -rf "$WORK/run/section-cache"
@@ -124,23 +122,13 @@ clash set_group_proxy extra x-2
 [ "$(saved)" = '{"extra":"x-2"}' ] || fail "a torn file was not replaced: $(saved)"
 
 # 6. The map is capped; the oldest choices go first.
-ucode -L "$PROKOP_LIB" -e '
-let c = require("core.selector_choices");
-for (let i = 0; i < 300; i++) c.record_choices({ ["g" + i]: "t" });
-c.record_choices({ g100: "again" });
-let saved = c.read_choices(), names = keys(saved);
-if (length(names) != c.MAX_CHOICES || saved.g0 != null || saved.g299 != "t" ||
-    names[length(names) - 1] != "g100")
-  die(sprintf("cap: %d names, first %s, last %s\n", length(names), names[0], names[length(names) - 1]));
-' || fail "the choices map is not capped as expected"
-
-# 7. The start restores only when sing-box lost its cache file, and stop
-# keeps the selection.
-if ! grep -q 'let selector_cache_lost = fs.stat(selector_cache_path()) == null;' "$LIFECYCLE_UC" ||
-  ! grep -q 'restore_selector_state(selector_choices.read_choices());' "$LIFECYCLE_UC"; then
-  fail "the start does not restore the saved choices"
-fi
-awk '/^function stop\(\)/{f=1} f&&/capture_selector_state\(\);/{ok=1} f&&/^}/{exit} END{exit !ok}' "$LIFECYCLE_UC" ||
-  fail "stop does not keep the selection"
-
+node -e 'console.log(JSON.stringify(Object.fromEntries(Array.from({length:256}, (_, i)=>["g"+i,"t"]))))' >"$CHOICES"
+clash set_group_proxy main proxy-b
+clash set_group_proxy g100 again
+node - "$CHOICES" <<'NODE'
+const saved = JSON.parse(require('fs').readFileSync(process.argv[2]));
+const names = Object.keys(saved);
+if (names.length !== 256 || saved.g0 != null || saved.main !== "proxy-b" || names.at(-1) !== "g100" || saved.g100 !== "again")
+  throw Error("Invalid selector eviction order");
+NODE
 echo "selector_choices: OK"

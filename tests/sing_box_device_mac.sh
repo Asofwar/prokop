@@ -8,7 +8,7 @@
 # clear message, and an unusable MAC (multicast) is refused too.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -44,7 +44,7 @@ JSON
 }
 
 generate() {
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/generator.uc" generate-config-fixture \
+  "$PROKOP_RUST_CORE" router-v1 singbox/generator "$PROKOP_LIB" generate-config-fixture \
     "$WORK_DIR/fixture.json" "$WORK_DIR/config.json" 192.168.1.1 0 1 '' "$1"
 }
 

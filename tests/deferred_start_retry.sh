@@ -15,14 +15,13 @@ set -euo pipefail
 #
 # The init script is the real one behind an rc.common stand-in that holds the
 # procd lock on fd 1000 like procd.sh (a nested init.d call reuses the lock
-# it inherits), service/initd.uc, service/ui.uc and the lock helpers are
+# it inherits), service/initd, service/ui and the lock helpers are
 # real; `prokop` is a double. The waits are scaled down: the start waits 2 s
 # for the lock, a deferred start is retried 1 s later.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 REAL_INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
-REAL_UCODE="$(command -v ucode)"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -61,7 +60,7 @@ printf 'prokop.settings=settings\n' >"$WORK_DIR/uci.state"
 
 export TMPDIR="$WORK_DIR/tmp"
 export PATH="$WORK_DIR/bin:$PATH"
-export TEST_WORK="$WORK_DIR" EVENTS REAL_INITD REAL_UCODE
+export TEST_WORK="$WORK_DIR" EVENTS REAL_INITD PROKOP_RUST_CORE
 export TEST_LIB="$LIB"
 export RC_PROCD_LOCK="$WORK_DIR/procd_prokop.lock"
 export RELOAD_LOCK="$WORK_DIR/run/prokop.reload.lock"
@@ -107,18 +106,18 @@ SH
 printf '#!/bin/sh\nexit 1\n' >"$WORK_DIR/bin/nft"
 printf '#!/bin/sh\nexit 0\n' >"$WORK_DIR/bin/ip"
 
-# `prokop` behind initd.uc: start brings the modelled runtime up (under its
+# `prokop` behind initd: start brings the modelled runtime up (under its
 # own reload.lock), stop takes it down.
 cat >"$WORK_DIR/bin/prokop" <<'SH'
 #!/bin/sh
 ev() { printf '%s\n' "$1" >>"$EVENTS"; }
 case "$1" in
   start)
-    owner="$(ucode -L "$TEST_LIB" "$TEST_LIB/service/state.uc" runtime-dir-lock-owner "$RELOAD_LOCK" || true)"
+    owner="$("$PROKOP_RUST_CORE" router-v1 service/state "$TEST_LIB" runtime-dir-lock-owner "$RELOAD_LOCK" || true)"
     cmd=""
     [ -z "$owner" ] || cmd="$(tr '\0' ' ' <"/proc/$owner/cmdline" 2>/dev/null || true)"
     case "$cmd" in
-      *"service/initd.uc start-service"*) ev "prokop start" ;;
+      *"router-v1 service/initd "*" start-service"*) ev "prokop start" ;;
       *) ev "prokop start (without reload.lock)" ;;
     esac
     # A case holds the start while it owns reload.lock.
@@ -160,7 +159,7 @@ initscript="$REAL_INITD"
 # shellcheck disable=SC1090
 . "$REAL_INITD"
 PROKOP_LIB="$TEST_LIB"
-PROKOP_INITD_UC="$TEST_LIB/service/initd.uc"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 case "$action" in
   start) start_service "$@"; service_started ;;
   stop) stop_service "$@" ;;
@@ -170,24 +169,25 @@ case "$action" in
 esac
 SH
 
-# service/ui.uc asks service/state.uc whether the runtime is stably running.
-cat >"$WORK_DIR/bin/ucode" <<'SH'
+# service/ui asks service/state whether the runtime is stably running.
+export PROKOP_TEST_DRIVER="$WORK_DIR/bin/peer"
+cat >"$WORK_DIR/bin/peer" <<'SH'
 #!/bin/sh
-case "${3:-}" in
-  */service/state.uc)
+case "${2:-}" in
+  service/state)
     if [ "${4:-}" = prokop-stably-running ]; then
       [ -e "$TEST_WORK/runtime.up" ]
       exit $?
     fi
     ;;
-  */dns/apply.uc | */diagnostics/health.uc) exit 0 ;;
+  dns/apply | diagnostics/health) exit 0 ;;
 esac
-exec "$REAL_UCODE" "$@"
+exec "$PROKOP_RUST_CORE" "$@"
 SH
 chmod +x "$WORK_DIR/bin/"* "$WORK_DIR/rc"
 }
 
-initd() { "$REAL_UCODE" -L "$LIB" "$LIB/service/initd.uc" "$@"; }
+initd() { "$PROKOP_RUST_CORE" router-v1 "service/initd" "$LIB" "$@"; }
 
 has_event() { grep -qx "$1" "$EVENTS" 2>/dev/null; }
 no_event() { ! grep -q "$1" "$EVENTS" 2>/dev/null; }
@@ -209,10 +209,10 @@ group_done() { ! pgrep -g "$1" >/dev/null 2>&1; }
 hold_reload_lock() {
   rm -f "$WORK_DIR/hold.gate" "$WORK_DIR/hold.acquired"
   start_actor sh -c '
-    ucode -L "$TEST_LIB" "$TEST_LIB/service/state.uc" acquire-runtime-dir-lock "$RELOAD_LOCK" "$$" || exit 1
+    "$PROKOP_RUST_CORE" router-v1 service/state "$TEST_LIB" acquire-runtime-dir-lock "$RELOAD_LOCK" "$$" || exit 1
     : >"$TEST_WORK/hold.acquired"
     while [ ! -e "$TEST_WORK/hold.gate" ]; do sleep 0.05; done
-    ucode -L "$TEST_LIB" "$TEST_LIB/service/state.uc" release-runtime-dir-lock "$RELOAD_LOCK" "$$"
+    "$PROKOP_RUST_CORE" router-v1 service/state "$TEST_LIB" release-runtime-dir-lock "$RELOAD_LOCK" "$$"
   '
   HOLDER="$LAST_ACTOR"
   wait_until 10 test -e "$WORK_DIR/hold.acquired" || fail "the lock holder did not get reload.lock"
@@ -248,12 +248,12 @@ retry_worker_running() {
 
 # Some part of a start of this test is still at work: an init.d call, a
 # scheduled retry, a detached start worker or a WAN-up handler. Other tests
-# run the same initd.uc: its processes are told apart by their state
+# run the same initd: its processes are told apart by their state
 # directory.
 start_work_running() {
   local pid
   pgrep -f "$WORK_DIR/(rc|bin/init)|$STATE_DIR/start-retry.pid" >/dev/null 2>&1 && return 0
-  for pid in $(pgrep -f 'service/initd.uc (start-service|retry-start-on-wan-up|handle-wan-up)' 2>/dev/null); do
+  for pid in $(pgrep -f 'service/initd (start-service|retry-start-on-wan-up|handle-wan-up)' 2>/dev/null); do
     tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | grep -qx "PROKOP_RUNTIME_STATE_DIR=$STATE_DIR" && return 0
   done
   return 1
@@ -400,7 +400,7 @@ started_once "start after an earlier stop"
 #    a failed recovery: it is retried as well.
 reset_case
 hold_reload_lock
-start_actor "$REAL_UCODE" -L "$LIB" "$LIB/service/initd.uc" start-service triggered >/dev/null 2>&1
+start_actor "$PROKOP_RUST_CORE" router-v1 "service/initd" "$LIB" start-service triggered >/dev/null 2>&1
 START_ACTOR="$LAST_ACTOR"
 wait_until 15 start_deferred || fail "the WAN-up retry did not give up waiting for reload.lock"
 logged 'recovery attempt failed' && fail "a deferred WAN-up retry was logged as a failed recovery"
@@ -418,7 +418,7 @@ cases_4() {
 reset_case
 : >"$WORK_DIR/start.hold"
 : >"$WORK_DIR/logger.hold"
-start_actor "$REAL_UCODE" -L "$LIB" "$LIB/service/initd.uc" start-service triggered >/dev/null 2>&1
+start_actor "$PROKOP_RUST_CORE" router-v1 "service/initd" "$LIB" start-service triggered >/dev/null 2>&1
 HOLDING_START="$LAST_ACTOR"
 wait_until 15 has_event "prokop start" || fail "the first start did not run"
 PROKOP_START_DEFERRED_RETRY_DELAY_SECONDS=30 launch_start
@@ -438,8 +438,8 @@ started_once "start deferred behind another start"
 reset_case
 hold_reload_lock
 rm -f "$WORK_DIR/wait.status"
-start_actor sh -c 'status=0; "$0" -L "$1" "$1/service/initd.uc" start-and-wait start "" 40 >"$2/wait.out" 2>&1 || status=$?; echo "$status" >"$2/wait.status"' \
-  "$REAL_UCODE" "$LIB" "$WORK_DIR"
+start_actor sh -c 'status=0; "$0" router-v1 service/initd "$1" start-and-wait start "" 40 >"$2/wait.out" 2>&1 || status=$?; echo "$status" >"$2/wait.status"' \
+  "$PROKOP_RUST_CORE" "$LIB" "$WORK_DIR"
 START_ACTOR="$LAST_ACTOR"
 deferred_result() { grep -qx 'status=deferred' "$STATE_DIR"/start-result.* 2>/dev/null; }
 wait_until 15 deferred_result || fail "the waiting caller was not told that the start was deferred"
@@ -454,8 +454,8 @@ started_once "start-and-wait"
 reset_case
 hold_reload_lock
 rm -f "$WORK_DIR/wait.status"
-start_actor sh -c 'status=0; "$0" -L "$1" "$1/service/initd.uc" start-and-wait start "" 40 >"$2/wait.out" 2>&1 || status=$?; echo "$status" >"$2/wait.status"' \
-  "$REAL_UCODE" "$LIB" "$WORK_DIR"
+start_actor sh -c 'status=0; "$0" router-v1 service/initd "$1" start-and-wait start "" 40 >"$2/wait.out" 2>&1 || status=$?; echo "$status" >"$2/wait.status"' \
+  "$PROKOP_RUST_CORE" "$LIB" "$WORK_DIR"
 START_ACTOR="$LAST_ACTOR"
 wait_until 15 deferred_result || fail "the waiting caller was not told that the start was deferred"
 start_actor "$PROKOP_SERVICE_INIT" stop
@@ -479,7 +479,7 @@ export PROKOP_UI_COMPONENT_ACTION_DIR="$PROKOP_UI_STATE_DIR/component-actions"
 export PROKOP_UI_SUBSCRIPTION_ACTION_DIR="$PROKOP_UI_STATE_DIR/subscription-actions"
 export PROKOP_UI_SERVICE_ACTION_SETTLE_SECONDS=1
 export PROKOP_UI_SERVICE_ACTION_TIMEOUT_SECONDS=40
-ui() { "$REAL_UCODE" -L "$LIB" "$LIB/service/ui.uc" "$@"; }
+ui() { "$PROKOP_RUST_CORE" router-v1 "service/ui" "$LIB" "$@"; }
 reset_case
 hold_reload_lock
 # The Start button: service_action_async launches the job worker.
@@ -508,7 +508,7 @@ started_once "UI start"
 reset_case
 hold_reload_lock
 started_json="$(PROKOP_UI_SERVICE_ACTION_TIMEOUT_SECONDS=4 env -u PROKOP_UI_ACTION_TRACKED \
-  "$REAL_UCODE" -L "$LIB" "$LIB/service/ui.uc" service-action-async start)" ||
+  "$PROKOP_RUST_CORE" router-v1 "service/ui" "$LIB" service-action-async start)" ||
   fail "the UI start was refused: $started_json"
 job="$(printf '%s\n' "$started_json" | sed -n 's/.*"job_id": *"\([^"]*\)".*/\1/p')"
 [ -n "$job" ] || fail "the UI start named no job: $started_json"

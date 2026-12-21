@@ -110,7 +110,7 @@ impl Provider<'_> {
             io::stdin().read_exact(&mut gate)?;
             require(gate == [1])?;
         }
-        let wrapper = process::foreground_pid(self.router, &self.module).to_string();
+        let wrapper = std::process::id().to_string();
         let owned = wrapper != my_pid();
         let parent = ticks(&wrapper);
         let alive = || {
@@ -246,5 +246,51 @@ impl Provider<'_> {
             self.cleanup_launch(&owners);
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn failed_provider_backs_off_until_stable() {
+        for (prior, age, next) in [
+            (0, 0, 5),
+            (5, 1, 10),
+            (160, 1, 300),
+            (300, 1, 300),
+            (300, 300, 5),
+        ] {
+            assert_eq!(backoff(prior, 5, age), next);
+        }
+    }
+
+    #[test]
+    fn trim_retains_the_inode_and_latest_complete_lines() {
+        use std::os::unix::fs::MetadataExt;
+        let path = env::temp_dir().join(format!(
+            "prokop-trim-{}-{}",
+            std::process::id(),
+            now().as_nanos()
+        ));
+        let log: String = (0..10_000)
+            .map(|i| format!("line {i:04} of the provider output\n"))
+            .collect();
+        let mut file = fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        file.write_all(log.as_bytes()).unwrap();
+        let ino = file.metadata().unwrap().ino();
+        trim_log(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        let after = fs::metadata(&path).unwrap().ino();
+        fs::remove_file(path).unwrap();
+        assert_eq!(after, ino);
+        assert!(text.len() <= 262144);
+        assert!(!text.contains("line 0000"));
+        assert!(text.ends_with("line 9999 of the provider output\n"));
+        assert!(text.lines().nth(1).unwrap().starts_with("line "));
     }
 }

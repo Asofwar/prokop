@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The DNS card of Diagnostics (diagnostics/runtime.uc check-dns-available)
+# The DNS card of Diagnostics (diagnostics/runtime check-dns-available)
 # decides whether the main DNS server needs the bootstrap server the way the
-# generated sing-box config does (singbox/dns.uc server_from_options: a
+# generated sing-box config does (singbox/dns server_from_options: a
 # domain_resolver only for a server host that is not an IP literal), with the
-# same URL parser (core/url.uc). The copy in core/helpers.uc took the text up
+# same URL parser (core/url). The copy in core/helpers took the text up
 # to the first colon as the host: an IPv6 main DNS server was "2606", so the
 # card wanted a bootstrap server and asked it for the name "2606" (UC-086).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK:?}"' EXIT HUP INT TERM
 
@@ -34,11 +34,9 @@ chmod 0755 "$WORK/bin/dig" "$WORK/bin/ip" "$WORK/bin/ubus"
 # generator_needs_bootstrap <dns_type> <server>: 1 when the generated main DNS
 # server resolves its host through the bootstrap server.
 generator_needs_bootstrap() {
-  ucode -L "$LIB" -e '
-    let dns = require("singbox.dns");
-    let server = dns.server_from_options("t", ARGV[0], ARGV[1], "");
-    print(server.domain_resolver != null ? "1" : "0", "\n");
-  ' -- "$1" "$2"
+  jq -n --arg kind "$1" --arg server "$2" '[{settings:{dns_type:$kind, dns_server:[$server], bootstrap_dns_server:["8.8.8.8"]}}]' >"$WORK/request.json"
+  "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" batch dns "$WORK/request.json" |
+    jq -r '.[0].servers[] | select(.tag=="dns-server") | if .domain_resolver then 1 else 0 end'
 }
 
 # diagnostics_check <name> <dns_type> <server>: runs the DNS card check;
@@ -52,7 +50,7 @@ diagnostics_check() {
     PROKOP_UCI_STATE_FILE="$WORK/$name.state" \
     PROKOP_DNS_FAILOVER_STATE_FILE="$WORK/$name.none.json" \
     PROKOP_RUNTIME_STATE_DIR="$WORK/$name.run" PROKOP_LIB="$LIB" \
-    ucode -L "$LIB" "$LIB/diagnostics/runtime.uc" check-dns-available >"$WORK/$name.json" 2>"$WORK/$name.err"
+    "$PROKOP_RUST_CORE" router-v1 diagnostics/runtime "$LIB" check-dns-available >"$WORK/$name.json" 2>"$WORK/$name.err"
 }
 
 json_field() {

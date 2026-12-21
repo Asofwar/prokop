@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { applyOutcomeView, applyResultView } from '../model';
 
 // Seeded property checks of the autotune status mapping (UC-156): every
-// status autotune/apply.uc and autoapply.outcome() report, and any status a
+// status autotune/apply and autoapply.outcome() report, and any status a
 // newer backend may add, maps to a view; only "applied" is shown as a
 // success, and an unfinished or unknown outcome always asks for attention.
 
@@ -22,7 +22,7 @@ function generator(seed: number): () => number {
   };
 }
 
-// Status and phase strings of autotune/apply.uc plan/apply/verify/observe
+// Status and phase strings of autotune/apply plan/apply/verify/observe
 // and of autoapply.outcome().
 const APPLY_STATUSES = [
   'not_applicable',

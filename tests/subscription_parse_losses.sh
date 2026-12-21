@@ -7,10 +7,10 @@ set -euo pipefail
 # splithttp name of XHTTP was lost; the uTLS fingerprints random and qq were
 # rewritten to chrome.
 #
-# subscription/parser.uc runs for real.
+# subscription/parser runs for real.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
@@ -20,7 +20,7 @@ fail() {
 }
 
 outbound() {
-  ucode -L "$LIB" "$LIB/subscription/parser.uc" share-link-outbound "$1" t
+  "$PROKOP_RUST_CORE" router-v1 subscription/parser "$LIB" share-link-outbound "$1" t
 }
 expect() { # expect <link> <jq filter> <value>
   local out got
@@ -63,7 +63,7 @@ proxies:
   - { name: WS node, type: vless, server: example.com, port: 443, uuid: $uuid, network: ws, tls: true, ws-opts: { path: /ws } }
   - { name: TCP node, type: trojan, server: example.com, port: 443, password: secret }
 YAML
-ucode -L "$LIB" "$LIB/subscription/parser.uc" normalize-clash-yaml "$WORK_DIR/clash.yaml" "$WORK_DIR/clash.json" ||
+"$PROKOP_RUST_CORE" router-v1 subscription/parser "$LIB" normalize-clash-yaml "$WORK_DIR/clash.yaml" "$WORK_DIR/clash.json" ||
   fail "the Clash YAML must be normalized"
 tags="$(jq -r '[.outbounds[].tag] | join(",")' "$WORK_DIR/clash.json")"
 [ "$tags" = "WS node,TCP node" ] || fail "Clash http node must be skipped, got tags '$tags'"
@@ -79,7 +79,7 @@ cat >"$WORK_DIR/xray.json" <<JSON
     "streamSettings": { "network": "splithttp", "splithttpSettings": { "path": "/sp" } } } ] }
 ]
 JSON
-ucode -L "$LIB" "$LIB/subscription/parser.uc" normalize-content "$WORK_DIR/xray.json" "$WORK_DIR/xray-out.json" ||
+"$PROKOP_RUST_CORE" router-v1 subscription/parser "$LIB" normalize-content "$WORK_DIR/xray.json" "$WORK_DIR/xray-out.json" ||
   fail "the Xray JSON must be normalized"
 jq -e '[.outbounds[] | select(.type == "vless")] | length == 1' "$WORK_DIR/xray-out.json" >/dev/null ||
   fail "the Xray kcp node must be skipped: $(cat "$WORK_DIR/xray-out.json")"

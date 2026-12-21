@@ -1,4 +1,4 @@
-//! File inputs of nft/apply.uc. Only validated elements enter a chunk.
+//! File inputs for nftables. Only validated elements enter a chunk.
 use super::{domain, ip, Error};
 use serde_json::{json, Value};
 use std::ffi::OsStr;

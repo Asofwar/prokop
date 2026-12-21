@@ -29,7 +29,7 @@ fn snapshot(router: &Router, fixture: &str) -> Result<Value> {
     router.data("network", json!({"updates":true,"fixture":fixture}))
 }
 fn module(router: &Router, name: &str, args: &[&str]) -> Command {
-    router.subcommand(name, args, router.installed())
+    router.module(name, args)
 }
 fn state(router: &Router, args: &[&str]) -> bool {
     silent(&mut module(router, STATE, args))

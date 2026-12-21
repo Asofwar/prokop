@@ -69,7 +69,7 @@ fn chunk_size(size: &OsString) -> Result<usize, Error> {
         .ok_or(Error::Usage)
 }
 
-// ucode writes exactly this many bytes through an anonymous pipe. Read
+// The caller writes exactly this many bytes through an anonymous pipe. Read
 // before writing any result, even if the input exceeds the pipe capacity.
 fn private_input(size: &OsString) -> Result<String, Error> {
     let size = size
@@ -86,7 +86,7 @@ fn private_input(size: &OsString) -> Result<String, Error> {
     Ok(input)
 }
 
-// ucode prints doubles with 14 significant digits. Integer-valued
+// The wire format uses doubles with 14 significant digits. Integer-valued
 // doubles keep ".0" so 1 and 1.0 remain distinct in a runtime signature.
 fn double_text(value: f64) -> String {
     let scientific = format!("{value:.13e}");
@@ -109,7 +109,7 @@ fn double_text(value: f64) -> String {
     result
 }
 
-// The ucode formatter puts spaces inside arrays and objects. Their exact
+// The public JSON format puts spaces inside arrays and objects. Their exact
 // spelling matters for generic patch-source sorting and diagnostic lines.
 fn write_json_text(out: &mut impl Write, v: &Value) -> io::Result<()> {
     match v {
@@ -303,6 +303,14 @@ fn run(args: &[OsString]) -> Result<(), Error> {
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.len() == 1 && args[0] == "--version" {
+        println!("prokop-core {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
+    #[cfg(unix)]
+    if args.first().is_some_and(|a| a == "install") {
+        return router::install(&args[1..]);
+    }
     #[cfg(unix)]
     if args.first().is_some_and(|a| a == "cli") {
         return router::cli::run(&args[1..]);
@@ -326,7 +334,7 @@ mod json_tests {
     use super::*;
 
     #[test]
-    fn writes_ucode_json_to_a_bounded_sink() {
+    fn writes_protocol_json_to_a_bounded_sink() {
         let value = serde_json::json!({"quote\"": [[], {}, null, true, 1, -0.0, 1.2345678901234567, "a\n\\б"]});
         let expected =
             r#"{ "quote\"": [ [ ], { }, null, true, 1, -0.0, 1.2345678901235, "a\n\\б" ] }"#;

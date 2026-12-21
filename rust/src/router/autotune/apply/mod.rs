@@ -168,7 +168,7 @@ impl Apply<'_> {
                 self.locked(args, started)
             }
             _ => return Err(invalid(
-                "Usage: autotune/apply.uc <plan|apply|verify|rollback|observe|confirm|status|path>",
+                "Usage: autotune/apply <plan|apply|verify|rollback|observe|confirm|status|path>",
             )),
         };
         Ok(r)

@@ -13,11 +13,11 @@ set -euo pipefail
 # another program set since is left as it is, and so is everything when the
 # record cannot be read. Health reports a loaded br_netfilter.
 #
-# The real nft/apply.uc and diagnostics/health.uc run against a fake
+# The real nft/apply and diagnostics/health run against a fake
 # /proc/sys (PROKOP_PROC_SYS_DIR); the host's is never read or written.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK:?}"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -43,7 +43,7 @@ printf '#!/bin/sh\necho "unexpected sysctl $*" >>"$SYSLOG"\nexit 1\n' >"$WORK/bi
 printf '#!/bin/sh\nexit 1\n' >"$WORK/bin/nft"
 chmod +x "$WORK/bin/"*
 
-nft_uc() { ucode -L "$LIB" "$LIB/nft/apply.uc" "$@"; }
+nft_uc() { "$PROKOP_RUST_CORE" router-v1 nft/apply "$LIB" "$@"; }
 start() { nft_uc ensure-bridge-netfilter-disabled || fail "start: turning off the hooks failed"; }
 stop() { nft_uc restore-bridge-netfilter || fail "stop: restoring the hooks failed"; }
 # hooks <iptables> <ip6tables>: br_netfilter loaded with these values.
@@ -122,11 +122,11 @@ ok "nothing is recorded without br_netfilter or with its hooks off"
 #    holds its hooks off.
 # The UI state that health reads comes from a stand-in.
 mkdir -p "$WORK/fake-lib/service"
-printf 'print("{}\\n");\n' >"$WORK/fake-lib/service/ui.uc"
+printf 'print("{}\\n");\n' >"$WORK/fake-lib/service/ui"
 health_bridge() {
   PROKOP_LIB="$WORK/fake-lib" PROKOP_HISTORY_FILE="$WORK/history.jsonl" PROKOP_OPKG_RECOVERY_DIR="$WORK/recovery" \
     PROKOP_SNAPSHOT_LOCK_DIR="$WORK/snapshot.lock" PROKOP_RELOAD_LOCK_DIR="$WORK/reload.lock" \
-    ucode -L "$LIB" "$LIB/diagnostics/health.uc" get 2>/dev/null |
+    "$PROKOP_RUST_CORE" router-v1 diagnostics/health "$LIB" get 2>/dev/null |
     node -e 'const h = JSON.parse(require("fs").readFileSync(0, "utf8")); process.stdout.write(JSON.stringify(h.bridge_netfilter))'
 }
 hooks 1 1

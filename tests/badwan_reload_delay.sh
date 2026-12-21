@@ -4,7 +4,7 @@ set -euo pipefail
 # Interface Monitoring Delay (settings.badwan_reload_delay) is a number of
 # milliseconds procd waits before the reload an interface coming up asks for
 # (UC-089).
-# - init.d sets PROCD_RELOAD_DELAY from the trigger plan (service/initd.uc
+# - init.d sets PROCD_RELOAD_DELAY from the trigger plan (service/initd
 #   trigger-plan), and procd.sh reads it for each trigger it adds: the delay
 #   used to apply to the config.change reload as well. The config.change
 #   reload keeps the default 2000 ms; the option delays only the interface
@@ -18,7 +18,7 @@ set -euo pipefail
 #   left as it is: it does not refuse the save of the rest of the page.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK:?}"' EXIT HUP INT TERM
@@ -44,8 +44,7 @@ cat >"$WORK/triggers.sh" <<'SH'
 initscript="$REAL_INITD"
 # shellcheck disable=SC1090
 . "$REAL_INITD"
-PROKOP_LIB="$TEST_LIB"
-PROKOP_INITD_UC="$TEST_LIB/service/initd.uc"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 timeout_of() {
   if [ "$PROCD_RELOAD_DELAY" -gt 0 ] 2>/dev/null; then printf '%s' "$PROCD_RELOAD_DELAY"; else printf none; fi
 }
@@ -65,7 +64,7 @@ triggers() {
     printf 'prokop.settings=settings\n'
     printf 'prokop.settings.%s\n' "$@"
   } >"$WORK/$name.state"
-  REAL_INITD="$INITD" TEST_LIB="$LIB" PROKOP_UCI_STATE_FILE="$WORK/$name.state" \
+  REAL_INITD="$INITD" PROKOP_UCI_STATE_FILE="$WORK/$name.state" \
     bash "$WORK/triggers.sh" >"$WORK/$name.triggers" 2>"$WORK/$name.err"
 }
 
@@ -127,7 +126,7 @@ validate() {
     "${members:+, $members}" >"$WORK/$name.json"
   : >"$WORK/$name.log"
   PATH="$WORK/bin:$PATH" LOGGER_LOG="$WORK/$name.log" PROKOP_LIB="$LIB" \
-    ucode -L "$LIB" "$LIB/config/validator.uc" validate-runtime-fixture "$WORK/$name.json" '{}' >"$WORK/$name.out" 2>&1
+    "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" validate-runtime-fixture "$WORK/$name.json" '{}' >"$WORK/$name.out" 2>&1
 }
 
 if validate invalid_delay '"enable_badwan_interface_monitoring": "1", "badwan_reload_delay": "2s"'; then

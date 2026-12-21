@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-LIFECYCLE_UC="$PROKOP_LIB/service/lifecycle.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+LIFECYCLE_MODULE=service/lifecycle
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -16,9 +16,9 @@ fail() {
   exit 1
 }
 
-lifecycle_ucode() {
+lifecycle_worker() {
   PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/run" \
-    ucode -L "$PROKOP_LIB" "$LIFECYCLE_UC" "$@"
+    "$PROKOP_RUST_CORE" router-v1 "$LIFECYCLE_MODULE" "$PROKOP_LIB" "$@"
 }
 
 json_flatten() {
@@ -47,7 +47,7 @@ cat >"$WORK_DIR/before.json" <<'JSON'
 }
 JSON
 
-snapshot="$(lifecycle_ucode selector-state-from-proxies-fixture "$WORK_DIR/before.json" | json_flatten)"
+snapshot="$(lifecycle_worker selector-state-from-proxies-fixture "$WORK_DIR/before.json" | json_flatten)"
 [ "$snapshot" = '{"main-out":"main-2-out"}' ] ||
   fail "selector snapshot should keep only valid selector selections, got: $snapshot"
 
@@ -72,7 +72,7 @@ cat >"$WORK_DIR/after.json" <<'JSON'
 }
 JSON
 
-restore_pairs="$(lifecycle_ucode selector-restore-pairs-fixture "$WORK_DIR/snapshot.json" "$WORK_DIR/after.json" | json_flatten)"
+restore_pairs="$(lifecycle_worker selector-restore-pairs-fixture "$WORK_DIR/snapshot.json" "$WORK_DIR/after.json" | json_flatten)"
 [ "$restore_pairs" = '[{"group":"main-out","proxy":"main-2-out"}]' ] ||
   fail "restore pairs should contain only changed still-valid selector selections, got: $restore_pairs"
 
@@ -88,16 +88,8 @@ cat >"$WORK_DIR/already-selected.json" <<'JSON'
 }
 JSON
 
-restore_pairs="$(lifecycle_ucode selector-restore-pairs-fixture "$WORK_DIR/snapshot.json" "$WORK_DIR/already-selected.json" | json_flatten)"
+restore_pairs="$(lifecycle_worker selector-restore-pairs-fixture "$WORK_DIR/snapshot.json" "$WORK_DIR/already-selected.json" | json_flatten)"
 [ "$restore_pairs" = '[]' ] ||
   fail "restore pairs should be empty when the selection is already active, got: $restore_pairs"
-
-capture_calls="$(grep -Fc 'let selector_state = capture_selector_state();' "$LIFECYCLE_UC")"
-[ "$capture_calls" -ge 2 ] ||
-  fail "full restart paths should capture selector state before stopping runtime"
-
-restore_calls="$(grep -Fc 'restore_selector_state(selector_state);' "$LIFECYCLE_UC")"
-[ "$restore_calls" -ge 2 ] ||
-  fail "full restart paths should restore selector state after runtime start"
 
 printf 'selector state checks passed\n'

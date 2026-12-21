@@ -9,9 +9,7 @@ pub(super) struct Pool {
 
 impl Pool {
     fn new(name: &str) -> Self {
-        let version = env_or("PROKOP_RUNTIME_CACHE_FORMAT", "11")
-            .parse::<i64>()
-            .unwrap_or(11);
+        let version = crate::router::subscriptions::runtime_format();
         Self {
             state: json!({"version":version,"section":name,"links":{},
                 "outboundMetadata":{"names":{},"filterNames":{},"countries":{},"protocols":{},"transports":{},"securities":{},"descriptions":{},"insecure":{}},
@@ -225,7 +223,7 @@ impl Generator<'_> {
                     "byedpi" | "zapret" | "zapret2" | "singbox_dpi"
                 )
             {
-                self.taken.insert(out_tag(&name));
+                self.tags.reserve(out_tag(&name));
             }
             if !connection(&action) {
                 continue;
@@ -233,23 +231,23 @@ impl Generator<'_> {
             let inputs = &s["__inputs"];
             let check = inputs["app_check"].is_object();
             if s.on("node_probe") || s.on("pin_guard") && check {
-                self.taken.insert(format!("{}-probe", out_tag(&name)));
+                self.tags.reserve(format!("{}-probe", out_tag(&name)));
             }
             for u in inputs.items("urltests") {
-                self.taken.insert(groups::url_tag(&name, &u.s("id")));
+                self.tags.reserve(groups::url_tag(&name, &u.s("id")));
             }
             for p in inputs.items("groups") {
                 let key = groups::priority_tag(&name, &p.s("id"));
                 if p.on("payload_check") || check {
-                    self.taken.insert(format!("{key}-probe"));
+                    self.tags.reserve(format!("{key}-probe"));
                 }
-                self.taken.insert(key);
+                self.tags.reserve(key);
             }
         }
     }
 
     fn manual(&mut self, name: &str, i: usize, link: &str, pool: &mut Pool) -> Result<()> {
-        let tag = self.unique(&out_tag(&format!("{name}-{i}")));
+        let tag = self.tags.unique(&out_tag(&format!("{name}-{i}")));
         let display = extract_fragment(link);
         let parsed = links::parse(link.trim());
         let Some(Node::Valid(mut v)) = parsed else {
@@ -302,7 +300,7 @@ impl Generator<'_> {
 
     fn interface(&mut self, name: &str, i: usize, v: &Value, pool: &mut Pool) -> Result<()> {
         let base = format!("{name}-interface-{i}");
-        let id = self.unique(&out_tag(&base));
+        let id = self.tags.unique(&out_tag(&base));
         let mut out = json!({"type":"direct","tag":id,"bind_interface":v["id"]});
         if v.on("enabled") {
             let resolver = tag(&base, "domain-resolver");
@@ -316,7 +314,7 @@ impl Generator<'_> {
             array(&mut self.cfg["dns"]["servers"]).push(server);
             set(&mut out, "domain_resolver", resolver);
         }
-        set(&mut out, "routing_mark", 134217728);
+        set(&mut out, "routing_mark", OUTBOUND_MARK);
         pool.visible.push(id.clone());
         pool.candidates.push(id);
         pool.remember(&out, &v.s("id"));
@@ -336,7 +334,7 @@ impl Generator<'_> {
             let display = node.s("tag").trim().to_owned();
             let old = out_tag(&format!("{name}-json-{}", i + 1));
             let base = if display.is_empty() { &old } else { &display };
-            let tag = self.unique(base);
+            let tag = self.tags.unique(base);
             self.version.explicit(&node, "JSON outbound", base)?;
             if !display.is_empty() {
                 tags.entry(display.clone()).or_insert_with(|| tag.clone());
@@ -492,5 +490,26 @@ impl Generator<'_> {
             _ => return Err(invalid(format!("unsupported action {action}"))),
         }
         Ok(())
+    }
+}
+
+#[test]
+fn urltest_matching_aliases_share_the_profile_metadata() {
+    let mut pool = Pool::new("main");
+    let alias = "🇳🇱 Amsterdam";
+    pool.state["servers"] = json!({"proxy":"edge-7.example",alias:"edge-7.example"});
+    pool.state["urltestGroups"] = json!({"Automatic":{"outbounds":["proxy",alias]}});
+    for (field, value) in [
+        ("names", alias),
+        ("countries", "NL"),
+        ("descriptions", "Upstream Tube"),
+    ] {
+        pool.state["outboundMetadata"][field][alias] = value.into();
+    }
+    pool.state["outboundMetadata"]["names"]["proxy"] = "proxy".into();
+    pool.aliases();
+    for field in ["names", "countries", "descriptions"] {
+        let entries = &pool.state["outboundMetadata"][field];
+        assert_eq!(entries["proxy"], entries[alias], "{field}");
     }
 }

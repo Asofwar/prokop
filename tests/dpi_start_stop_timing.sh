@@ -8,8 +8,8 @@ set -euo pipefail
 # stand-in, not timed, so a loaded machine cannot make the test flaky.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-RUNTIME="$LIB/providers/byedpi/runtime.uc"
+LIB="$ROOT_DIR/rust/src/router"
+RUNTIME=providers/byedpi/runtime
 WORK_DIR="$(mktemp -d)"
 
 # shellcheck source=tests/helpers/owned_processes.sh
@@ -69,7 +69,7 @@ run_runtime() {
   PATH="$WORK_DIR/bin:$PATH" PROKOP_UCI_STATE_FILE="$1" BYEDPI_BIN="$2" \
     BYEDPI_STATE_DIR="$WORK_DIR/byedpi" BYEDPI_SERVICE_INIT="$WORK_DIR/none" \
     PROKOP_LIB="$LIB" POSIXLY_CORRECT=1 \
-    setsid ucode -L "$LIB" "$RUNTIME" "$3" >"$WORK_DIR/out" 2>&1 &
+    setsid "$PROKOP_RUST_CORE" router-v1 "$RUNTIME" "$LIB" "$3" >"$WORK_DIR/out" 2>&1 &
   local pid=$!
   groups+=("$pid")
   wait "$pid" || rc=$?
@@ -132,7 +132,7 @@ run_zapret() {
     ZAPRET_PROVIDER_NFQWS_BIN="$WORK_DIR/ciadpi" ZAPRET_STATE_DIR="$WORK_DIR/zapret" \
     ZAPRET_PID_DIR="$WORK_DIR/zapret/pid" ZAPRET_CHILD_PID_DIR="$WORK_DIR/zapret/child-pid" \
     ZAPRET_LOG_DIR="$WORK_DIR/zapret/log" PROKOP_LIB="$LIB" POSIXLY_CORRECT=1 \
-    setsid ucode -L "$LIB" "$LIB/providers/zapret/runtime.uc" "$2" >"$WORK_DIR/out" 2>&1 &
+    setsid "$PROKOP_RUST_CORE" router-v1 providers/zapret/runtime "$LIB" "$2" >"$WORK_DIR/out" 2>&1 &
   local pid=$!
   groups+=("$pid")
   wait "$pid" || rc=$?
@@ -150,35 +150,29 @@ fi
 [ "$(find "$WORK_DIR/zapret/child-pid" -name '*.pid' | wc -l)" = 3 ] || fail "not every zapret rule started"
 run_zapret "$WORK_DIR/empty-state" stop-runtime || fail "the zapret stop failed"
 
-# Opt. 13: the bounded probe answers as soon as the command does, and still
-# cuts a command that hangs.
-python3 - "$LIB/config/validator.uc" "$WORK_DIR/probe.uc" <<'PY'
-import re
-import sys
-
-source = open(sys.argv[1], encoding='utf-8').read()
-parts = ['let fs = require("fs");']
-for name in ('as_string', 'shell_quote', 'command_from_args', 'command_output', 'command_output_from_args',
-             'bounded_command_output_from_args'):
-    match = re.search(r'^function ' + name + r'\([^\n]*\) \{\n.*?^\}', source, re.M | re.S)
-    if match is None:
-        raise SystemExit('missing production function: ' + name)
-    parts.append(match.group())
-parts.append('print(bounded_command_output_from_args(split(ARGV[0], " "), int(ARGV[1])));')
-open(sys.argv[2], 'w', encoding='utf-8').write('\n\n'.join(parts) + '\n')
-PY
+cat >"$WORK_DIR/bin/sing-box" <<'SH'
+#!/bin/sh
+echo invoked >>"$CALLS"
+[ "$1" = version ] || exit 1
+if [ "${HANG:-0}" = 1 ]; then exec "$REAL_SLEEP" 30; fi
+echo 'sing-box version 1.13.21'
+SH
+printf '#!/bin/sh\nexit 1\n' >"$WORK_DIR/bin/apk"
+cp "$WORK_DIR/bin/apk" "$WORK_DIR/bin/opkg"
+chmod +x "$WORK_DIR/bin/"*
+export CALLS="$WORK_DIR/calls" REAL_SLEEP="$real_sleep"
 probe() {
-  : >"$WORK_DIR/sleeps"
-  PATH="$WORK_DIR/bin:$PATH" ucode "$WORK_DIR/probe.uc" "$1" "$2"
+  PATH="$WORK_DIR/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" version "$WORK_DIR/variant" "$WORK_DIR/version"
 }
-[ "$(probe "echo instant" 5)" = "instant" ] || fail "the bounded probe lost the output"
-[ "$(whole_second_sleeps)" = 0 ] || fail "the bounded probe waits a whole second for an instant command"
-start="$(date +%s)"
-[ -z "$(probe "$real_sleep 20" 1 2>/dev/null)" ] || fail "a command past its bound gave output"
-[ $(($(date +%s) - start)) -le 5 ] || fail "a command past its 1 s bound was not cut"
-
-# Opt. 14: the compressed sing-box is not run for its version.
-grep -Fq 'if (!sing_box_compressed && command_exists("sing-box"))' "$LIB/config/validator.uc" ||
-  fail "the compressed sing-box must not be run for its version"
-
-printf 'DPI start/stop timing checks passed\n'
+start=$SECONDS
+[ "$(probe)" = 1.13.21 ] || fail "version not detected"
+[ $((SECONDS - start)) -le 1 ] || fail "instant version probe was slow"
+start=$SECONDS
+[ -z "$(HANG=1 probe)" ] || fail "timed out command gave output"
+[ $((SECONDS - start)) -le 10 ] || fail "deadline missed"
+printf 'extended-compressed\n' >"$WORK_DIR/variant"
+printf '1.12.19\n' >"$WORK_DIR/version"
+: >"$CALLS"
+[ "$(probe)" = 1.12.19 ] || fail "version marker ignored"
+[ ! -s "$CALLS" ] || fail "compressed sing-box was executed"
+echo 'DPI provider timing and version probe passed'

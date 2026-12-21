@@ -87,7 +87,7 @@ function isOutboundDetourTargetSection(section, currentSectionId) {
   );
 }
 
-// Cascade is only valid on Connection rules (config/validator.uc aborts
+// Cascade is only valid on Connection rules (config/validator aborts
 // otherwise). The cascade options are hidden in the modal and kept via
 // `retain`, so they are dropped explicitly once the rule stops being one:
 // when the modal changes its action from a Connection action to another.
@@ -177,10 +177,10 @@ function refreshOutboundDetourSectionOptionValues(option, sectionId) {
 // a rule may still keep outbound_detour_enabled/outbound_detour_section from
 // an earlier version or the CLI: the generator still applies them and the
 // validator refuses them when they cannot work
-// (config/validator.uc validate_outbound_detours_rows()).
+// (config/validator validate_outbound_detours_rows()).
 const CONNECTION_RULE_ACTIONS = ["connection", "proxy", "outbound", "vpn"];
 
-// core/common.uc bool_option(): 1, true, yes or on in any letter case.
+// core/common bool_option(): 1, true, yes or on in any letter case.
 function ruleSectionFlag(section, key, fallback) {
   const value =
     section && section[key] !== undefined && section[key] !== null
@@ -192,7 +192,7 @@ function ruleSectionFlag(section, key, fallback) {
   return ["1", "true", "yes", "on"].includes(value.toLowerCase());
 }
 
-// core/common.uc section_enabled(): unset is on (UC-105).
+// core/common section_enabled(): unset is on (UC-105).
 function isRuleEnabled(section) {
   return ruleSectionFlag(section, "enabled", true);
 }
@@ -1977,7 +1977,7 @@ function currentLiveDynamicListValues(section_id, optionName) {
   return values;
 }
 
-// The connections of a rule as config/connections.uc
+// The connections of a rule as config/connections
 // has_connection_sources() counts them: the "Where to" lists as the rule
 // modal holds them, and the legacy options they replaced as the save leaves
 // them (UC-092).
@@ -2034,7 +2034,7 @@ function modalRuleHasConnection(option, section_id) {
 
 // The same over the rule as UCI holds it, for the Enable checkbox of the
 // rules grid, which edits no "Where to" list: child items take the place of
-// the legacy lists they replaced, as in config/connections.uc.
+// the legacy lists they replaced, as in config/connections.
 function configRuleHasConnection(section_id) {
   const itemValues = (typeName, valueOption) =>
     getChildItemIds(section_id, typeName)
@@ -2274,7 +2274,7 @@ const InterfaceSettingsDynamicList = SettingsDynamicList.extend({
   },
 
   // The backend uses the legacy `list interfaces` only while the rule has
-  // no interface items (config/connections.uc interfaces()). The widget
+  // no interface items (config/connections interfaces()). The widget
   // shows the items only, so an empty widget keeps a legacy list it never
   // showed; a list the removed items shadowed goes with them.
   dropsLegacyList(section_id) {
@@ -2465,9 +2465,9 @@ function subscriptionUrlSettingsKeys() {
   ];
 }
 
-// R6: config/connections.uc SUBSCRIPTION_MAX_NODES_DEFAULT and its limit.
+// R6: config/connections SUBSCRIPTION_MAX_NODES_DEFAULT and its limit.
 // A new source keeps the first 500 servers; the sources made before the
-// limit existed were given 0 (no limit) by config/migration.uc.
+// limit existed were given 0 (no limit) by config/migration.
 const SUBSCRIPTION_MAX_NODES_DEFAULT = 500;
 const SUBSCRIPTION_MAX_NODES_LIMIT = 100000;
 
@@ -2497,7 +2497,7 @@ function flintnetSubscriptionUrl(value) {
   }
 }
 
-// Mirror of config/connections.uc subscription_header_error (C11).
+// Mirror of config/connections subscription_header_error (C11).
 const SUBSCRIPTION_RESERVED_HEADERS = [
   "user-agent",
   "x-hwid",
@@ -2820,8 +2820,8 @@ function addSubscriptionUrlItemOptions(itemSection, options = {}) {
   };
 
   // D-17 (a), UC-090: a User-Agent set here is sent as it is; empty, the
-  // backend tries compatible profiles (subscription/cache.uc). A value with
-  // control characters is never sent (config/connections.uc).
+  // backend tries compatible profiles (subscription/cache). A value with
+  // control characters is never sent (config/connections).
   o = itemSection.option(
     form.Value,
     "user_agent",
@@ -2839,7 +2839,7 @@ function addSubscriptionUrlItemOptions(itemSection, options = {}) {
   };
 
   // C11: sent with the requests for this subscription, after the headers
-  // Prokop sets itself, which cannot be replaced (config/connections.uc
+  // Prokop sets itself, which cannot be replaced (config/connections
   // subscription_header_error). The values may be credentials: Diagnostics
   // and the read-only role never show them, and the cache keeps a hash.
   o = itemSection.option(
@@ -3502,8 +3502,8 @@ function addPriorityGroupItemOptions(itemSection, options = {}) {
       : true;
   };
 
-  // C15: singbox/priority.uc downloads through a probe selector and
-  // inbound that singbox/generator.uc adds for this group.
+  // C15: singbox/priority downloads through a probe selector and
+  // inbound that singbox/generator adds for this group.
   o = itemSection.option(
     form.Flag,
     "payload_check",
@@ -4222,7 +4222,7 @@ function showRuleSetSettingsModal(section_id, itemValue, option, widget) {
 }
 
 // sing-box-extended reads tls.reality.support_x25519mlkem768 from 2.7.2
-// (singbox/generator.uc REALITY_MLKEM_MIN_EXTENDED).
+// (singbox/generator REALITY_MLKEM_MIN_EXTENDED).
 const REALITY_MLKEM_MIN_EXTENDED = [2, 7, 2];
 let realityMlkemReasonPromise = null;
 
@@ -4273,7 +4273,7 @@ function realityMlkemUnavailableReason() {
   return realityMlkemReasonPromise;
 }
 
-// DPI bypass by sing-box (singbox/dpi.uc): TLS fragmentation needs sing-box
+// DPI bypass by sing-box (singbox/dpi): TLS fragmentation needs sing-box
 // 1.12, the minimum Prokop runs on; TLS spoof needs 1.14.
 const SINGBOX_DPI_SPOOF_MIN_VERSION = [1, 14];
 let singboxDpiSpoofReasonPromise = null;
@@ -4315,7 +4315,7 @@ function singboxDpiSpoofUnavailableReason() {
   return singboxDpiSpoofReasonPromise;
 }
 
-// singbox/dpi.uc valid_sni(): a host name in lower case with at least two
+// singbox/dpi valid_sni(): a host name in lower case with at least two
 // labels and a letter in the last one.
 function isSingboxDpiSpoofDomain(value) {
   const text = `${value || ""}`;
@@ -4328,7 +4328,7 @@ function isSingboxDpiSpoofDomain(value) {
   );
 }
 
-// singbox/dpi.uc fallback_delay_ms(): <n>ms or <n>s, 1ms to 10s.
+// singbox/dpi fallback_delay_ms(): <n>ms or <n>s, 1ms to 10s.
 function isSingboxDpiFallbackDelay(value) {
   const parts = `${value || ""}`.match(/^(\d{1,5})(ms|s)$/);
   if (!parts) {
@@ -4565,7 +4565,7 @@ function populateActionOptionValues(option, section_id) {
   if (isByedpiInstalledForUi()) {
     option.value("byedpi", getActionOptionLabel("byedpi"));
   }
-  // Needs no package: sing-box itself (singbox/dpi.uc).
+  // Needs no package: sing-box itself (singbox/dpi).
   option.value("singbox_dpi", _("DPI bypass by sing-box"));
 
   // A DPI rule whose provider is missing keeps its action (UC-008).
@@ -4587,10 +4587,10 @@ function getConfigListValues(section_id, key) {
 }
 
 // Rule conditions read the way the backend reads them for sing-box and nft
-// (core/common.uc, config/rule.uc, routing/rule_conditions.uc), so the
+// (core/common, config/rule, routing/rule_conditions), so the
 // editor shows and keeps what the rule actually matches (UC-043).
 
-// core/common.uc option(): a list reads as its items joined by a space.
+// core/common option(): a list reads as its items joined by a space.
 function backendOptionText(value) {
   if (value === null || value === undefined) {
     return "";
@@ -4599,7 +4599,7 @@ function backendOptionText(value) {
   return Array.isArray(value) ? value.join(" ") : `${value}`;
 }
 
-// core/common.uc bool_option(): 1, true, yes or on in any letter case.
+// core/common bool_option(): 1, true, yes or on in any letter case.
 function backendFlag(section_id, key) {
   return ["1", "true", "yes", "on"].includes(
     backendOptionText(uci.get(UCI_PACKAGE, section_id, key)).toLowerCase(),
@@ -4648,7 +4648,7 @@ function keepBackendFlagSpelling(o) {
   };
 }
 
-// config/rule.uc text_list_values(value, "comma-space"): comments cut at
+// config/rule text_list_values(value, "comma-space"): comments cut at
 // // or #, items separated by spaces, commas and line breaks.
 function backendTextListValues(value) {
   const result = [];
@@ -4680,7 +4680,7 @@ function conditionTextMode(section_id, key) {
   );
 }
 
-// routing/rule_conditions.uc legacy_condition_values(): where the backend
+// routing/rule_conditions legacy_condition_values(): where the backend
 // takes the values of a condition from, and the values. `domain` as an
 // option is the combined domain text, not a legacy exact domain.
 function backendConditionValues(section_id, key) {
@@ -4705,7 +4705,7 @@ function backendConditionValues(section_id, key) {
   return { source: textValues.length ? "text" : "none", values: textValues };
 }
 
-// config/rule.uc normalize_port_condition_value() accepts it.
+// config/rule normalize_port_condition_value() accepts it.
 function backendPortValue(value) {
   const number = (text) =>
     /^[0-9]+$/.test(text) && Number(text) >= 1 && Number(text) <= 65535
@@ -4752,7 +4752,7 @@ function backendPortValues(section_id) {
 // options the editor writes, so that the generated sing-box configuration
 // and the firewall sets stay the same; nothing is migrated silently.
 
-// routing/rule_conditions.uc legacy_condition_values() keys, with their
+// routing/rule_conditions legacy_condition_values() keys, with their
 // prefix in the combined domain text.
 const LEGACY_TEXT_CONDITIONS = [
   ["domain", "full"],
@@ -4762,14 +4762,14 @@ const LEGACY_TEXT_CONDITIONS = [
   ["source_ip_cidr", ""],
   ["excluded_source_ip_cidr", ""],
 ];
-// singbox/generator.uc unsupported_matcher_key().
+// singbox/generator unsupported_matcher_key().
 const UNSUPPORTED_LEGACY_MATCHERS = [
   "subnet",
   "subnet_text",
   "local_domain_lists",
   "local_subnet_lists",
 ];
-// config/connections.uc interfaces() and interface_domain_resolver_*().
+// config/connections interfaces() and interface_domain_resolver_*().
 const LEGACY_INTERFACE_OPTIONS = [
   "interfaces",
   "interface",
@@ -4815,7 +4815,7 @@ function displayOptionValue(value) {
     .join(", ");
 }
 
-// An item the combined text reads back as it is (config/rule.uc
+// An item the combined text reads back as it is (config/rule
 // text_list_values(): spaces and commas separate items, // and # start a
 // comment).
 function isTextListItem(value) {
@@ -4823,14 +4823,14 @@ function isTextListItem(value) {
   return /^[^\s,#]+$/.test(text) && !text.includes("//");
 }
 
-// nft reads a text mode switch with int() (config/rule.uc
+// nft reads a text mode switch with int() (config/rule
 // legacy_condition_csv_value()), sing-box with bool_option().
 function textModeSwitchAgrees(section_id, key) {
   const text = backendOptionText(uci.get(UCI_PACKAGE, section_id, key));
   return backendFlag(section_id, key) === (Number.parseInt(text, 10) === 1);
 }
 
-// config/connections.uc bool_value(): ucode compares null, "", false and 0
+// config/connections bool_value(): Rust compares null, "", false and 0
 // equal to "", so they read as unset; a list or an object is never true.
 function connectionsBoolValue(value, fallback) {
   if ([null, undefined, "", false, 0].includes(value)) {
@@ -4842,7 +4842,7 @@ function connectionsBoolValue(value, fallback) {
   );
 }
 
-// config/connections.uc interface_domain_resolver_*() for an interface of the
+// config/connections interface_domain_resolver_*() for an interface of the
 // legacy list: its interface_settings entry, else the rule options. Null when
 // an interface item cannot hold the same values.
 function legacyInterfaceSettings(section_id, name) {
@@ -5085,7 +5085,7 @@ function legacyRuleConditions(section_id, devicesUnused) {
   found("domain_suffix_text_mode", noEffect);
 
   if (domainLegacy) {
-    // routing/rule_conditions.uc combined_domain_source_values(): the
+    // routing/rule_conditions combined_domain_source_values(): the
     // combined text, domain_suffix_text, then the domain_suffix items.
     const suffixValue = raw("domain_suffix");
     const suffixItems = (
@@ -5127,7 +5127,7 @@ function legacyRuleConditions(section_id, devicesUnused) {
     });
   } else if (has("ports_text")) {
     found("ports_text", _("used by the rule together with %s").format("ports"));
-    // singbox/generator.uc add_port_matchers(): the ports items, then the
+    // singbox/generator add_port_matchers(): the ports items, then the
     // ports of ports_text, each value once.
     const portsValue = raw("ports");
     const listItems = Array.isArray(portsValue)
@@ -5840,7 +5840,7 @@ function refreshOptionChoices(option, choices) {
 }
 
 // sing-box matches domain_regex with Go RE2, and the router checks it the
-// same way (config/validator.uc re2_check_pattern, FE-5): no
+// same way (config/validator re2_check_pattern, FE-5): no
 // backreferences or lookaround; (?:x), flag groups (?i) and named groups
 // are RE2 and accepted. Returns the pattern as JavaScript checks it, or null.
 function re2Pattern(pattern) {
@@ -6617,7 +6617,7 @@ function appendUniqueDomainTextValues(textValue, values) {
 }
 
 // The legacy exact (`list domain` or domain_text), keyword and regex
-// conditions the backend uses (routing/rule_conditions.uc: text mode reads
+// conditions the backend uses (routing/rule_conditions: text mode reads
 // the *_text option, otherwise a list shadows it); in the combined text they
 // are full:, keyword: and regex:.
 function legacyDomainConditionValues(section_id, key, prefix) {
@@ -8523,7 +8523,7 @@ function writeDnsRulesetReferences(section_id, values) {
 
 // Retired b4geoip rule sets (D-13 (b), UC-093). The update removed them
 // from Built-in rule sets #2: b4geoip-forkop no longer publishes them and
-// every list update failed on them. config/migration.uc keeps their ids in
+// every list update failed on them. config/migration keeps their ids in
 // retired_rule_sets, which only this notice reads. A built-in rule set of
 // the same service may stand in, but it matches more than the removed IP
 // set did (domains and other addresses of the service): it is added only
@@ -9216,7 +9216,7 @@ function createSectionContent(section) {
   };
   configureTextareaOption(o, analyzeByedpiStrategy);
 
-  // DPI bypass by sing-box (singbox/dpi.uc): TLS options of this rule's
+  // DPI bypass by sing-box (singbox/dpi): TLS options of this rule's
   // route rules, on its direct outbound only.
   // singbox-dpi-form-begin
   o = section.taboption(
@@ -9363,7 +9363,7 @@ function createSectionContent(section) {
     refreshDashboardFilterChoiceWidgets(section_id);
   };
   // An enabled Connection rule needs a connection: the sing-box generator
-  // refuses one without it, and config/validator.uc refuses it before the
+  // refuses one without it, and config/validator refuses it before the
   // reload (UC-092). A disabled rule may keep none.
   o.checkBeforeSave = function (section_id) {
     if (
@@ -9586,7 +9586,7 @@ function createSectionContent(section) {
   };
   o.onListChange = refreshDashboardFilterChoiceWidgets;
 
-  // R2 pin guard (singbox/pin_guard.uc), off by default; it falls back to
+  // R2 pin guard (singbox/pin_guard), off by default; it falls back to
   // the first URLTest group, so it is offered only with one.
   o = section.taboption(
     "target",
@@ -9603,7 +9603,7 @@ function createSectionContent(section) {
   o.depends({ action: "connection", urltest: /\S/ });
 
   // Issue #8: a loopback-only path through one chosen node of the rule, for
-  // diagnostics (singbox/node_probe.uc); off by default.
+  // diagnostics (singbox/node_probe); off by default.
   o = section.taboption(
     "target",
     form.Flag,
@@ -9645,7 +9645,7 @@ function createSectionContent(section) {
   o.depends({ action: "connection", node_probe: "1" });
 
   // Issue #10: an application check of the nodes for Priority groups and
-  // the pin guard (singbox/probe_verdict.uc); off by default.
+  // the pin guard (singbox/probe_verdict); off by default.
   o = section.taboption(
     "target",
     form.ListValue,
@@ -10085,7 +10085,7 @@ function createSectionContent(section) {
       return _("Invalid port number. Must be between 1 and 65535");
     }
 
-    // C7: the same ports config/validator.uc refuses (validate_mixed_proxy_ports).
+    // C7: the same ports config/validator refuses (validate_mixed_proxy_ports).
     const reserved = {
       22: "SSH",
       53: "DNS",
@@ -10304,7 +10304,7 @@ function createSectionContent(section) {
     },
   });
 
-  // C3: the post-quantum key share for REALITY (singbox/generator.uc
+  // C3: the post-quantum key share for REALITY (singbox/generator
   // apply_reality_mlkem). Disabled with the reason on a core that does not
   // read it; unchecked means absent.
   o = section.taboption(
@@ -10880,7 +10880,7 @@ function restoreStagedUciState(snapshot) {
   });
 }
 
-// validator.uc download_section_action_available(): the actions Settings
+// validator download_section_action_available(): the actions Settings
 // route DNS and downloads through. A DPI provider counts as installed until
 // its availability is known.
 function settingsSectionAction(action) {
@@ -10909,9 +10909,9 @@ function settingsSectionUsable(enabled, action) {
 // route DNS and proxied downloads through a rule. Without that rule, with it
 // disabled or with an action that carries no DNS or downloads, the backend
 // refuses the configuration at the next reload and start
-// (config/validator.uc validate_dns_settings, validate_runtime_config), so
+// (config/validator validate_dns_settings, validate_runtime_config), so
 // the rule is not removed, disabled or switched to such an action here until
-// Settings use another section (UC-008, UC-199). As in validator.uc, a
+// Settings use another section (UC-008, UC-199). As in validator, a
 // setting that is off uses no section, and components are downloaded
 // through the lists section when none is selected for them.
 function settingsRuleUseRefusal(section_id) {

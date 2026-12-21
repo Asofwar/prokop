@@ -15,12 +15,12 @@ set -euo pipefail
 # "sing-box check".
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-PARSER="$LIB/subscription/parser.uc"
+LIB="$ROOT_DIR/rust/src/router"
+PARSER=subscription/parser
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
-link() { ucode -L "$LIB" "$PARSER" share-link-outbound "$1" t; }
+link() { "$PROKOP_RUST_CORE" router-v1 "$PARSER" "$LIB" share-link-outbound "$1" t; }
 expect() { # expect <link> <jq> <value>
   local out got
   out="$(link "$1")" || fail "refused: $1"
@@ -71,7 +71,7 @@ proxies:
   - { name: Legacy, type: trojan, server: l.example.com, port: 443, password: pw, fingerprint: chrome }
   - { name: H, type: hysteria2, server: h.example.com, port: 443, password: pw, fingerprint: "${HEX//:/}" }
 YAML
-ucode -L "$LIB" "$PARSER" normalize-content "$WORK/clash.yaml" "$WORK/clash.json" || fail "the Clash YAML was refused"
+"$PROKOP_RUST_CORE" router-v1 "$PARSER" "$LIB" normalize-content "$WORK/clash.yaml" "$WORK/clash.json" || fail "the Clash YAML was refused"
 node - "$WORK/clash.json" "$U" "$B64" <<'NODE'
 const assert = require('node:assert/strict');
 const [file, uuid, pin] = process.argv.slice(2);
@@ -94,40 +94,32 @@ cat >"$WORK/xray.json" <<JSON
  {"remarks":"Bad","outbounds":[{"protocol":"vless","tag":"proxy","settings":{"vnext":[{"address":"y.example.com","port":443,"users":[{"id":"$U"}]}]},
   "streamSettings":{"network":"tcp","security":"tls","tlsSettings":{"pinnedPeerCertSha256":"nope"}}}]}]
 JSON
-ucode -L "$LIB" "$PARSER" normalize-content "$WORK/xray.json" "$WORK/xray-out.json" || fail "the Xray JSON was refused"
+"$PROKOP_RUST_CORE" router-v1 "$PARSER" "$LIB" normalize-content "$WORK/xray.json" "$WORK/xray-out.json" || fail "the Xray JSON was refused"
 [ "$(jq -c '[.outbounds[] | select(.type=="vless") | [.server, .tls.certificate_sha256]]' "$WORK/xray-out.json")" = "[[\"x.example.com\",[\"$B64\"]]]" ] ||
   fail "xray pins: $(cat "$WORK/xray-out.json")"
 
 # A link list with TUIC and AnyTLS, plain and base64.
 printf '%s\n%s\n' "$T" "$A" >"$WORK/list.txt"
 base64 -w0 "$WORK/list.txt" >"$WORK/list.b64"
-ucode -L "$LIB" "$PARSER" normalize-content "$WORK/list.b64" "$WORK/list.json" || fail "the base64 list was refused"
+"$PROKOP_RUST_CORE" router-v1 "$PARSER" "$LIB" normalize-content "$WORK/list.b64" "$WORK/list.json" || fail "the base64 list was refused"
 [ "$(jq -c '[.outbounds[].type]' "$WORK/list.json")" = '["tuic","anytls"]' ] || fail "list: $(cat "$WORK/list.json")"
 
 # Share links of TUIC and AnyTLS read back the same; pins survive.
-cat >"$WORK/roundtrip.uc" <<'UC'
-let sl = require("subscription.share_link");
-let p = require("subscription.parser");
-for (let o in json(ARGV[0]).outbounds) {
-    delete o.share_link;
-    let link = sl.serialize_outbound_link(o);
-    let back = p.parse_share_link(link);
-    delete back.share_link;
-    if (sprintf("%J", back) != sprintf("%J", o)) {
-        warn("round trip differs: ", sprintf("%J", o), " -> ", sprintf("%J", back), "\n");
-        exit(1);
-    }
-}
-UC
 cat >"$WORK/rt.json" <<JSON
 {"outbounds":[
  {"type":"tuic","tag":"t1","server":"t.example.com","server_port":443,"uuid":"$U","password":"p:w","congestion_control":"bbr","udp_relay_mode":"native","zero_rtt_handshake":true,"tls":{"enabled":true,"server_name":"t.example.com","insecure":true,"disable_sni":true,"alpn":["h3"],"certificate_sha256":["$B64"]}},
  {"type":"anytls","tag":"a1","server":"a.example.com","server_port":443,"password":"p#w","tls":{"enabled":true,"server_name":"a.example.com","certificate_sha256":["$B64"],"alpn":["h2"],"utls":{"enabled":true,"fingerprint":"chrome"}}}
 ]}
 JSON
-ucode -L "$LIB" "$WORK/roundtrip.uc" "$(cat "$WORK/rt.json")" || fail "the TUIC/AnyTLS share link round trip changed the node"
-ucode -L "$LIB" -e 'let sl = require("subscription.share_link"); exit(sl.is_copyable_link("anytls://x@y:1") ? 0 : 1);' ||
-  fail "anytls links are not copyable"
+"$PROKOP_RUST_CORE" share-v1 file "$WORK/rt.json" >"$WORK/links"
+jq -e '.changed == 2 and (.feed.outbounds[1].share_link|startswith("anytls://"))' "$WORK/links" >/dev/null
+for i in 0 1; do
+  link=$(jq -er ".feed.outbounds[$i].share_link" "$WORK/links")
+  name=$(jq -er ".outbounds[$i].tag" "$WORK/rt.json")
+  "$PROKOP_RUST_CORE" router-v1 subscription/parser "$LIB" share-link-outbound "$link" "$name" >"$WORK/back"
+  jq -e --slurpfile source "$WORK/rt.json" --argjson i "$i" '.==$source[0].outbounds[$i]' "$WORK/back" >/dev/null ||
+    fail "the TUIC/AnyTLS share link round trip changed the node"
+done
 
 # --- generator ------------------------------------------------------------------------
 mkdir -p "$WORK/subs"
@@ -154,7 +146,7 @@ cat >"$WORK/fixture.json" <<JSON
 JSON
 generate() { # generate VERSION
   TMP_SUBSCRIPTION_FOLDER="$WORK/subs" PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK/persistent" \
-    ucode -L "$LIB" "$LIB/singbox/generator.uc" generate-config-fixture "$WORK/fixture.json" "$WORK/gen-$1.json" 127.0.0.1 0 1 '' "$1" \
+    "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" generate-config-fixture "$WORK/fixture.json" "$WORK/gen-$1.json" 127.0.0.1 0 1 '' "$1" \
     2>"$WORK/gen-$1.err" || fail "core $1: not generated: $(cat "$WORK/gen-$1.err")"
 }
 summary() { # name:has-pin:insecure for each server outbound

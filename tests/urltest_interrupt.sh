@@ -2,7 +2,7 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -69,30 +69,26 @@ JSON
 
 output="$WORK_DIR/config.json"
 mkdir -p "$output.section-cache"
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/generator.uc" generate-config-fixture \
+"$PROKOP_RUST_CORE" router-v1 singbox/generator "$PROKOP_LIB" generate-config-fixture \
   "$WORK_DIR/fixture.json" "$output" "127.0.0.1"
 
-urltest_count="$(ucode -e '
+urltest_count="$(node -e '
 let fs = require("fs");
-let cfg = json(fs.readfile(ARGV[0]));
+let cfg = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
 let count = 0;
-for (let outbound in cfg.outbounds || [])
-    if (outbound && outbound.type == "urltest" && outbound.interrupt_exist_connections === true)
-        count++;
-print(count, "\n");
-' "$output")"
+for (let outbound of cfg.outbounds || []) if (outbound && outbound.type == "urltest" && outbound.interrupt_exist_connections === true) count++;
+process.stdout.write([count, "\n"].join(""));
+' -- "$output")"
 [ "$urltest_count" = "1" ] ||
   fail "expected exactly one URLTest outbound with interrupt_exist_connections=true, got $urltest_count"
 
-selector_count="$(ucode -e '
+selector_count="$(node -e '
 let fs = require("fs");
-let cfg = json(fs.readfile(ARGV[0]));
+let cfg = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
 let count = 0;
-for (let outbound in cfg.outbounds || [])
-    if (outbound && outbound.type == "selector" && outbound.interrupt_exist_connections === true)
-        count++;
-print(count, "\n");
-' "$output")"
+for (let outbound of cfg.outbounds || []) if (outbound && outbound.type == "selector" && outbound.interrupt_exist_connections === true) count++;
+process.stdout.write([count, "\n"].join(""));
+' -- "$output")"
 [ "$selector_count" = "1" ] ||
   fail "expected exactly one selector outbound with interrupt_exist_connections=true, got $selector_count"
 
@@ -148,41 +144,29 @@ JSON
 
 multi_output="$WORK_DIR/multi-config.json"
 mkdir -p "$multi_output.section-cache"
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/generator.uc" generate-config-fixture \
+"$PROKOP_RUST_CORE" router-v1 singbox/generator "$PROKOP_LIB" generate-config-fixture \
   "$WORK_DIR/multi-fixture.json" "$multi_output" "127.0.0.1"
 
-ucode -e '
+node -e '
 let fs = require("fs");
-let cfg = json(fs.readfile(ARGV[0]));
-let cache = json(fs.readfile(ARGV[1]));
+let cfg = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+let cache = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 let fast = null;
 let stable = null;
 let selector = null;
-for (let outbound in cfg.outbounds || []) {
-    if (outbound && outbound.tag == "proxy-urltest-cfg010001-out")
-        fast = outbound;
-    if (outbound && outbound.tag == "proxy-urltest-cfg010002-out")
-        stable = outbound;
-    if (outbound && outbound.tag == "proxy-out")
-        selector = outbound;
+for (let outbound of cfg.outbounds || []) {
+  if (outbound && outbound.tag == "proxy-urltest-cfg010001-out") fast = outbound;
+  if (outbound && outbound.tag == "proxy-urltest-cfg010002-out") stable = outbound;
+  if (outbound && outbound.tag == "proxy-out") selector = outbound;
 }
-if (!fast || !stable)
-    die("expected both configured URLTest outbounds\n");
-if (fast.url != "https://fast.example/204" || fast.interval != "30s" || fast.idle_timeout != "45s")
-    die("fast URLTest settings were not generated\n");
-if (fast.interrupt_exist_connections !== false)
-    die("fast URLTest interrupt flag should be false\n");
-if (stable.url != "https://stable.example/204" || stable.interval != "5m" || stable.tolerance != 120)
-    die("stable URLTest settings were not generated\n");
-if (stable.interrupt_exist_connections !== true)
-    die("stable URLTest interrupt flag should be true\n");
-if (!selector || selector.outbounds[length(selector.outbounds || []) - 2] != "proxy-urltest-cfg010001-out" ||
-    selector.outbounds[length(selector.outbounds || []) - 1] != "proxy-urltest-cfg010002-out")
-    die("selector should include configured URLTests in list order\n");
-if (cache.urltestGroups["proxy-urltest-cfg010001-out"].displayName != "Fast URLTest")
-    die("fast URLTest display name was not cached\n");
-if (cache.urltestGroups["proxy-urltest-cfg010002-out"].displayName != "Stable URLTest")
-    die("stable URLTest display name was not cached\n");
-' "$multi_output" "$multi_output.section-cache/proxy.json" || fail "multi URLTest settings regression"
+if (!fast || !stable) throw new Error("expected both configured URLTest outbounds\n");
+if (fast.url != "https://fast.example/204" || fast.interval != "30s" || fast.idle_timeout != "45s") throw new Error("fast URLTest settings were not generated\n");
+if (fast.interrupt_exist_connections !== false) throw new Error("fast URLTest interrupt flag should be false\n");
+if (stable.url != "https://stable.example/204" || stable.interval != "5m" || stable.tolerance != 120) throw new Error("stable URLTest settings were not generated\n");
+if (stable.interrupt_exist_connections !== true) throw new Error("stable URLTest interrupt flag should be true\n");
+if (!selector || selector.outbounds[(selector.outbounds || []).length - 2] != "proxy-urltest-cfg010001-out" || selector.outbounds[(selector.outbounds || []).length - 1] != "proxy-urltest-cfg010002-out") throw new Error("selector should include configured URLTests in list order\n");
+if (cache.urltestGroups["proxy-urltest-cfg010001-out"].displayName != "Fast URLTest") throw new Error("fast URLTest display name was not cached\n");
+if (cache.urltestGroups["proxy-urltest-cfg010002-out"].displayName != "Stable URLTest") throw new Error("stable URLTest display name was not cached\n");
+' -- "$multi_output" "$multi_output.section-cache/proxy.json" || fail "multi URLTest settings regression"
 
 printf 'URLTest interrupt checks passed\n'

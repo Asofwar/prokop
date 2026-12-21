@@ -1,5 +1,5 @@
 use super::*;
-/// Match persisted ucode keys, including json-c spacing and sorted options.
+/// Match persisted group keys, including json-c spacing and sorted options.
 pub(super) fn fingerprint(options: &Value) -> String {
     let mut canonical = options.clone();
     if let Some(map) = canonical.as_object_mut() {
@@ -234,4 +234,11 @@ pub(super) fn aggregate(
         }
     }
     v
+}
+
+#[test]
+fn fingerprints_ignore_option_order_only() {
+    let a = fingerprint(&json!({"a":"1","b":"2"}));
+    assert_eq!(a, fingerprint(&json!({"b":"2","a":"1"})));
+    assert_ne!(a, fingerprint(&json!({"b":"2","a":"3"})));
 }

@@ -3,7 +3,7 @@ set -euo pipefail
 
 # An upgrade by the package manager (opkg upgrade, apk upgrade, an install
 # over the installed release) stops a running Prokop in prerm for the start
-# that postinst makes: prerm hands the start over (service/package.uc
+# that postinst makes: prerm hands the start over (service/package
 # PACKAGE_UPGRADE_STATE) and records its stop as Prokop's own
 # (stop.requested, by=package). The user may stop Prokop between the two
 # (LuCI, `service prokop stop`; a package manager that downloads the next
@@ -13,31 +13,30 @@ set -euo pipefail
 #
 # postinst leaves Prokop down when the user stopped it after prerm's stop:
 # it keeps the record, consumes the hand-off and logs why. Its start follows
-# prerm's own stop (PROKOP_START_AFTER_STOP, service/initd.uc start_service):
+# prerm's own stop (PROKOP_START_AFTER_STOP, service/initd start_service):
 # a user's Stop that gets procd's lock just before that start wins as well,
 # and postinst reports it as the user's stop, not as a failed start.
 #
 # A stop of the user's that lands during prerm's own stop holds Prokop down
-# as well: a `prokop stop` (service/lifecycle.uc, which takes neither procd's
+# as well: a `prokop stop` (service/lifecycle, which takes neither procd's
 # lock nor reload.lock) recorded while prerm's stop runs, and a Stop that
 # waited for procd's lock behind it and records before prerm goes on. Every
-# stop recorded on top of the user's is the user's (service/initd.uc
+# stop recorded on top of the user's is the user's (service/initd
 # stop_request_source), except over a user's stop that the user's Start
 # deferred for reload.lock followed: that start is the user's last request.
 # prerm hands it over, its stop, Prokop's own, cancels it, and postinst
 # starts Prokop in its place (UC-012). A user's stop that is under way when
 # prerm looks (recorded, the runtime not down yet) holds Prokop down.
 #
-# service/package.uc, service/initd.uc and the init script are the real
+# service/package, service/initd and the init script are the real
 # ones; the init script runs behind an rc.common stand-in that holds fd 1000
 # like procd.sh. Its backend `prokop`, logger, nft, ip and the modules of
 # DNS, health and the kill-switch are test doubles.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 REAL_INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
-REAL_UCODE="$(command -v ucode)"
-PACKAGE_UC="${PACKAGE_POSTINST_USER_STOP_UC:-$LIB/service/package.uc}"
+PACKAGE_MODULE=service/package
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -84,7 +83,7 @@ printf "config settings 'settings'\n" >"$WORK_DIR/prokop.conf"
 
 export TMPDIR="$WORK_DIR/tmp"
 export PATH="$WORK_DIR/bin:$PATH"
-export TEST_WORK="$WORK_DIR" REAL_INITD REAL_UCODE
+export TEST_WORK="$WORK_DIR" REAL_INITD PROKOP_RUST_CORE
 export TEST_LIB="$LIB"
 export RC_PROCD_LOCK="$WORK_DIR/procd_prokop.lock"
 export PROKOP_LIB="$LIB"
@@ -102,7 +101,7 @@ export PROKOP_PACKAGE_UPGRADE_STATE="$WORK_DIR/was-running"
 export PROKOP_PROC_DIR="$WORK_DIR/proc"
 export PROKOP_RC_D_DIR="$WORK_DIR/rc.d"
 export PROKOP_TORRSERVER_DIRECT_INIT="$WORK_DIR/missing-torrserver-direct-init"
-export PROKOP_KILLSWITCH_UC="$WORK_DIR/missing-killswitch.uc"
+export PROKOP_KILLSWITCH_MODULE="$WORK_DIR/missing-killswitch"
 export PROKOP_LEGACY_GUARD_ROOT="$WORK_DIR/legacy-guard"
 export PROKOP_COMPONENT_UPDATE_CHECK_CACHE_DIR="$WORK_DIR/run/prokop/component-update-checks"
 export PROKOP_COMPONENT_UPDATE_CHECK_STATE_FILE="$WORK_DIR/run/prokop/component-update-check.timestamp"
@@ -126,7 +125,7 @@ SH
 printf '#!/bin/sh\nexit 1\n' >"$WORK_DIR/bin/nft"
 printf '#!/bin/sh\nexit 0\n' >"$WORK_DIR/bin/ip"
 
-# `prokop` behind initd.uc: start brings the runtime up, stop takes it down.
+# `prokop` behind initd: start brings the runtime up, stop takes it down.
 cat >"$WORK_DIR/bin/prokop" <<'SH'
 #!/bin/sh
 case "$1" in
@@ -135,9 +134,9 @@ case "$1" in
     : >"$TEST_WORK/runtime.up"
     ;;
   stop)
-    # The user's `prokop stop` (service/lifecycle.uc stop) records its stop
+    # The user's `prokop stop` (service/lifecycle stop) records its stop
     # while prerm's stop runs: after prerm's own record, or between the
-    # record of service/initd.uc and the one service/lifecycle.uc makes for
+    # record of service/initd and the one service/lifecycle makes for
     # prerm's stop, which then is the user's (stop_request_source).
     if [ "${PROKOP_STOP_SOURCE:-}" = package ] && [ -e "$TEST_WORK/cli-user-stop" ]; then
       when="$(cat "$TEST_WORK/cli-user-stop")"
@@ -193,7 +192,7 @@ initscript="$REAL_INITD"
 # shellcheck disable=SC1090
 . "$REAL_INITD"
 PROKOP_LIB="$TEST_LIB"
-PROKOP_INITD_UC="$TEST_LIB/service/initd.uc"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 stop() { stop_service "$@"; }
 start() { start_service "$@"; service_started; }
 printf '%s source=%s\n' "$action" "${PROKOP_STOP_SOURCE:-}" >>"$TEST_WORK/init.log"
@@ -217,18 +216,19 @@ SH
 
 # No sing-box of another program runs; DNS, health and the kill-switch stay
 # the router's.
-cat >"$WORK_DIR/bin/ucode" <<'SH'
+export PROKOP_TEST_DRIVER="$WORK_DIR/bin/peer"
+cat >"$WORK_DIR/bin/peer" <<'SH'
 #!/bin/sh
-case "${3:-}" in
-  */service/state.uc)
+case "${2:-}" in
+  service/state)
     case "${4:-}" in
       prokop-stably-running) [ -e "$TEST_WORK/runtime.up" ]; exit $? ;;
       foreign-sing-box-present) exit 1 ;;
     esac
     ;;
-  */dns/apply.uc | */diagnostics/health.uc | */killswitch/runtime.uc) exit 0 ;;
+  dns/apply | diagnostics/health | killswitch/runtime) exit 0 ;;
 esac
-exec "$REAL_UCODE" "$@"
+exec "$PROKOP_RUST_CORE" "$@"
 SH
 chmod +x "$WORK_DIR/bin/"* "$WORK_DIR/rc"
 
@@ -246,16 +246,16 @@ reset_state() {
   : >"$WORK_DIR/init.log"
 }
 
-# prerm of the upgrade (service/package.uc prerm_cleanup, as the package
+# prerm of the upgrade (service/package prerm_cleanup, as the package
 # scripts run it): it hands the start over to postinst and stops Prokop.
 # rt_tables, the managed sing-box and DNS are the test's.
 prerm_upgrade() {
   PROKOP_RT_TABLES="$WORK_DIR/rt_tables" \
-  PROKOP_DNS_APPLY_UC="$WORK_DIR/missing-dns-apply.uc" \
+  PROKOP_DNS_APPLY_MODULE="$WORK_DIR/missing-dns-apply" \
   PROKOP_SING_BOX_INIT="$WORK_DIR/missing-sing-box-init" \
   PROKOP_SING_BOX_BIN="$WORK_DIR/missing-sing-box" \
   PROKOP_SING_BOX_CRONET="$WORK_DIR/missing-cronet" \
-    "$REAL_UCODE" -L "$LIB" "$PACKAGE_UC" prerm upgrade 9.9.9 >"$WORK_DIR/out" 2>&1 ||
+    "$PROKOP_RUST_CORE" router-v1 "$PACKAGE_MODULE" "$LIB" prerm upgrade 9.9.9 >"$WORK_DIR/out" 2>&1 ||
       fail "prerm of the upgrade failed"
 }
 
@@ -283,7 +283,7 @@ user_stops() {
 
 postinst() {
   local status=0
-  "$REAL_UCODE" -L "$LIB" "$PACKAGE_UC" postinst >"$WORK_DIR/out" 2>&1 || status=$?
+  "$PROKOP_RUST_CORE" router-v1 "$PACKAGE_MODULE" "$LIB" postinst >"$WORK_DIR/out" 2>&1 || status=$?
   return "$status"
 }
 
@@ -348,7 +348,7 @@ postinst || fail "$case: postinst failed"
 expect_user_stop_holds "$case"
 
 # 5. The user stopped Prokop, then started it while reload.lock was busy: the
-#    start was deferred (service/initd.uc defer_start) and keeps the user's
+#    start was deferred (service/initd defer_start) and keeps the user's
 #    stop recorded until it runs. The upgrade comes first. prerm hands the
 #    start over, and its stop, Prokop's own, cancels the deferred start. The
 #    user's last request is the start: postinst makes it.
@@ -360,7 +360,7 @@ user_start_deferred() {
   printf 'reason=start_deferred\nupdated_at=1\nstop_request=%s\n' "$user_stop_line" \
     >"$PROKOP_RUNTIME_STATE_DIR/start.retry"
   printf 'explicit\n' >"$PROKOP_RUNTIME_STATE_DIR/start.explicit"
-  "$REAL_UCODE" -L "$LIB" "$LIB/service/initd.uc" deferred-start-pending ||
+  "$PROKOP_RUST_CORE" router-v1 "service/initd" "$LIB" deferred-start-pending ||
     fail "the deferred start after the user's stop is not pending"
 }
 user_start_deferred
@@ -391,8 +391,8 @@ postinst || fail "$case: postinst failed"
 expect_user_stopped "$case"
 
 # 7. The user's `prokop stop` lands while prerm's stop runs: after prerm's
-#    own record, or between the record of service/initd.uc and that of
-#    service/lifecycle.uc, which records prerm's stop as the user's.
+#    own record, or between the record of service/initd and that of
+#    service/lifecycle, which records prerm's stop as the user's.
 for when in after between; do
   prokop_runs
   printf '%s\n' "$when" >"$WORK_DIR/cli-user-stop"

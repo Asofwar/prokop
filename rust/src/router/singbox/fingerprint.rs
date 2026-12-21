@@ -2,26 +2,23 @@
 //! every generated or referenced file still has the same fingerprint.
 use super::*;
 use std::os::unix::fs::MetadataExt;
-const FORMAT: &str = "1";
+const FORMAT: &str = "2";
 type Entries = Vec<(String, Option<String>)>;
 
 fn stamp(path: &str, st: &fs::Metadata) -> String {
     format!(
-        "stat:{path}:{}:{}:{}:{}",
+        "stat:{path}:{}:{}:{}:{}:{}:{}:{}",
+        st.dev(),
         st.ino(),
         st.len(),
         st.mtime(),
-        st.ctime()
+        st.mtime_nsec(),
+        st.ctime(),
+        st.ctime_nsec()
     )
 }
 
-fn collect(
-    path: &Path,
-    entries: &mut Entries,
-    recursive: bool,
-    depth: usize,
-    stat_only: bool,
-) -> Result<()> {
+fn collect(path: &Path, entries: &mut Entries, recursive: bool, depth: usize) -> Result<()> {
     let name = path.to_str().ok_or_else(failed)?.to_owned();
     let Ok(st) = fs::metadata(path) else {
         entries.push((name, Some("missing".into())));
@@ -31,8 +28,7 @@ fn collect(
         .iter()
         .any(|s| path.starts_with(s));
     if st.is_file() && readable {
-        let value = stat_only.then(|| stamp(&name, &st));
-        entries.push((name, value));
+        entries.push((name, None));
     } else if st.is_dir() && recursive && readable {
         require(depth <= 8)?;
         let mut paths = fs::read_dir(path)?
@@ -41,7 +37,7 @@ fn collect(
         paths.sort();
         entries.push((name, Some("directory".into())));
         for p in paths {
-            collect(&p, entries, true, depth + 1, stat_only)?;
+            collect(&p, entries, true, depth + 1)?;
         }
     } else {
         let kind = if st.is_dir() {
@@ -134,7 +130,6 @@ pub(super) fn inputs(router: &Router, args: &[String]) -> Result<String> {
         })
         .collect::<Result<Vec<_>>>()?;
     environment.sort();
-    collect(&router.modules(), &mut files, true, 0, true)?;
     let vars = cache_env(router);
     let rules = env_or("PROKOP_RULESET_CACHE_DIR", "/etc/prokop/ruleset-cache");
     for tree in [
@@ -152,7 +147,7 @@ pub(super) fn inputs(router: &Router, args: &[String]) -> Result<String> {
             "/tmp/sing-box/ruleset-cache",
         ),
     ] {
-        collect(Path::new(&tree), &mut files, true, 0, false)?;
+        collect(Path::new(&tree), &mut files, true, 0)?;
     }
     let values = [
         settings.s("config_path"),
@@ -178,10 +173,10 @@ pub(super) fn inputs(router: &Router, args: &[String]) -> Result<String> {
         service::version_path(),
     ];
     for path in values.iter().chain(&names).filter(|s| !s.is_empty()) {
-        collect(Path::new(path), &mut files, false, 0, false)?;
+        collect(Path::new(path), &mut files, false, 0)?;
     }
     hash(&mut files)?;
-    // The worker itself is an input, even when installed outside the ucode tree.
+    // The worker itself is an input, including when installed outside the package root.
     let core = env::current_exe()?;
     let stamp = stamp(core.to_str().ok_or_else(failed)?, &core.metadata()?);
     let data = json!({"format":FORMAT,"generator":args,"env":environment,"uci":uci,"ipv6":ipv6_available(),"sing_box":exe,"core":stamp,"files":files});
@@ -191,13 +186,13 @@ fn contents(path: &str) -> Result<Value> {
     let config = read_json(path);
     require(config.is_object())?;
     let mut files = vec![];
-    collect(Path::new(path), &mut files, false, 0, false)?;
+    collect(Path::new(path), &mut files, false, 0)?;
     require(files.first().is_some_and(|v| v.1.is_none()))?;
-    collect(Path::new(&stage::cache(path)), &mut files, true, 0, false)?;
+    collect(Path::new(&stage::cache(path)), &mut files, true, 0)?;
     let mut names = vec![];
     paths(&config, &mut names, "", true);
     for name in names {
-        collect(Path::new(&name), &mut files, false, 0, false)?;
+        collect(Path::new(&name), &mut files, false, 0)?;
     }
     hash(&mut files)?;
     Ok(json!(files))

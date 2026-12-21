@@ -81,3 +81,34 @@ impl Trial<'_> {
         Ok(json!({"type":kind(&all),"evidence":evidence,"probes":probes,"neutral_sni":neutral}))
     }
 }
+
+#[test]
+fn verdicts_use_the_control_probe_and_tls_versions() {
+    let probes = json!({
+        "ok":{"class":"success","connect":"ok","tls":"ok"},
+        "timeout":{"class":"connect_timeout","connect":"timeout"},
+        "reset":{"class":"tcp_reset","connect":"ok","tls":"reset"},
+        "cut":{"class":"transfer_cut","connect":"ok","tls":"ok"},
+        "cert":{"class":"cert_mismatch","connect":"ok","tls":"failed"},
+        "clock":{"class":"clock_problem","connect":"ok","tls":"failed"},
+        "unsupported":{"class":"local_unsupported"}
+    });
+    for (real, neutral, tls12, tls13, expected) in [
+        ("ok", "", "", "", "none"),
+        ("timeout", "timeout", "", "", "ip_block"),
+        ("timeout", "ok", "", "", "unclear"),
+        ("reset", "ok", "reset", "reset", "sni_block"),
+        ("reset", "cert", "reset", "reset", "sni_block"),
+        ("reset", "reset", "reset", "reset", "tls_block"),
+        ("reset", "reset", "ok", "reset", "tls12_only"),
+        ("reset", "reset", "reset", "ok", "tls13_only"),
+        ("reset", "reset", "ok", "unsupported", "tls_block"),
+        ("cut", "", "", "", "transfer_cut"),
+        ("cert", "", "", "", "cert_mismatch"),
+        ("clock", "", "", "", "clock_problem"),
+        ("", "", "", "", "unclear"),
+    ] {
+        let p = json!({"real":probes[real],"neutral":probes[neutral],"tls12":probes[tls12],"tls13":probes[tls13]});
+        assert_eq!(kind(&p), expected, "{p}");
+    }
+}

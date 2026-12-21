@@ -17,10 +17,10 @@ set -eo pipefail
 #      same check; the observe mode and an inconclusive check never count.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-GENERATOR_UC="$LIB/singbox/generator.uc"
-PRIORITY_UC="$LIB/singbox/priority.uc"
-GUARD_UC="$LIB/singbox/pin_guard.uc"
+LIB="$ROOT_DIR/rust/src/router"
+GENERATOR_MODULE=singbox/generator
+PRIORITY_MODULE=singbox/priority
+GUARD_MODULE=singbox/pin_guard
 W="$(mktemp -d)"
 
 cleanup() { rm -rf "$W"; }
@@ -51,7 +51,7 @@ JSON
 }
 generate() {
   mkdir -p "$W/$1-config.json.section-cache"
-  ucode -L "$LIB" "$GENERATOR_UC" generate-config-fixture "$W/$1.json" "$W/$1-config.json" 127.0.0.1 \
+  "$PROKOP_RUST_CORE" router-v1 "$GENERATOR_MODULE" "$LIB" generate-config-fixture "$W/$1.json" "$W/$1-config.json" 127.0.0.1 \
     >"$W/$1.log" 2>&1 || fail "$1 was not generated: $(cat "$W/$1.log")"
 }
 fixture on '"app_check": "enforce", "app_check_url": "https://api.telegram.org/", "app_check_expect": "302", "app_check_min_bytes": "10", "app_check_max_time": "9",'
@@ -61,29 +61,37 @@ fixture absent ''
 fixture invalid '"app_check": "enforce", "app_check_url": "ftp://api.telegram.org/",'
 for name in on observe off absent invalid; do generate "$name"; done
 
-ucode -e '
+node -e '
 let fs = require("fs");
-let config = json(fs.readfile(ARGV[0]));
-let cache = json(fs.readfile(ARGV[1]));
-function fail(message) { die(message + "\n"); }
-function find(list, fn) { for (let item in list || []) if (fn(item)) return item; return null; }
-let want = { section: "proxy", mode: "enforce", url: "https://api.telegram.org/", expect: "302", min_bytes: 10, max_time: 9 };
+let config = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+let cache = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+function fail(message) {
+  throw new Error(message + "\n");
+}
+function find(list, fn) {
+  for (let item of list || []) if (fn(item)) return item;
+  return null;
+}
+let want = {
+  section: "proxy",
+  mode: "enforce",
+  url: "https://api.telegram.org/",
+  expect: "302",
+  min_bytes: 10,
+  max_time: 9
+};
 let group = cache.priorityGroups["proxy-priority-pg_main-out"];
-if (!find(config.outbounds, (o) => o.tag == "proxy-priority-pg_main-out-probe"))
-    fail("a Priority group of a rule with the check has no probe to run it through");
-if (group.payload_check !== false)
-    fail("the check turned the generic payload download on: " + sprintf("%J", group));
-if (sprintf("%J", group.app_check) != sprintf("%J", want))
-    fail("the Priority worker does not learn the check: " + sprintf("%J", group.app_check));
-if (!find(config.outbounds, (o) => o.tag == "proxy-out-probe") || cache.nodeProbe == null)
-    fail("a rule with the pin guard and the check has no node probe");
-if (sprintf("%J", cache.pinGuard.appCheck) != sprintf("%J", want))
-    fail("the pin guard does not learn the check: " + sprintf("%J", cache.pinGuard));
-' "$W/on-config.json" "$W/on-config.json.section-cache/proxy.json" || fail "generation with the check"
-ucode -e '
-let cache = json(require("fs").readfile(ARGV[0]));
+if (!find(config.outbounds, o => o.tag == "proxy-priority-pg_main-out-probe")) fail("a Priority group of a rule with the check has no probe to run it through");
+if (group.payload_check !== false) fail("the check turned the generic payload download on: " + JSON.stringify(group));
+if (JSON.stringify(group.app_check) != JSON.stringify(want)) fail("the Priority worker does not learn the check: " + JSON.stringify(group.app_check));
+if (!find(config.outbounds, o => o.tag == "proxy-out-probe") || cache.nodeProbe == null) fail("a rule with the pin guard and the check has no node probe");
+if (JSON.stringify(cache.pinGuard.appCheck) != JSON.stringify(want)) fail("the pin guard does not learn the check: " + JSON.stringify(cache.pinGuard));
+' -- "$W/on-config.json" "$W/on-config.json.section-cache/proxy.json" || fail "generation with the check"
+node -e '
+let cache = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
 let check = cache.priorityGroups["proxy-priority-pg_main-out"].app_check;
-exit(check.mode == "observe" && check.expect == "2xx" && check.min_bytes == 0 && check.max_time == 15 ? 0 : 1);' \
+process.exit(check.mode == "observe" && check.expect == "2xx" && check.min_bytes == 0 && check.max_time == 15 ? 0 : 1);
+' -- \
   "$W/observe-config.json.section-cache/proxy.json" || fail "the observe mode or the defaults are not learned"
 for name in off invalid; do
   cmp -s "$W/$name-config.json" "$W/absent-config.json" || fail "app_check $name changed the sing-box configuration"
@@ -92,7 +100,7 @@ for name in off invalid; do
 done
 if grep -q 'probe' "$W/absent-config.json"; then fail "a probe was made without the check"; fi
 
-sig() { ucode -L "$LIB" "$LIB/service/state.uc" sing-box-signature-fixture "$1"; }
+sig() { "$PROKOP_RUST_CORE" router-v1 service/state "$LIB" sing-box-signature-fixture "$1"; }
 [ "$(sig "$W/off.json")" = "$(sig "$W/absent.json")" ] || fail "app_check off changed the signature of a rule that never had it"
 [ "$(sig "$W/on.json")" != "$(sig "$W/absent.json")" ] || fail "app_check must change the signature, or reload keeps the old probes"
 [ "$(sig "$W/on.json")" != "$(sig "$W/observe.json")" ] || fail "the mode of the check must change the signature"
@@ -104,10 +112,8 @@ fi
 
 # 2a. Priority: the request goes through the group's probe and is judged
 #     like node_probe_check.
-cat >"$W/clash.uc" <<'UC'
-system("printf '%s\\n' '" + join(" ", ARGV) + "' >>" + getenv("CLASH_LOG"));
-exit(0);
-UC
+mkdir -p "$W/peers/diagnostics"
+ln -s "$ROOT_DIR/tests/helpers/clash_peer.js" "$W/peers/diagnostics/runtime"
 cat >"$W/bin/curl" <<'SH'
 #!/bin/sh
 printf '%s\n' "$*" >>"$CURL_LOG"
@@ -119,9 +125,12 @@ printf '{"tag":"g","probe_tag":"g-probe","probe_port":4580,"levels":[{"outbounds
 transfer() { # curl-exit curl-answer
   : >"$W/clash.log"
   : >"$W/curl.log"
-  CLASH_LOG="$W/clash.log" CURL_LOG="$W/curl.log" CURL_EXIT="$1" CURL_ANSWER="$2" PROKOP_DIAGNOSTICS_UC="$W/clash.uc" \
-    ucode -L "$LIB" "$PRIORITY_UC" app-check-transfer-fixture "$W/group.json" a |
-    ucode -e 'let v = json(require("fs").readfile("/dev/stdin")); print(v.status, " ", v.reason, "\n");'
+  CLASH_LOG="$W/clash.log" CURL_LOG="$W/curl.log" CURL_EXIT="$1" CURL_ANSWER="$2" PROKOP_TEST_MODULES="$W/peers" \
+    "$PROKOP_RUST_CORE" router-v1 "$PRIORITY_MODULE" "$LIB" app-check-transfer-fixture "$W/group.json" a |
+    node -e '
+let v = JSON.parse(require("fs").readFileSync(0, "utf8"));
+process.stdout.write([v.status, " ", v.reason, "\n"].join(""));
+' --
 }
 [ "$(transfer 0 '302 20 0.2')" = "success " ] || fail "a passing check failed: $(transfer 0 '302 20 0.2')"
 grep -qx 'clash-api set_group_proxy g-probe a auto' "$W/clash.log" || fail "the probe was not pointed at the node: $(cat "$W/clash.log")"
@@ -147,7 +156,7 @@ scenario() { # mode payload_check
  "rounds":[{"now":0},{"now":10},{"now":70},{"now":100,"skip":"b"},{"now":130,"skip":"b"},{"now":200}]}
 JSON
 }
-rounds() { scenario "$1" "$2" >"$W/scenario.json"; ucode -L "$LIB" "$PRIORITY_UC" payload-fixture "$W/scenario.json"; }
+rounds() { scenario "$1" "$2" >"$W/scenario.json"; "$PROKOP_RUST_CORE" router-v1 "$PRIORITY_MODULE" "$LIB" payload-fixture "$W/scenario.json"; }
 expected='[ { "selected": "b", "downloads": [ ], "quarantined": [ "a" ], "app_checks": [ "a", "b" ] }, { "selected": "b", "downloads": [ ], "quarantined": [ "a" ], "app_checks": [ ] }, { "selected": "b", "downloads": [ ], "quarantined": [ "a" ], "app_checks": [ "a" ] }, { "selected": "c", "downloads": [ ], "quarantined": [ "a" ], "app_checks": [ "c" ] }, { "selected": "c", "downloads": [ ], "quarantined": [ "a" ], "app_checks": [ "a" ] }, { "selected": "b", "downloads": [ ], "quarantined": [ "a" ], "app_checks": [ "a", "b" ] } ]'
 actual="$(rounds enforce false)"
 [ "$actual" = "$expected" ] || fail "enforce rounds differ:
@@ -164,8 +173,12 @@ case "$actual" in
 $actual" ;;
 esac
 # Without the check nothing new runs and the rounds carry no app_checks.
-scenario enforce true | ucode -e 'let s = json(require("fs").readfile("/dev/stdin")); delete s.group.app_check; print(sprintf("%J", s));' >"$W/plain.json"
-case "$(ucode -L "$LIB" "$PRIORITY_UC" payload-fixture "$W/plain.json")" in
+scenario enforce true | node -e '
+let s = JSON.parse(require("fs").readFileSync(0, "utf8"));
+delete s.group.app_check;
+process.stdout.write([JSON.stringify(s)].join(""));
+' -- >"$W/plain.json"
+case "$("$PROKOP_RUST_CORE" router-v1 "$PRIORITY_MODULE" "$LIB" payload-fixture "$W/plain.json")" in
   *app_checks*) fail "a group without the check ran it" ;;
 esac
 
@@ -173,29 +186,10 @@ esac
 #    answers each check from check-plan (S success, F failure, I
 #    inconclusive) and logs the node it checked.
 mkdir -p "$W/run/section-cache" "$W/api"
-cat >"$W/guard-clash.uc" <<'UC'
-let fs = require("fs");
-let dir = getenv("PIN_TEST_API");
-let args = slice(ARGV, 1);
-let log = fs.open(dir + "/calls", "a"); log.write(join(" ", args) + "\n"); log.close();
-let p = json(fs.readfile(dir + "/proxies.json"));
-if (args[0] == "get_proxies") { print(sprintf("%J", p)); exit(0); }
-if (args[0] == "get_proxy_latency") { print('{"delay":40}'); exit(0); }
-if (args[0] == "set_group_proxy") { p.proxies[args[1]].now = args[2]; fs.writefile(dir + "/proxies.json", sprintf("%J", p)); exit(0); }
-exit(1);
-UC
-cat >"$W/node-probe.uc" <<'UC'
-let fs = require("fs");
-let dir = getenv("PIN_TEST_API");
-let log = fs.open(dir + "/checks", "a"); log.write(join(" ", ARGV) + "\n"); log.close();
-let plan = split(trim(fs.readfile(dir + "/check-plan") || ""), " ");
-let verdict = { S: "success", F: "failure", I: "inconclusive" }[plan[0] || "S"];
-fs.writefile(dir + "/check-plan", join(" ", slice(plan, 1)));
-print(sprintf("%J\n", { status: verdict, reason: verdict == "success" ? "" : "fixture" }));
-exit(verdict == "success" ? 0 : verdict == "failure" ? 1 : 2);
-UC
-export PROKOP_RUNTIME_STATE_DIR="$W/run" PROKOP_DIAGNOSTICS_UC="$W/guard-clash.uc" PIN_TEST_API="$W/api" \
-  PROKOP_NODE_PROBE_UC="$W/node-probe.uc" PROKOP_PIN_GUARD_INTERVAL_MS=1 PROKOP_LIB="$LIB"
+mkdir -p "$W/peers/singbox"
+ln -s "$ROOT_DIR/tests/helpers/clash_peer.js" "$W/peers/singbox/node_probe"
+export PROKOP_RUNTIME_STATE_DIR="$W/run" PROKOP_TEST_MODULES="$W/peers" PIN_TEST_API="$W/api" \
+  PROKOP_PIN_GUARD_INTERVAL_MS=1 PROKOP_LIB="$LIB"
 FALLBACK=proxy-urltest-ut_main-out
 guard_cache() { # mode
   printf '{"section":"proxy","pinGuard":{"section":"proxy","selector":"proxy-out","fallback":"%s","url":"https://www.gstatic.com/generate_204","appCheck":{"section":"proxy","mode":"%s","url":"https://api.telegram.org/","expect":"2xx","min_bytes":0,"max_time":9}}}\n' \
@@ -214,8 +208,8 @@ JSON
   : >"$W/api/checks"
   rm -f "$W/api/check-plan" "$W/run/pin-guard.json"
 }
-run() { PROKOP_PIN_GUARD_CYCLES="$1" PROKOP_PIN_GUARD_APP_RECHECK_SECONDS="${2:-60}" ucode -L "$LIB" "$GUARD_UC" worker || fail "the worker failed"; }
-now() { ucode -e 'print(json(require("fs").readfile(ARGV[0])).proxies["proxy-out"].now);' -- "$W/api/proxies.json"; }
+run() { PROKOP_PIN_GUARD_CYCLES="$1" PROKOP_PIN_GUARD_APP_RECHECK_SECONDS="${2:-60}" "$PROKOP_RUST_CORE" router-v1 "$GUARD_MODULE" "$LIB" worker || fail "the worker failed"; }
+now() { node -e 'process.stdout.write([JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).proxies["proxy-out"].now].join(""));' -- "$W/api/proxies.json"; }
 checked() { awk '{ printf "%s ", $3 }' "$W/api/checks"; }
 
 # 3a. enforce: three failed checks, the fallback's server passes: switch.

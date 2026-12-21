@@ -8,11 +8,11 @@ set -euo pipefail
 # the nft candidate) returned without starting them again, so proxy and DNS
 # failover stayed off until the next successful reload.
 #
-# The reload is the real service/lifecycle.uc under reload.lock (harness of
+# The reload is the real service/lifecycle under reload.lock (harness of
 # tests/reload_overtaken_by_stop.sh); the failing step is chosen by FAIL_AT.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REAL_LIB="$ROOT_DIR/prokop/files/usr/lib"
+REAL_LIB="$ROOT_DIR/rust/src/router"
 REAL_INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
@@ -40,11 +40,8 @@ fail() {
   exit 1
 }
 
-FAKE_LIB="$WORK_DIR/fake-lib"
-mkdir -p "$WORK_DIR/bin" "$WORK_DIR/run/prokop" "$WORK_DIR/tmp" "$WORK_DIR/singbox-tmp/rulesets" \
-  "$FAKE_LIB/service" "$FAKE_LIB/subscription" "$FAKE_LIB/config" "$FAKE_LIB/singbox" "$FAKE_LIB/nft" \
-  "$FAKE_LIB/dns" "$FAKE_LIB/components" "$FAKE_LIB/autotune" "$FAKE_LIB/diagnostics" \
-  "$FAKE_LIB/providers/zapret" "$FAKE_LIB/providers/zapret2" "$FAKE_LIB/providers/byedpi"
+export PROKOP_PEER="$ROOT_DIR/tests/helpers/reload_peer.sh"
+mkdir -p "$WORK_DIR/bin" "$WORK_DIR/run/prokop" "$WORK_DIR/tmp" "$WORK_DIR/singbox-tmp/rulesets"
 cat >"$WORK_DIR/uci.state" <<'EOF'
 prokop.settings=settings
 prokop.settings.yacd_secret_key=0123456789abcdef
@@ -55,7 +52,7 @@ printf 'config dnsmasq\n' >"$WORK_DIR/dhcp"
 
 export TMPDIR="$WORK_DIR/tmp"
 export PATH="$WORK_DIR/bin:$PATH"
-export EVENTS REAL_LIB REAL_INITD FAKE_LIB
+export EVENTS REAL_LIB REAL_INITD
 export RELOAD_LOCK="$WORK_DIR/run/prokop.reload.lock"
 export SING_BOX_STATE="$WORK_DIR/singbox.state"
 export NFT_TABLE_FILE="$WORK_DIR/nft.table"
@@ -99,7 +96,7 @@ fi
 [ "$1 $2" != "list chain" ]
 SH
 
-# `prokop stop` behind initd.uc: tears the modelled runtime down.
+# `prokop stop` behind initd: tears the modelled runtime down.
 cat >"$WORK_DIR/bin/prokop" <<'SH'
 #!/bin/sh
 case "$1" in
@@ -121,8 +118,7 @@ shift
 initscript="$REAL_INITD"
 # shellcheck disable=SC1090
 . "$REAL_INITD"
-PROKOP_LIB="$REAL_LIB"
-PROKOP_INITD_UC="$REAL_LIB/service/initd.uc"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 case "$action" in
   stop) stop_service "$@" ;;
   *) exit 64 ;;
@@ -130,165 +126,18 @@ esac
 SH
 
 # init.d holds reload.lock around `prokop reload`; what init.d then finds
-# (service/initd.uc reload_service) is recorded before the lock is released.
+# (service/initd reload_service) is recorded before the lock is released.
 cat >"$WORK_DIR/reload" <<'SH'
 #!/bin/sh
-state() { ucode -L "$REAL_LIB" "$REAL_LIB/service/state.uc" "$@"; }
+state() { "$PROKOP_RUST_CORE" router-v1 service/state "$REAL_LIB" "$@"; }
 state acquire-runtime-dir-lock "$PROKOP_RELOAD_LOCK_DIR" "$$" || exit 99
-env PROKOP_LIB="$FAKE_LIB" ucode -L "$REAL_LIB" "$REAL_LIB/service/lifecycle.uc" reload "$1"
+env PROKOP_TEST_DRIVER="$PROKOP_PEER" "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$REAL_LIB" reload "$1"
 status=$?
 printf 'reload returned, sing-box %s\n' "$(cat "$SING_BOX_STATE")" >>"$EVENTS"
 state release-runtime-dir-lock "$PROKOP_RELOAD_LOCK_DIR" "$$"
 exit "$status"
 SH
 
-fake_header='let fs = require("fs");
-function q(value) { return "'"'"'" + replace("" + value, /'"'"'/g, "'"'"'\\'"'"''"'"'") + "'"'"'"; }
-function ev(line) { system("printf '"'"'%s\\n'"'"' " + q(line) + " >> " + q(getenv("EVENTS"))); }
-// The step armed by the test (HOLD_AT) waits for the gate once.
-function hold(step) {
-    if (getenv("HOLD_AT") != step || fs.stat(getenv("GATE") + ".armed") == null)
-        return;
-    fs.unlink(getenv("GATE") + ".armed");
-    ev("held at " + step);
-    for (let n = 0; fs.stat(getenv("GATE")) == null && n < 1200; n++)
-        system("sleep 0.05");
-}
-function running() {
-    return trim(fs.readfile(getenv("SING_BOX_STATE")) ?? "") == "running" && fs.stat(getenv("NFT_TABLE_FILE")) != null;
-}
-let mode = "" + (ARGV[0] ?? "");
-'
-
-cat >"$FAKE_LIB/service/state.uc" <<UC
-$fake_header
-if (index(mode, "runtime-dir-lock") >= 0 || mode == "runtime-apply-allowed" || mode == "stop-requested") {
-    let command = "ucode -L " + q(getenv("REAL_LIB")) + " " + q(getenv("REAL_LIB") + "/service/state.uc");
-    for (let arg in ARGV)
-        command += " " + q(arg);
-    exit(system(command));
-}
-if (mode == "prokop-running" || mode == "prokop-stably-running")
-    exit(running() ? 0 : 1);
-if (mode == "sing-box-process-conflict")
-    exit(1);
-if (mode == "stop-managed-sing-box-runtime") {
-    ev("stop-managed");
-    fs.writefile(getenv("SING_BOX_STATE"), "stopped\n");
-    exit(0);
-}
-if (mode == "start-managed-sing-box-runtime") {
-    ev("start-managed");
-    fs.writefile(getenv("SING_BOX_STATE"), "running\n");
-    exit(0);
-}
-if (mode == "wait-prokop-stable-start") {
-    hold("wait-stable");
-    ev("wait-stable " + (running() ? "ok" : "failed"));
-    exit(running() ? 0 : 1);
-}
-if (mode == "sing-box-service-runtime-pid") {
-    if (trim(fs.readfile(getenv("SING_BOX_STATE")) ?? "") == "running")
-        print("4242\n");
-    exit(0);
-}
-if (mode == "has-list-update-sources" || mode == "has-nft-list-update-sources")
-    exit(1);
-exit(0);
-UC
-
-# The reload plan comes from the test (PLAN: "key=value ...").
-cat >"$FAKE_LIB/service/reload.uc" <<UC
-$fake_header
-if (mode != "plan-state-files")
-    exit(0);
-for (let item in split(trim(getenv("PLAN") ?? ""), " "))
-    if (item != "")
-        print(replace(item, "=", "\t"), "\n");
-exit(0);
-UC
-
-cat >"$FAKE_LIB/service/ui.uc" <<UC
-$fake_header
-exit(0);
-UC
-
-cat >"$FAKE_LIB/config/validator.uc" <<UC
-$fake_header
-exit(0);
-UC
-
-cat >"$FAKE_LIB/config/snapshots.uc" <<UC
-$fake_header
-exit(0);
-UC
-
-cat >"$FAKE_LIB/diagnostics/health.uc" <<UC
-$fake_header
-ev("health " + join(" ", ARGV));
-exit(0);
-UC
-
-cat >"$FAKE_LIB/subscription/cache.uc" <<UC
-$fake_header
-exit(mode == "runtime-cache-needs-rebuild" ? 1 : 0);
-UC
-
-cat >"$FAKE_LIB/singbox/runtime.uc" <<UC
-$fake_header
-if (getenv("FAIL_AT") == mode) {
-    ev("singbox " + mode + " FAILED");
-    exit(1);
-}
-// The live config was copied to the backup and then replacing it failed.
-if (getenv("FAIL_AT") == "commit-after-backup" && mode == "commit-config-stage") {
-    fs.writefile(ARGV[2], "backup\n");
-    ev("singbox " + mode + " FAILED");
-    exit(1);
-}
-if (mode == "commit-config-stage") {
-    hold("commit-config-stage");
-    if (("" + (ARGV[2] ?? "")) != "")
-        fs.writefile(ARGV[2], "backup\n");
-}
-ev("singbox " + mode);
-exit(0);
-UC
-
-cat >"$FAKE_LIB/nft/apply.uc" <<UC
-$fake_header
-if (mode == "nft-rebuild-runtime-from-uci")
-    hold("nft-rebuild");
-if (mode == "remove-dpi-transition-guard")
-    hold("dpi-guard-removal");
-if (getenv("FAIL_AT") == mode) {
-    ev("nft " + mode + " FAILED");
-    exit(1);
-}
-if (mode == "nft-apply-candidate-batch" || mode == "nft-commit-candidate-batch")
-    fs.writefile(getenv("NFT_TABLE_FILE"), "ProkopTable\n");
-ev("nft " + mode);
-exit(0);
-UC
-
-cat >"$FAKE_LIB/dns/apply.uc" <<UC
-$fake_header
-ev("dns " + mode);
-exit(0);
-UC
-
-for module in singbox/priority singbox/dns_failover components/updates autotune/manager \
-  providers/zapret/runtime providers/zapret2/runtime providers/byedpi/runtime; do
-  name="${module#*/}"
-  case "$module" in providers/*) name="${module#providers/}"; name="${name%/runtime}" ;; esac
-  cat >"$FAKE_LIB/$module.uc" <<UC
-$fake_header
-if (mode == "snapshot-runtime")
-    hold("$name snapshot-runtime");
-ev("$name " + mode);
-exit(0);
-UC
-done
 chmod +x "$WORK_DIR/bin/"* "$WORK_DIR/rc" "$WORK_DIR/reload"
 
 has_event() { grep -q "$1" "$EVENTS" 2>/dev/null; }

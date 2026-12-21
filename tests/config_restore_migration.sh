@@ -7,7 +7,7 @@ set -eu
 # and config_version went back to the older release's, and the validator
 # passed it, so it was reported as a successful restore.
 #
-# Now the restore runs this release's migrations (config/migration.uc) on a
+# Now the restore runs this release's migrations (config/migration) on a
 # copy of the snapshot inside its transaction, as a package upgrade migrates
 # the live configuration: the migrated copy is what is validated, reloaded
 # and checked, last-known-working names a snapshot of it, and the source
@@ -17,13 +17,12 @@ set -eu
 # random one; a secret it holds is never replaced. The global VPN guard of a
 # snapshot from before the kill-switch becomes the per-section kill-switch,
 # and a stopped Prokop (D-15) still gets restored_not_started.
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
-SCRIPT="$LIB/config/snapshots.uc"
-MIGRATION="$LIB/config/migration.uc"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+LIB="$ROOT/rust/src/router"
+SCRIPT=config/snapshots
+MIGRATION=config/migration
 WORK="$(mktemp -d)"
 trap '[ -n "${KEEP_WORK:-}" ] || rm -rf "$WORK"' EXIT HUP INT TERM
-REAL_UCODE="$(command -v ucode)"
 fail() {
   printf 'FAIL: %s\n' "$1" >&2
   [ ! -s "$WORK/result.json" ] || printf '  result: %s\n' "$(cat "$WORK/result.json")" >&2
@@ -48,12 +47,13 @@ export PROKOP_RUNTIME_STATE_DIR="$WORK/run"
 export PROKOP_UCI_SAVEDIR="$WORK/uci-save"
 export STATE="$WORK/state"
 
-# The restore guard, the validator and health are modelled; snapshots.uc and
+# The restore guard, the validator and health are modelled; snapshots and
 # the migrations are the real code.
-cat > "$WORK/bin/ucode" <<'STUB'
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat > "$WORK/bin/peer" <<'STUB'
 #!/bin/sh
-case "${3:-}" in
-  */nft/apply.uc)
+case "${2:-}" in
+  nft/apply)
     echo "$4" >> "$STATE/events"
     case "$4" in
       dpi-transition-guard-state) echo absent ;;
@@ -66,8 +66,8 @@ case "${3:-}" in
         fi ;;
     esac
     exit 0 ;;
-  */config/validator.uc) echo validate >> "$STATE/events"; exit 0 ;;
-  */diagnostics/health.uc) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
+  config/validator) echo validate >> "$STATE/events"; exit 0 ;;
+  diagnostics/health) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
 esac
 exit 0
 STUB
@@ -83,7 +83,7 @@ cat > "$WORK/bin/prokop" <<'STUB'
 [ "$1" = show_version ] && echo 1.0.33-test
 exit 0
 STUB
-chmod +x "$WORK/bin/ucode" "$WORK/reload" "$WORK/bin/prokop"
+chmod +x "$WORK/bin/peer" "$WORK/reload" "$WORK/bin/prokop"
 
 json() { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=process.argv[2].split(".").reduce((o,k)=>o==null?o:o[k],r);console.log(v===undefined||v===null?"":typeof v==="object"?JSON.stringify(v):v)' "$WORK/result.json" "$1"; }
 has_line() { grep -Fxq "$1" "$PROKOP_CONFIG_FILE"; }
@@ -93,7 +93,7 @@ lkg() { cat "$PROKOP_SNAPSHOT_DIR/last-known-working" 2>/dev/null || true; }
 restore() {
   : > "$STATE/events"
   rm -f "$WORK/result.json"
-  PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" restore "$1" > "$WORK/result.json" || true
+  PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" restore "$1" > "$WORK/result.json" || true
 }
 # A snapshot file as an older release wrote it: no schema metadata.
 put_snapshot() {
@@ -108,9 +108,9 @@ put_snapshot() {
   ' "$PROKOP_SNAPSHOT_DIR" "$1" "$2" "$3"
 }
 
-# Every migration of this release, as config/migration.uc records them.
+# Every migration of this release, as config/migration records them.
 printf '{ "settings": { ".name": "settings", ".type": "settings", "yacd_secret_key": "x" } }\n' > "$WORK/ids.json"
-IDS="$("$REAL_UCODE" -L "$LIB" "$MIGRATION" migrate-fixture "$WORK/ids.json" |
+IDS="$("$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$LIB" migrate-fixture "$WORK/ids.json" |
   node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).config.settings.applied_migrations.join("\n")))')"
 [ "$(printf '%s\n' "$IDS" | grep -c .)" -ge 11 ] || fail "fixture: migration ids: $IDS"
 
@@ -251,7 +251,7 @@ live_config
 sed -i "s/option marker 'live'/option marker 'current'/" "$PROKOP_CONFIG_FILE"
 printf '\t# a comment the restore keeps\n' >> "$PROKOP_CONFIG_FILE"
 cp "$PROKOP_CONFIG_FILE" "$WORK/current.uci"
-current_id="$("$REAL_UCODE" -L "$LIB" "$SCRIPT" create manual | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
+current_id="$("$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
 live_config
 restore "$current_id"
 [ "$(json status)" = success ] && [ -z "$(json migration)" ] || fail "current snapshot"
@@ -369,7 +369,7 @@ sed -i "s/option config_version '1.0.5'/option config_version '1.0.6'/" "$PROKOP
 sed "s/option marker 'live'/option marker 'downgraded'/" "$PROKOP_CONFIG_FILE" |
   sed "s/option config_version '1.0.6'/option config_version '1.0.5'/" > "$WORK/downgraded.uci"
 put_snapshot downgraded 1.0.33-test "$WORK/downgraded.uci"
-PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" list > "$WORK/list.json"
+PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" list > "$WORK/list.json"
 node -e '
   const item = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).find((i) => i.id === "downgraded");
   if (!item || item.migration !== undefined) process.exit(1);
@@ -382,7 +382,7 @@ ok "newer config_version after a downgrade -> snapshot of this release restored 
 # 10. The list says which snapshots a restore migrates, from which version to
 # which; new snapshots record their schema; nothing secret is listed.
 live_config
-PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" list > "$WORK/list.json"
+PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" list > "$WORK/list.json"
 node - "$WORK/list.json" "$PROKOP_SNAPSHOT_DIR/$current_id.json" "$current_id" <<'JS' || fail "snapshot list"
 const fs = require('fs');
 const assert = require('assert/strict');

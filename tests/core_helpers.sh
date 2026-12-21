@@ -1,14 +1,8 @@
 #!/usr/bin/env bash
 set -eo pipefail
-
-# The production owners of what core/helpers.uc once also did (UC-179):
-# core/helpers.uc keeps only version-at-least, which components/action.uc
-# and diagnostics/runtime.uc run; the run-time tag allocation is
-# singbox/constants.uc tag() (the generator path is in tests/outbound_tags.sh).
-
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-HELPERS_UC="$LIB/core/helpers.uc"
+LIB="$ROOT_DIR/rust/src/router"
+HELPERS_MODULE=core/helpers
 
 fail() {
   printf 'FAIL: %s\n' "$1" >&2
@@ -24,7 +18,7 @@ assert_eq() {
 }
 
 # --- version-at-least --------------------------------------------------------------
-at_least() { ucode "$HELPERS_UC" version-at-least "$1" "$2"; }
+at_least() { "$PROKOP_RUST_CORE" router-v1 "$HELPERS_MODULE" "$LIB" version-at-least "$1" "$2"; }
 for pair in "1.12.4 1.12.4" "1.12.10 1.12.4" "1.13.0 1.12.4" "1.12.4-r1 1.12.4" "1.012.4 1.12.4" "2 1.99"; do
   # shellcheck disable=SC2086
   at_least $pair || fail "version-at-least $pair must hold"
@@ -33,12 +27,11 @@ for pair in "1.12.3 1.12.4" "1.9.9 1.12.4" "1.12.4~rc1 1.12.4" "1.12 1.12.4"; do
   # shellcheck disable=SC2086
   if at_least $pair; then fail "version-at-least $pair must not hold"; fi
 done
-if ucode "$HELPERS_UC" outbound-tag proxy >/dev/null 2>&1; then
-  fail "core/helpers.uc must not keep the removed modes"
+if "$PROKOP_RUST_CORE" router-v1 "$HELPERS_MODULE" "$LIB" outbound-tag proxy >/dev/null 2>&1; then
+  fail "core/helpers must not keep the removed modes"
 fi
 
-# --- run-time tags (singbox/constants.uc) ----------------------------------------
-tag() { ucode -L "$LIB" -e "print(require(\"singbox.constants\").tag(ARGV[0], ARGV[1]))" "$1" "$2"; }
+tag() { "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" tag "$1" "$2"; }
 assert_eq proxy-out "$(tag proxy out)" "outbound tag"
 assert_eq proxy-in "$(tag proxy in)" "inbound tag"
 assert_eq proxy-domain-resolver "$(tag proxy domain-resolver)" "domain resolver tag"

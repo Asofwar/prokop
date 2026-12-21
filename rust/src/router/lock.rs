@@ -1,4 +1,4 @@
-//! The lock is shared with ucode jobs and installed versions. Publish the
+//! The lock is shared across processes and upgrades. Publish the
 //! entire directory with rename, never an empty lock followed by its PID.
 //! An owner record's filename identifies exactly the process being removed.
 use super::*;
@@ -112,6 +112,12 @@ pub(super) fn acquire(dir: impl AsRef<Path>, pid: &str) -> bool {
                 Lock::Other => remove_file(dir),
                 Lock::Missing => {}
                 Lock::Stale(entries) => {
+                    #[cfg(feature = "test-fixtures")]
+                    if let Ok(gate) = env::var("PROKOP_TEST_STALE_LOCK") {
+                        if !quiet(&gate, &[]) {
+                            return false;
+                        }
+                    }
                     for entry in entries {
                         if record(dir, &entry).is_some_and(|id| running(&id)) {
                             break;

@@ -1,6 +1,6 @@
 //! Read only rule keys. A single domain_suffix can have hundreds of
 //! thousands of elements. Keep the existing .validated format so that a
-//! downgrade and routing/resolve.uc can reuse the result.
+//! downgrade and the route resolver can reuse the result.
 use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 use std::{fmt, fs::File, io::BufReader, path::Path};
@@ -108,6 +108,13 @@ impl<'de> Visitor<'de> for Rule {
         while seq.next_element::<IgnoredAny>()?.is_some() {}
         Ok(Rule(false))
     }
+}
+
+#[cfg(feature = "test-fixtures")]
+pub(in crate::router) fn test_shape(bytes: &[u8]) -> Option<&'static str> {
+    serde_json::from_slice::<Document>(bytes)
+        .ok()
+        .map(|doc| doc.0)
 }
 
 pub(in crate::router) fn read(path: &Path) -> Option<&'static str> {

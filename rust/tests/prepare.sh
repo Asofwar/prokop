@@ -1,60 +1,36 @@
 #!/usr/bin/env bash
-# The cache path must work with just the adapter and core, and fall back
-# across the complete preparation if a worker dies after emitting nodes.
+# Validate the preparation stream and changes relative to the previous feed.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-export CORE TRACE
 CORE=$(realpath "${1:-rust/target/release/prokop-core}")
 test -x "$CORE"
-lib="$PWD/prokop/files/usr/lib"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-TRACE="$tmp/trace"
-mkdir -p "$tmp/only/core" "$tmp/only/subscription"
-cp "$lib/core/common.uc" "$tmp/only/core/"
-cp "$lib/subscription/parser.uc" "$tmp/only/subscription/"
-cat >"$tmp/worker" <<'SH'
-#!/bin/sh
-# Exercise the standalone v1 protocol of a pre-router worker.
-[ "$1" != router-v1 ] || exit 2
-echo "$1" >>"$TRACE"
-case "$*" in *private-sentinel*) exit 99 ;; esac
-if [ "${BROKEN:-0}" = 1 ]; then
-    echo 'normalize-v1 sing-box-json'
-    echo '{"type":"socks","server":"wrong.test","server_port":1080,"tag":"Partial"}'
-    echo 'done 1 0 0 1'
-    exit 0
-fi
-exec "$CORE" "$@"
-SH
-chmod +x "$tmp/worker"
-cat >"$tmp/run.uc" <<'UC'
-let p = require("subscription.parser");
-let dir = ARGV[0];
-let result = p.prepare_download(dir+"/body", dir+"/headers", dir+"/previous",
-    dir+"/"+ARGV[1]+".feed", dir+"/"+ARGV[1]+".meta", ARGV[2] == "scheduled");
-print(sprintf("%J\n", [ result.valid, result.decoded, result.unchanged, result.placeholders, result.stored, result.links ]));
-UC
+lib="$tmp/lib"
+mkdir "$lib"
+export PROKOP_LIB="$lib"
 check() {
     local mode=$1 same=$2
-    : >"$TRACE"
-    rm -f "$tmp"/*.{feed,meta}
+    local args=()
+    [[ $mode == scheduled ]] && mode=without-names
+    if [[ -f "$tmp/headers" ]]; then args+=(headers "$tmp/headers");else args+=(no-headers);fi
+    if [[ -f "$tmp/previous" ]];then args+=("$tmp/previous"); fi
     cp "$tmp/body" "$tmp/original"
-    PROKOP_RUST_CORE=off ucode -L "$lib" "$tmp/run.uc" "$tmp" old "$mode" >"$tmp/ref"
-    cp "$tmp/original" "$tmp/body"
-    PROKOP_RUST_CORE="$tmp/worker" ucode -L "$tmp/only" "$tmp/run.uc" "$tmp" new "$mode" >"$tmp/actual"
-    [[ $(cat "$TRACE") == prepare-v1 ]]
-    cmp "$tmp/ref" "$tmp/actual"
+    "$CORE" prepare-v1 "$mode" 16777216 "${args[0]}" "$tmp/body" "${args[@]:1}" >"$tmp/stream"
     cmp "$tmp/original" "$tmp/body"
-    jq -e --argjson same "$same" '.[2] == $same' "$tmp/actual" >/dev/null
-    for ext in feed meta; do
-        if [[ -e "$tmp/old.$ext" ]]; then
-            cmp "$tmp/old.$ext" "$tmp/new.$ext"
-            [[ $(stat -c %a "$tmp/new.$ext") == 600 ]]
-        else
-            test ! -e "$tmp/new.$ext"
-        fi
-    done
+    node - "$tmp" "$same" <<'JS'
+const fs=require("fs"),assert=require("assert/strict");
+const [dir,same]=process.argv.slice(2), records=fs.readFileSync(dir+"/stream","utf8").trimEnd().split("\n");
+assert.match(records.shift(),/^normalize-v1 /);
+const result=JSON.parse(records.pop()),[done,n,skipped,placeholders,valid]=records.pop().split(" ");
+assert.equal(done,"done");
+assert.equal(Number(n),records.length);
+assert.equal(result.kind,"prepare");
+assert.equal(result.unchanged,JSON.parse(same));
+const outbounds=records.map(line=>JSON.parse(line));
+fs.writeFileSync(dir+"/new.feed",JSON.stringify({outbounds}),{mode:0o600});
+fs.writeFileSync(dir+"/actual",JSON.stringify([valid==="1",result.decoded,result.unchanged,Number(placeholders),Number(skipped)]));
+JS
 }
 echo 'profile-title: Title' >"$tmp/headers"
 cat >"$tmp/body" <<'JSON'
@@ -85,20 +61,7 @@ jq -e '.[1]==true' "$tmp/actual" >/dev/null
 cp "$tmp/new.feed" "$tmp/previous"
 rm "$tmp/headers"
 check scheduled true
-: >"$TRACE"
-PROKOP_RUST_CORE="$tmp/worker" BROKEN=1 ucode -L "$lib" "$tmp/run.uc" "$tmp" retried scheduled >"$tmp/retried"
-cmp "$tmp/retried" "$tmp/ref"
-cmp "$tmp/old.feed" "$tmp/retried.feed"
-[[ $(cat "$TRACE") == prepare-v1 ]]
 echo 'vless://id@0.0.0.0:443' >"$tmp/body"
 check scheduled false
 jq -e '.[0]==false and .[3]==1' "$tmp/actual" >/dev/null
-# The actual cache updater runs the full operation once per download.
-: >"$TRACE"
-PROKOP_RUST_CORE="$tmp/worker" bash tests/subscription_names_only_update.sh
-[[ $(grep -c '^prepare-v1$' "$TRACE") == 4 ]]
-if grep -Eq '^(normalize|share|aliases|compare|metadata|gunzip)-v1$' "$TRACE"; then
-    echo "cache repeated a preparation stage" >&2
-    exit 1
-fi
-echo 'Rust/ucode end-to-end subscription preparation: PASS'
+echo 'Native subscription preparation: PASS'

@@ -42,7 +42,7 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
             println!("{}", check(&init, "manual check"));
             return Ok(0);
         }
-        _ => return Err(invalid("usage: fw_watch.uc watch|check")),
+        _ => return Err(invalid("usage: fw_watch watch|check")),
     }
     let file = env_or("PROKOP_FW4_STATE_FILE", "/var/run/fw4.state");
     let traffic = state_dir().join("traffic.json");

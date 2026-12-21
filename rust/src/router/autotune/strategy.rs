@@ -127,3 +127,62 @@ impl Catalog {
         )
     }
 }
+
+#[cfg(test)]
+mod splice_tests {
+    use super::*;
+    const C: &str = "--filter-tcp=443 --dpi-desync=multidisorder --dpi-desync-split-pos=1,midsld";
+    #[test]
+    fn replace_only_the_first_matching_tcp443_profile_and_keep_hostlists() {
+        let one = "--filter-tcp=443 --dpi-desync=fake";
+        assert_eq!(
+            splice(one, C),
+            json!({"opt":C,"profile":0,"before":one,"after":C})
+        );
+        let result = splice("--filter-tcp=80 --dpi-desync=fake --new --filter-tcp=443 --hostlist=/x.txt --dpi-desync=fake --new --filter-udp=443 --dpi-desync=fake", C);
+        assert_eq!(result["profile"], 1);
+        assert_eq!(result["opt"],"--filter-tcp=80 --dpi-desync=fake --new --filter-tcp=443 --hostlist=/x.txt --dpi-desync=multidisorder --dpi-desync-split-pos=1,midsld --new --filter-udp=443 --dpi-desync=fake");
+        for before in [
+            "--filter-udp=443 --dpi-desync=fake --new --filter-tcp=443 --dpi-desync=fake",
+            "--filter-tcp=8443 --dpi-desync=fake --new --filter-tcp=443 --dpi-desync=fake",
+        ] {
+            assert_eq!(splice(before, C)["profile"], 1);
+        }
+    }
+
+    #[test]
+    fn ambiguous_or_invalid_profiles_are_never_rewritten() {
+        for (before, candidate, error) in [
+            (
+                "--filter-tcp=80,443 --dpi-desync=fake",
+                C,
+                "tcp443_profile_shared",
+            ),
+            (
+                "--filter-tcp=1-65535 --dpi-desync=fake --new --filter-tcp=443 --dpi-desync=fake",
+                C,
+                "tcp443_profile_shared",
+            ),
+            (
+                "--dpi-desync=fake --new --filter-tcp=443 --dpi-desync=fake",
+                C,
+                "tcp443_profile_shared",
+            ),
+            (
+                "--filter-tcp=443 --filter-l7=tls --dpi-desync=fake",
+                C,
+                "tcp443_profile_shared",
+            ),
+            ("--filter-tcp 443 --dpi-desync=fake", C, "strategy_unparsed"),
+            ("--filter-tcp=80 --dpi-desync=fake", C, "no_tcp443_profile"),
+            ("", C, "strategy_empty"),
+            (
+                "--filter-tcp=443 --dpi-desync=fake",
+                "--filter-tcp=443 --dpi-desync=fake --new --filter-udp=443 --dpi-desync=fake",
+                "candidate_not_tcp443",
+            ),
+        ] {
+            assert_eq!(splice(before, candidate)["error"], error, "{before}");
+        }
+    }
+}

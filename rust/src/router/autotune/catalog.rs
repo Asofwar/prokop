@@ -1,5 +1,4 @@
-//! Retain one copy of the named templates shared with LuCI and the
-//! compatibility backend. Validate the effective arguments here.
+//! Validate the effective arguments of the templates shared with LuCI.
 use super::*;
 pub(in crate::router) struct Catalog {
     pub constants: Value,

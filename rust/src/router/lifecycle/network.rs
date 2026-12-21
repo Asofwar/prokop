@@ -8,22 +8,47 @@ pub(super) fn remove_backup(path: &str) {
     remove_tree(format!("{path}.section-cache"));
 }
 
-impl Lifecycle<'_> {
-    pub(super) fn remember_dns(&mut self) {
-        if self.tx.dns_undo.is_empty() {
-            self.tx.dns_undo = if self.ok(DNS, &["has-prokop-dns"]) {
-                "configure"
-            } else {
-                "restore"
-            };
+// Snapshot only once even if a plan touches dnsmasq more than once.
+// Keep the snapshot until the inverse operation actually succeeds.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DnsRollback {
+    #[default]
+    None,
+    Configure,
+    Restore,
+}
+impl DnsRollback {
+    fn remember(self, forwarding: impl FnOnce() -> bool) -> Self {
+        match self {
+            Self::None if forwarding() => Self::Configure,
+            Self::None => Self::Restore,
+            _ => self,
         }
     }
-    pub(super) fn undo_dns(&mut self) -> bool {
-        if !self.tx.dns_undo.is_empty() && !self.ok(DNS, &[self.tx.dns_undo, "force"]) {
-            return false;
+
+    fn rollback(self, apply: impl FnOnce(&str) -> bool) -> Self {
+        let action = match self {
+            Self::Configure => "configure",
+            Self::Restore => "restore",
+            Self::None => return self,
+        };
+        if apply(action) {
+            Self::None
+        } else {
+            self
         }
-        self.tx.dns_undo = "";
-        true
+    }
+}
+impl Lifecycle<'_> {
+    pub(super) fn remember_dns(&mut self) {
+        self.tx.dns_undo = self
+            .tx
+            .dns_undo
+            .remember(|| self.ok(DNS, &["has-prokop-dns"]));
+    }
+    pub(super) fn undo_dns(&mut self) -> bool {
+        self.tx.dns_undo = self.tx.dns_undo.rollback(|op| self.ok(DNS, &[op, "force"]));
+        self.tx.dns_undo == DnsRollback::None
     }
     pub(super) fn rebuild(&self) -> u8 {
         let mut args = vec!["nft-rebuild-runtime-from-uci"];
@@ -249,5 +274,25 @@ impl Lifecycle<'_> {
         } else if !self.ok(KS, &["sync", reason, "reload-lock-held"]) {
             log("warn","Kill-switch policy was not refreshed; the previously applied protection stays in place")
         }
+    }
+}
+
+#[test]
+fn dns_snapshot_survives_a_failed_rollback_and_is_consumed_once() {
+    for (forwarding, op) in [(true, "configure"), (false, "restore")] {
+        let undo = DnsRollback::None
+            .remember(|| forwarding)
+            .remember(|| panic!("duplicate snapshot"));
+        let retry = undo.rollback(|action| {
+            assert_eq!(action, op);
+            false
+        });
+        assert_eq!(retry, undo);
+        let complete = retry.rollback(|action| {
+            assert_eq!(action, op);
+            true
+        });
+        assert_eq!(complete, DnsRollback::None);
+        complete.rollback(|_| panic!("already committed"));
     }
 }

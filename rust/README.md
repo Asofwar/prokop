@@ -1,6 +1,6 @@
 # Prokop 3.0 на Rust
 
-Ветка `prokop-3.0-rust` основана на Prokop 2.37.0 и включает изменения из `main` по [#27](https://github.com/Asofwar/prokop/issues/27) и [#28](https://github.com/Asofwar/prokop/issues/28). Версия `3.0.0-dev.5` переносит на Rust чтение и запись UCI, формирование настроек и обработку всех 124 команд CLI. Бэкенд работает без интерпретатора ucode. Команды запускаются по запросу. Длительные задачи, в том числе наблюдение за сетью и контроль дочерних процессов, работают до завершения задачи или остановки службы. Отдельного сервера управления и нового порта для LuCI нет.
+Ветка `prokop-3.0-rust` продолжает Prokop 2.37.0. В `3.0.0-dev.6` вся прикладная логика роутера выполняется на Rust. 124 команды CLI и интерфейс LuCI используют общий бэкенд. Отдельный сервер управления и дополнительный порт не нужны.
 
 ## Что выполняет Rust
 
@@ -31,19 +31,24 @@
 
 ## Устройство и обновление
 
-С `3.0.0-dev.5` пакету `prokop` требуется `prokop-core` той же версии. Команда `/usr/bin/prokop` через `exec` передаёт аргументы в `/usr/libexec/prokop-core cli`. LuCI использует прежний CLI. Права на чтение по-прежнему ограничены обёрткой `prokop-ro`. Скрипты `rc.common` запускают службы через `router-v1`, а `procd` отслеживает PID самого процесса. Сетевые задачи выполняют Rust и системные утилиты OpenWrt. Sing-box остаётся отдельным процессом.
+Выполняемый файл на роутере один, `/usr/libexec/prokop-core`. Короткая команда `/usr/bin/prokop` передаёт ему аргументы CLI через `exec`. Интеграция с rc.common, procd, hotplug и пакетными менеджерами остаётся в штатных точках входа OpenWrt. LuCI вызывает тот же CLI. Службы sing-box, dnsmasq и другие системные инструменты сохраняют свои процессы.
 
-* В [libuci](libuci/src/lib.rs) изолирован интерфейс к библиотеке OpenWrt. Чтение, изменение секций и сохранение работают в процессе Rust. Перед заменой файла Rust под блокировкой проверяет, что исходный файл и его содержимое не изменились. Сценарии и автоподбор отказываются от записи при наличии ожидающих изменений UCI.
-* [Схема конфигурации](src/router/schema/mod.rs) формирует настройки DNS, маршрутов, подписок, провайдеров, шаблоны служб и таблицы миграций. Значения по умолчанию и данные для генерации входят в бинарник.
-* [Команды CLI](src/router/commands.rs) и [реестр внутренних операций](src/router/mod.rs) не загружают внешние модули. При откате Rust понимает старый формат снимка запущенного провайдера. Путь из снимка проверяется, затем запускается собственный обработчик.
+| Область | Исходники |
+|---|---|
+| Настройки и конфигурация | [libuci](libuci), [UCI](src/router/uci.rs), [схема](src/router/schema/mod.rs) |
+| Установка и миграция | [параметры и проверки](src/router/components/action/installer.rs), [импорт](src/router/components/action/installer/import.rs), [зеркала](src/router/feeds.rs) |
+| Обновление | [выбор архива](src/router/components/bundle.rs), [проверка и восстановление](src/router/components/action/upgrade/recovery.rs) |
+| Команды и службы | [CLI](src/router/cli.rs), [обработчики](src/router/mod.rs), [procd](src/router/initd/rc.rs), [удаление](src/router/uninstall/mod.rs) |
 
-В пакетах 3.x нет файлов `.uc` и прямых зависимостей от `ucode`. Утилита `uci` используется системными shell-скриптами, в частности при удалении и миграции зеркал. Самому OpenWrt, его межсетевому экрану или LuCI может понадобиться системный `ucode`. Оставьте его установленным.
+Пакет `prokop` требует `prokop-core` с точной версией. Архив содержит также `luci-app-prokop` и `luci-i18n-prokop-ru`. Установщик выбирает перевод по настройкам и сохраняет уже установленный русский язык. Внутренние номера для `3.0.0-dev.6` равны `3.0.0~dev6-1` в opkg и `3.0.0_pre6-r1` в apk. Для стабильной `3.0.0` это `3.0.0-1` и `3.0.0-r1`.
 
-При обновлении с 2.x или `dev.4` дайте менеджеру пакетов выполнить старые сценарии удаления. Сделайте резервную копию настроек и установите из одного архива все пакеты для своей архитектуры. Удаление одного ядра и `PROKOP_RUST_CORE=off` больше не переключают установленную 3.x на старый бэкенд. Для отката установите комплект прежней версии целиком и при необходимости восстановите резервную копию. Изменённый файл `/etc/config/prokop` может быть сохранён менеджером пакетов вместе с новым шаблоном `prokop-opkg` или `prokop.apk-new`.
+В пакетах Prokop нет интерпретируемых модулей `.uc`. Установщику, бэкенду и тестам Prokop не требуется ucode. У OpenWrt и LuCI могут быть собственные зависимости. Удалять системный интерпретатор с роутера не нужно.
 
 ## Сборка и проверка
 
-Для Linux или WSL нужны Rust stable с rustfmt и Clippy, C-компилятор, binutils, Make, Bash, curl и jq. Скрипт [prepare-uci.sh](prepare-uci.sh) сверяет SHA-256 архивов и собирает статическую библиотеку из исходников [OpenWrt UCI](https://github.com/openwrt/uci/tree/74f6277aabffc943d026f406df57c22595134c42). Архивы можно заранее поместить в каталог `PROKOP_UCI_CACHE`. Сам скрипт Cargo не скачивает исходники C.
+На Linux или в WSL нужны Rust stable с rustfmt и Clippy, GCC, Clang, binutils, Make, Bash, curl и jq. Для сценариев нужны Node.js 22 или новее, Python 3.11+, uv и ShellCheck. Для сборки пакетов нужны fakeroot, zstd, tar, unzip и возможность запуска `unshare -r`. Команды ниже выполняются из корня репозитория на файловой системе Linux.
+
+[prepare-uci.sh](prepare-uci.sh) проверяет SHA-256 и собирает статическую библиотеку из [OpenWrt UCI](https://github.com/openwrt/uci/tree/74f6277aabffc943d026f406df57c22595134c42). Для локальных тестов достаточно `--host-only`. Кэш архивов можно задать в `PROKOP_UCI_CACHE`.
 
 ```bash
 set -euo pipefail
@@ -51,40 +56,19 @@ set -euo pipefail
     cd rust
     bash prepare-uci.sh --host-only
     cargo fmt --all --check
-    cargo clippy --workspace --locked --all-targets -- -D warnings
+    cargo clippy --workspace --locked --all-targets --all-features -- -D warnings
     cargo test --workspace --locked --all-targets
+    cargo test --workspace --locked --all-targets --all-features
     cargo build --release --locked
 )
-core="$PWD/rust/target/release/prokop-core"
-bash rust/tests/native.sh "$core"
-bash rust/tests/native_uci.sh "$core"
-```
-
-Для сравнения с 2.x нужен старый код из `prokop/files/usr/lib`, а также ucode с модулем fs, Node.js 22, Python 3 и ShellCheck. Только тестовая сборка с `legacy-tests` позволяет старым обёрткам вызывать подменённые модули. В CI она хранится отдельно. Для сетевых тестов нужны пользовательские и сетевые пространства имён, nftables и поддержка проверяемых выражений в ядре.
-
-```bash
-set -euo pipefail
-(
-    cd rust
-    PROKOP_UCI_STATE_FILE=/dev/null cargo test --locked --features legacy-tests router::schema::parity
-    cargo build --locked --release --features legacy-tests --target-dir target/compat
-    shellcheck -x -P .. package.sh prepare-uci.sh tests/*.sh
-    shellcheck -s sh openwrt/{prokop,pre-deinstall,pre-upgrade,postinst,prerm}
-)
-bash rust/tests/router_services.sh "$PWD/rust/target/release/prokop-core"
-export PROKOP_RUST_CORE="$PWD/rust/target/compat/release/prokop-core"
-for suite in rust/tests/*.sh; do
-    case "$suite" in */benchmark.sh|*/native*.sh|*/router_services.sh) continue ;; esac
-    bash "$suite" "$PROKOP_RUST_CORE"
-done
-PROPERTY_RUST_PARITY=1 bash tests/property_autotune.sh
+bash rust/tests/native.sh "$PWD/rust/target/release/prokop-core"
+bash rust/tests/native_uci.sh "$PWD/rust/target/release/prokop-core"
 bash tests/run.sh --all -j 4
-PROKOP_RUST_CORE=off bash tests/run.sh --all -j 4
 ```
 
-## Тестовые пакеты OpenWrt
+Тестовые обработчики включаются только через `--features test-fixtures`. Скрипт `tests/run.sh` собирает такую программу отдельно. Не копируйте её на роутер. [CI](../.github/workflows/backend-ci.yml) использует отдельные артефакты для тестов и поставки. Подробности об изоляции описаны в [руководстве по тестам](../tests/runner/README.md).
 
-Сборка для x86‑64 и ARM64 выполняется под Linux x86‑64, в том числе в WSL. Дополнительно нужны Clang, зависимости `build.sh`, поддержка `unshare -r` и `readelf`. Скрипт подготовки использует заголовки musl 1.2.5 и проверяет контрольную сумму исходников. Готовая библиотека и бинарники лежат в `rust/target`.
+### Пакеты OpenWrt
 
 ```bash
 set -euo pipefail
@@ -93,18 +77,64 @@ export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
 bash rust/prepare-uci.sh
 cargo build --manifest-path rust/Cargo.toml --release --locked \
-    --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
-bash rust/package.sh 3.0.0-dev.5
-(cd rust/target/openwrt-3.0.0-dev.5 && sha256sum -c SHA256SUMS && cd bundles && sha256sum -c SHA256SUMS)
+  --target-dir "$PWD/rust/target" \
+  --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
+version=$(cat RELEASE_VERSION)
+bash build.sh "$version" "$PWD/rust/target/openwrt-$version"
+(cd "rust/target/openwrt-$version/bundles" && sha256sum -c SHA256SUMS)
 ```
 
-В `bundles/` появятся четыре архива для IPK и APK, по одному на `x86_64` и `aarch64_cortex-a53`. Сверьте архитектуру со списком поддерживаемых пакетов своей прошивки. Каждый архив содержит Prokop, ядро, LuCI и русский перевод. Внутренняя версия пакетов IPK — `3.0.0~dev5-1`, APK — `3.0.0_pre5-r1`. Пакеты не подписаны. Сборка проверяет зависимости, ELF, режим доступа к настройкам, типы файлов, точки входа и запуск извлечённого x86‑64-ядра. Публикация выполняется отдельно. Стабильный установщик и лента 2.x остаются на прежнем канале.
+Повторная сборка требует нового каталога назначения. Внутри `bundles/` лежат архивы для обеих архитектур и обоих менеджеров, два самостоятельных бинарника, `install.sh` с закреплёнными хешами и `SHA256SUMS`. Проверки в [QEMU](tests/openwrt/README.md) используют эти же файлы.
 
-Исторические [замеры dev.4](benchmarks/3.0.0-dev.4.md) и [dev.3](benchmarks/3.0.0-dev.3.md) относятся к указанным сборкам.
+## Локальная установка
+
+Скопируйте из проверенного набора в `/tmp/prokop-new/` на роутере три файла — `SHA256SUMS`, бинарник `prokop-core-<версия>-<архитектура>` и соответствующий архив `prokop-<версия>-<архитектура>-<ipk|apk>.tar.gz`. Для обновления с 3.x положите архив текущей версии и его `SHA256SUMS` в `/tmp/prokop-previous/`. Не смешивайте контрольные суммы двух сборок.
+
+Команды выполняются от root в OpenWrt. Сначала проверьте файлы без установки.
+
+```sh
+set -eu
+cd /tmp/prokop-new
+. /etc/openwrt_release
+version=3.0.0-dev.6
+ext=ipk
+if command -v apk >/dev/null 2>&1; then ext=apk; fi
+core="prokop-core-$version-$DISTRIB_ARCH"
+archive="prokop-$version-$DISTRIB_ARCH-$ext.tar.gz"
+hash() { awk -v n="$2" '$2 == n { print $1 }' "$1/SHA256SUMS"; }
+printf '%s  %s\n' "$(hash . "$core")" "$core" | sha256sum -c -
+chmod 700 "$core"
+"./$core" install --verify-only --bundle "$PWD/$archive" --sha256 "$(hash . "$archive")"
+```
+
+Затем в той же сессии выберите **одну** команду установки. Для первой установки или перехода с 2.x при доступных репозиториях OpenWrt выполните следующий блок.
+
+```sh
+"./$core" install --bundle "$PWD/$archive" --sha256 "$(hash . "$archive")" --lang ru
+```
+
+Для обновления с `3.0.0-dev.5` на роутере с уже установленными зависимостями используйте оба архива.
+
+```sh
+old=/tmp/prokop-previous
+previous="prokop-3.0.0-dev.5-$DISTRIB_ARCH-$ext.tar.gz"
+"./$core" install --offline --bundle "$PWD/$archive" --sha256 "$(hash . "$archive")" \
+  --previous "$old/$previous" --previous-sha256 "$(hash "$old" "$previous")"
+prokop show_version
+prokop get_status
+```
+
+В режиме `--offline` заранее установите sing-box и зависимости. Если обновление прервалось, запустите `"./$core" install --recover`. Журнал и проверенный комплект для восстановления находятся в `/etc/prokop/opkg-package-set-recovery/` у обоих менеджеров. Если при обычном запуске найден незавершённый переход, установщик сначала восстанавливает прежнюю версию и завершает работу. Повторите установку после проверки результата.
+
+При переходе с 2.x сохраняется конфигурация в `/etc/prokop-backups/configuration.tar.gz`. Для возврата к 2.x понадобится прежний комплект и резервная копия. Автоматический откат пакетов охватывает обновления внутри 3.x.
+
+### Производительность
+
+Скрипт `bash rust/tests/benchmark.sh rust/target/release/prokop-core` выполняет локальный замер. Для сравнения передайте вторым аргументом путь к другому Rust-бинарнику с тем же протоколом. [Результаты dev.4](benchmarks/3.0.0-dev.4.md) и [dev.3](benchmarks/3.0.0-dev.3.md) относятся к соответствующим сборкам.
 
 ## Протокол
 
-`prokop-core router-v1 supports <модуль>` сообщает версию обработчика. Команда `prokop-core router-v1 <модуль> /usr/lib/prokop <операция> ...` запускает его напрямую. Публичное имя, операцию, число аргументов и доступность команд при удалении проверяет [тест совместимости](src/router/schema/parity.rs).
+`prokop-core router-v1 supports <модуль>` сообщает версию обработчика. Команда `prokop-core router-v1 <модуль> /usr/lib/prokop <операция> ...` запускает его напрямую. Публичное имя, операцию, число аргументов и доступность команд при удалении проверяет [тест совместимости](src/router/schema/contracts.rs).
 
 ### Импорт и разбор подписок
 
@@ -115,7 +145,7 @@ bash rust/package.sh 3.0.0-dev.5
 | 0 | Получен результат операции. Допустимость самой подписки указывается отдельно |
 | 1 | Ошибка ввода или вывода |
 | 2 | Неверные аргументы или неизвестная команда |
-| 3 | Данные требуют совместимости с прежним парсером, например нестандартный синтаксис JSON |
+| 3 | Неподдерживаемый синтаксис входных данных |
 | 4 | Превышен лимит распаковки |
 | 5 | Повреждённый или пустой gzip |
 

@@ -31,7 +31,10 @@ pub(super) fn run(args: &[&str]) -> Result<u8> {
     let mode = arg(args, 0);
     let parameter = arg(args, 1);
     match mode {
-        "vless-encryption-error" => println!("{}", compat::encryption_error(parameter)),
+        "vless-encryption-error" => println!(
+            "{}",
+            compat::encryption_error(parameter, &compat::Version::new(arg(args, 2), "1"))
+        ),
         "urltest-filter" => println!("{}", json_text(&filter(&args[1..]))),
         "csv-to-json-array" => {
             let items: Vec<_> = if parameter.is_empty() {
@@ -119,7 +122,7 @@ fn stdin_filter(mode: &str, parameter: &str) -> Result<u8> {
         _ => {
             return Err(Failure(
                 1,
-                "Usage: singbox/generator.uc <operation> ...".into(),
+                "Usage: singbox/generator <operation> ...".into(),
             ))
         }
     }

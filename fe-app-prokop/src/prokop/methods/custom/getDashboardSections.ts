@@ -823,7 +823,7 @@ function getUrlTestGroups(dashboardCache?: DashboardSectionCache) {
 }
 
 // R2: the selectors the pin guard moved off a dead server chosen by hand
-// (singbox/pin_guard.uc pin-guard.json, through get_dashboard_runtime_metadata).
+// (singbox/pin_guard pin-guard.json, through get_dashboard_runtime_metadata).
 export function parsePinGuardEvents(
   value: unknown,
 ): Record<string, PinGuardEvent> {

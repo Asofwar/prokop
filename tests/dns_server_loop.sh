@@ -10,10 +10,10 @@ set -euo pipefail
 # Only plain DNS on dnsmasq's port loops: another resolver on the router
 # (another port, DoT, DoH) is accepted with a warning (NET-11).
 #
-# config/validator.uc runs for real; netifd's `ubus` is a double.
+# config/validator runs for real; netifd's `ubus` is a double.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -46,7 +46,7 @@ validate() {
   [ -z "$rule" ] || sections="[ { \".name\": \"dns\", \".type\": \"section\", \"enabled\": \"1\", \"action\": \"dns\", \"dns_server\": \"$rule\", \"domain_suffix\": [ \"corp.example\" ] } ]"
   printf '{ "settings": { ".name": "settings", ".type": "settings", "yacd_secret_key": "s", %s }, "section": %s }\n' \
     "$settings" "$sections" >"$WORK/fixture.json"
-  PROKOP_LIB="$LIB" ucode -L "$LIB" "$LIB/config/validator.uc" validate-runtime-fixture "$WORK/fixture.json" '{}' >"$WORK/out" 2>&1
+  PROKOP_LIB="$LIB" "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" validate-runtime-fixture "$WORK/fixture.json" '{}' >"$WORK/out" 2>&1
 }
 servers() { printf '"dns_server": [ "%s" ], "bootstrap_dns_server": [ "%s" ]' "$1" "$2"; }
 refused() { # refused <label> <settings> [<rule server>]

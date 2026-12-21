@@ -36,7 +36,7 @@ fn transport(r: &Record, network: &str) -> Option<Value> {
     })
 }
 
-// ucode int() consumes a signed decimal prefix. Protocol-specific integers
+// Integer parsing consumes a signed decimal prefix. Protocol-specific integers
 // that require an all-digit string use num() instead.
 fn decimal(s: &str) -> Option<i64> {
     let s = s.trim_start_matches(WS);

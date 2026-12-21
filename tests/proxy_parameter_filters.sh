@@ -2,9 +2,9 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-GENERATOR_UC="$PROKOP_LIB/singbox/generator.uc"
-VALIDATOR_UC="$PROKOP_LIB/config/validator.uc"
+export PROKOP_LIB="$ROOT_DIR/rust/src/router"
+GENERATOR_MODULE=singbox/generator
+VALIDATOR_MODULE=config/validator
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -21,7 +21,7 @@ generate_config() {
   local fixture="$1"
   local output="$2"
   mkdir -p "${output}.section-cache"
-  ucode -L "$PROKOP_LIB" "$GENERATOR_UC" generate-config-fixture \
+  "$PROKOP_RUST_CORE" router-v1 "$GENERATOR_MODULE" "$PROKOP_LIB" generate-config-fixture \
     "$fixture" "$output" "127.0.0.1"
 }
 
@@ -37,7 +37,7 @@ validate_fixture() {
     input.settings.yacd_secret_key ??= "test-clash-secret";
     fs.writeFileSync(process.argv[2], JSON.stringify(input));
   ' "$fixture" "$normalized"
-  PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$VALIDATOR_UC" \
+  "$PROKOP_RUST_CORE" router-v1 "$VALIDATOR_MODULE" "$PROKOP_LIB" \
     validate-runtime-fixture "$normalized" "{}"
 }
 
@@ -154,40 +154,32 @@ JSON
 validate_fixture "$WORK_DIR/fixture.json" >/dev/null || fail "valid proxy parameter filters"
 generate_config "$WORK_DIR/fixture.json" "$WORK_DIR/config.json"
 
-ucode -e '
+node -e '
 let fs = require("fs");
-function fail(message) { die(message + "\n"); }
+function fail(message) {
+  throw new Error(message + "\n");
+}
 function outbound_by_tag(config, tag) {
-    for (let outbound in config.outbounds || [])
-        if (outbound && outbound.tag == tag)
-            return outbound;
-    return null;
+  for (let outbound of config.outbounds || []) if (outbound && outbound.tag == tag) return outbound;
+  return null;
 }
 function assert_array(value, expected, label) {
-    value = value || [];
-    if (length(value) != length(expected))
-        fail(label + " length mismatch: " + sprintf("%J", value));
-    for (let i = 0; i < length(expected); i++)
-        if (value[i] != expected[i])
-            fail(label + " mismatch: " + sprintf("%J", value));
+  value = value || [];
+  if (value.length != expected.length) fail(label + " length mismatch: " + JSON.stringify(value));
+  for (let i = 0; i < expected.length; i++) if (value[i] != expected[i]) fail(label + " mismatch: " + JSON.stringify(value));
 }
-let config = json(fs.readfile(ARGV[0]));
-let cache = json(fs.readfile(ARGV[1]));
-assert_array(outbound_by_tag(config, "proxy-urltest-and_filter-out").outbounds, [ "Gamma" ], "URLTest AND/OR filter");
-assert_array(outbound_by_tag(config, "proxy-urltest-parameters_only-out").outbounds, [ "Echo" ], "URLTest parameter-only filter");
-assert_array(outbound_by_tag(config, "proxy-priority-pg_parameters-out").outbounds,
-    [ "Gamma", "Delta", "Alpha", "Beta", "Echo" ], "Priority parameter filters");
+let config = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+let cache = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+assert_array(outbound_by_tag(config, "proxy-urltest-and_filter-out").outbounds, ["Gamma"], "URLTest AND/OR filter");
+assert_array(outbound_by_tag(config, "proxy-urltest-parameters_only-out").outbounds, ["Echo"], "URLTest parameter-only filter");
+assert_array(outbound_by_tag(config, "proxy-priority-pg_parameters-out").outbounds, ["Gamma", "Delta", "Alpha", "Beta", "Echo"], "Priority parameter filters");
 let priority_levels = ((cache.priorityGroups || {})["proxy-priority-pg_parameters-out"] || {}).levels || [];
 assert_array(priority_levels[1].outbounds, [], "Priority exclusion OR filter");
-
 let metadata = cache.outboundMetadata || {};
-if (metadata.protocols.Alpha != "vless" || metadata.protocols.Echo != "http")
-    fail("protocol metadata was not normalized");
-if (metadata.transports.Alpha != "tcp" || metadata.transports.Beta != "ws" || metadata.transports.Delta != "xhttp")
-    fail("transport metadata was not normalized");
-if (metadata.securities.Alpha != "tls" || metadata.securities.Beta != "reality" || metadata.securities.Gamma != "none")
-    fail("security metadata was not normalized");
-' "$WORK_DIR/config.json" "$WORK_DIR/config.json.section-cache/proxy.json" ||
+if (metadata.protocols.Alpha != "vless" || metadata.protocols.Echo != "http") fail("protocol metadata was not normalized");
+if (metadata.transports.Alpha != "tcp" || metadata.transports.Beta != "ws" || metadata.transports.Delta != "xhttp") fail("transport metadata was not normalized");
+if (metadata.securities.Alpha != "tls" || metadata.securities.Beta != "reality" || metadata.securities.Gamma != "none") fail("security metadata was not normalized");
+' -- "$WORK_DIR/config.json" "$WORK_DIR/config.json.section-cache/proxy.json" ||
   fail "URLTest and Priority proxy parameter filtering"
 
 node - "$WORK_DIR/fixture.json" "$WORK_DIR/invalid.json" <<'JS'

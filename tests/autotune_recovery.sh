@@ -20,7 +20,7 @@ crash() {
   owned_kill_children KILL "$pid"
   owned_kill KILL "$pid" || true
   wait "$pid" 2>/dev/null || true
-  pkill -9 -f "$LIB/autotune/(isolation|apply).uc" 2>/dev/null || true
+  pkill -9 -f "$LIB/autotune/(isolation|apply)" 2>/dev/null || true
   for _ in $(seq 50); do flock -n "$PROKOP_AUTOTUNE_STATE_DIR/worker.lock" true && return 0; sleep 0.1; done
   fail "the worker lock must be released after a crash"
 }
@@ -44,7 +44,7 @@ if manager run nosuch >/dev/null; then fail "unknown group must fail"; fi
 
 # ---- a crash while measuring --------------------------------------------------
 rm -f "$WORK/tune/calls.log"
-STUB_TUNE_SLEEP=5 ucode -L "$LIB" "$LIB/autotune/manager.uc" run all >/dev/null &
+STUB_TUNE_SLEEP=5 "$PROKOP_RUST_CORE" router-v1 autotune/manager "$LIB" run all >/dev/null &
 run_pid=$!
 wait_for "$WORK/tune/calls.log" discord.com
 [ "$(json_get "$PROKOP_AUTOTUNE_STATE_FILE" worker.state)" = '"running"' ] || fail "a run is marked running"
@@ -79,7 +79,7 @@ manager run youtube >/dev/null; manager run youtube >/dev/null
 # scheduled run is recorded, the due run below is the second.
 state_edit 's.next_run_at=1; s.rotation=1; s.groups.youtube.pending.scheduled=1'
 mkdir -p "$WORK/tmp/prokop-autotune-apply.leftover"
-STUB_APPLY_SLEEP=5 ucode -L "$LIB" "$LIB/autotune/manager.uc" if-due >/dev/null &
+STUB_APPLY_SLEEP=5 "$PROKOP_RUST_CORE" router-v1 autotune/manager "$LIB" if-due >/dev/null &
 run_pid=$!
 wait_for "$WORK/tune/apply.log" '^apply '
 [ "$(json_get "$PROKOP_AUTOTUNE_STATE_FILE" worker.phase)" = '"applying"' ] || fail "the apply phase is marked"

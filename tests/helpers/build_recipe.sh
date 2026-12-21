@@ -27,6 +27,9 @@ build_recipe_function() {
 # functions named $2...
 build_recipe_load() {
   local script="$1" name assignments
+  # Used by the dynamically loaded write_backend_ipk_control below.
+  # shellcheck disable=SC2034
+  read -r _ IPK_INTERNAL_VERSION < <(bash "$(dirname "$script")/rust/versions.sh" ipk) || return 1
   shift
   assignments="$(grep -E '^(BACKEND_DESCRIPTION|MAINTAINER|PROJECT_URL|BACKEND_DEPENDS_IPK|BACKEND_CONFLICTS_IPK)=' "$script")"
   eval "$assignments"
@@ -43,8 +46,6 @@ build_recipe_scripts() {
     names="$names write_backend_postinst"
   fi
   (
-    # shellcheck disable=SC2034 # read by the functions of build.sh
-    IPK_INTERNAL_VERSION=0.0.0
     # shellcheck disable=SC2086 # a list of function names
     build_recipe_load "$script" $names || exit 1
     write_backend_ipk_control "$out/ipk" 4096 || exit 1

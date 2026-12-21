@@ -1,7 +1,7 @@
 import { Prokop } from '../../types';
 import type { StatusTone } from '../../ui/status';
 
-// Pure view model of the Autotune page (autotune/manager.uc status and
+// Pure view model of the Autotune page (autotune/manager status and
 // groups). Every backend code becomes words here; raw codes never reach the
 // page.
 
@@ -84,8 +84,8 @@ export function stabilityView(stability: string | undefined): {
   }
 }
 
-// Why the measurement of a target ended the way it did (select.uc,
-// isolation.uc and manager.uc reason codes).
+// Why the measurement of a target ended the way it did (select,
+// isolation and manager reason codes).
 export function targetReasonText(reason: string | null | undefined) {
   switch (reason) {
     case 'watching':
@@ -133,7 +133,7 @@ export function targetReasonText(reason: string | null | undefined) {
       );
     case 'no_stable_candidate':
       return _('No strategy is stable. The current strategy is kept.');
-    // The diagnosis (autotune/blocktype.uc) stopped the check before any
+    // The diagnosis (autotune/blocktype) stopped the check before any
     // strategy was tried.
     case 'ip_blocked':
       return _(
@@ -176,7 +176,7 @@ export function targetReasonText(reason: string | null | undefined) {
   }
 }
 
-// What the diagnosis of a target found (autotune/blocktype.uc); '' when
+// What the diagnosis of a target found (autotune/blocktype); '' when
 // there is nothing to say.
 export function blockTypeText(type: string | null | undefined) {
   switch (type) {
@@ -203,7 +203,7 @@ export function blockTypeText(type: string | null | undefined) {
   }
 }
 
-// Why the router clock cannot be trusted (core/clock.uc); null when it is
+// Why the router clock cannot be trusted (core/clock); null when it is
 // synchronized or nothing can be said against it.
 export function clockWarning(clock: Prokop.AutotuneClock | null | undefined) {
   if (!clock || clock.state !== 'unsynced') return null;
@@ -223,7 +223,7 @@ export function clockWarning(clock: Prokop.AutotuneClock | null | undefined) {
   }
 }
 
-// Why a target has no DPI group (groups.uc classify).
+// Why a target has no DPI group (groups classify).
 export function outsideReasonText(reason: string) {
   switch (reason) {
     case 'target_disabled':
@@ -286,7 +286,7 @@ const DEVICE_LIMITED_TEXT = () =>
     'The rule is limited to devices: the result holds for them. Prokop checks a change with router requests sent through the queue of this rule.',
   );
 
-// Why autonomous apply did not happen on the last run (autoapply.uc).
+// Why autonomous apply did not happen on the last run (autoapply).
 export function decisionText(reason: string | null | undefined) {
   switch (reason) {
     case 'mode_not_auto':
@@ -333,7 +333,7 @@ export function decisionText(reason: string | null | undefined) {
 
 // The candidate failed its check, but the configuration was edited while it
 // was checked: the automatic rollback kept the edit instead of restoring the
-// "Before autotune" snapshot (autotune/apply.uc, UC-017).
+// "Before autotune" snapshot (autotune/apply, UC-017).
 const CONFIG_EDITED_DURING_CHECK =
   'verification_failed:config_changed_during_transaction';
 // The candidate failed its check, and the configuration was edited while
@@ -343,7 +343,7 @@ const CONFIG_EDITED_DURING_ROLLBACK =
   'verification_failed:config_changed_during_rollback';
 // The candidate's reload did not succeed, and the configuration was edited
 // meanwhile: the apply's own transaction kept the edit instead of putting
-// the previous configuration back (config/snapshots.uc, UC-023).
+// the previous configuration back (config/snapshots, UC-023).
 const CONFIG_EDITED_DURING_APPLY = 'apply_config_changed_during_transaction';
 
 export function applyOutcomeView(
@@ -382,7 +382,7 @@ export function applyOutcomeView(
     case 'busy':
       return { label: _('Not applied'), tone: 'neutral' };
     // Proven before or by the transaction: the previous configuration runs
-    // (autotune/apply.uc refuse "failed", reload_failed_recovered).
+    // (autotune/apply refuse "failed", reload_failed_recovered).
     case 'failed':
       if (reason === 'reload_failed_recovered')
         return {
@@ -493,7 +493,7 @@ function inconclusiveText(reason: string | null) {
   return `${targetReasonText(reason)} ${_('The current strategy is kept.')}`;
 }
 
-// Why an observation check said nothing (autotune/apply.uc observe).
+// Why an observation check said nothing (autotune/apply observe).
 function observationCheckText(reason: string | null) {
   switch (reason) {
     case 'network_unavailable':
@@ -531,7 +531,7 @@ export function observationView(
         'The checks passed; the configuration is recorded as the last known working one at the next check.',
       );
     // An inconclusive check neither counts nor breaks a row of failures
-    // (autotune/manager.uc): the row is named by the checks, not the last.
+    // (autotune/manager): the row is named by the checks, not the last.
     else if (last?.result === 'failed')
       detail = _(
         'The last check failed; one more failure in a row rolls the change back.',
@@ -825,7 +825,7 @@ export interface CandidateRow {
   selected: boolean;
 }
 
-// Candidates of one target's last check, best first as select.uc ranks
+// Candidates of one target's last check, best first as select ranks
 // them: stable, then success ratio. Latency only exists for successes.
 export function candidateRows(
   summary: Prokop.AutotuneTargetSummary,
@@ -893,7 +893,7 @@ export function ruleListLabel(
     : ruleListName(tag);
 }
 
-// Why a rule-list target measures nothing (autotune/lists.uc).
+// Why a rule-list target measures nothing (autotune/lists).
 export function listErrorText(reason: string | null | undefined) {
   switch (reason) {
     case 'list_not_local':
@@ -1237,7 +1237,7 @@ export function workerView(
   }
 }
 
-// A write of the autotune state failed (autotune/manager.uc
+// A write of the autotune state failed (autotune/manager
 // state_write_failed, UC-074): what was done is not recorded.
 export function stateNotSavedText() {
   return _(
@@ -1246,7 +1246,7 @@ export function stateNotSavedText() {
 }
 
 // A strategy is being applied and checked, by this page or on schedule
-// (manager.uc sets the worker phase "applying").
+// (manager sets the worker phase "applying").
 export function applyRunning(status: Prokop.AutotuneStatus | null) {
   const worker = status?.worker;
   return Boolean(
@@ -1256,7 +1256,7 @@ export function applyRunning(status: Prokop.AutotuneStatus | null) {
   );
 }
 
-// Why a run did not measure (manager.uc blocker()).
+// Why a run did not measure (manager blocker()).
 export function blockerText(reason: string | null | undefined) {
   switch (reason) {
     case 'dpi_guard_present':
@@ -1384,7 +1384,7 @@ export function applyConfirmation(card: GroupCard) {
   };
 }
 
-// The step a running manual apply reports (manager.uc apply progress and
+// The step a running manual apply reports (manager apply progress and
 // the Stage 5 transaction phase). Only reported steps are shown.
 export function applyPhaseLabel(
   progress: { phase: string; apply_phase: string | null } | null | undefined,
@@ -1428,7 +1428,7 @@ export interface ApplyResultView {
 }
 
 // Why the strategy of the rule cannot take the recommendation: autotune
-// replaces only the TCP/443 profile of the rule strategy (autotune/apply.uc).
+// replaces only the TCP/443 profile of the rule strategy (autotune/apply).
 function strategyShapeText(reason: string) {
   switch (reason) {
     case 'tcp443_profile_shared':
@@ -1689,7 +1689,7 @@ function changeName(
 }
 
 // What happened to a candidate that still waits for a decision
-// (autotune/apply.uc reasons): verified in production but not recorded as
+// (autotune/apply reasons): verified in production but not recorded as
 // last known working, failed its check without a finished rollback, an
 // administrator's rollback that did not finish, or a check that never ended.
 function unresolvedChangeText(
@@ -1712,7 +1712,7 @@ function unresolvedChangeText(
   return text.replace('%s', changeName(apply, groupTitle));
 }
 
-// What the page says about the last Stage 5 apply (manager.uc status
+// What the page says about the last Stage 5 apply (manager status
 // apply): nothing while it is settled and cannot be rolled back, or while
 // it still runs (the apply itself reports its steps). An unresolved record
 // without a snapshot to return to (rollback: false) points to History: a
@@ -1769,7 +1769,7 @@ export function recordedApplyView(
   }
   // The record blocks nothing any more, but the rule still runs a strategy
   // that never passed its check, so the configuration is never recorded as
-  // last known working and every apply waits (autotune/apply.uc status).
+  // last known working and every apply waits (autotune/apply status).
   if (apply.unverified_strategy)
     return {
       tone: 'warning',
@@ -1880,7 +1880,7 @@ export function rollbackResultView(
       attention: false,
     };
   // An edit committed while the rollback's own reload ran was kept; the
-  // runtime may run either configuration (autotune/apply.uc).
+  // runtime may run either configuration (autotune/apply).
   if (
     result.result === 'needs_attention' &&
     result.reason === 'operator_rollback:config_changed_during_rollback'

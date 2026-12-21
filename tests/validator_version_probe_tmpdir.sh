@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-# The requirements check (config/validator.uc check-requirements, run by
+# The requirements check (config/validator check-requirements, run by
 # every start) reads `sing-box version` through a temporary file, with a
 # bound on how long sing-box may take. The file was a fixed name in /tmp,
 # /tmp/prokop-validator-version.<pid>: a name others can guess, and outside
@@ -10,7 +10,7 @@ set -eu
 # made by mktemp in TMPDIR (/tmp when it is unset, as on OpenWrt), and is
 # removed after the probe.
 ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
+LIB="$ROOT/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK:?}"' EXIT HUP INT TERM
 fail() {
@@ -43,7 +43,7 @@ check_requirements() {
   PATH="$WORK/bin:$PATH" PROBE_TARGET="$WORK/probe-target" LOGGER_LOG="$WORK/logger.log" \
     PROKOP_UCI_STATE_FILE="$WORK/uci.state" PROKOP_UCI_LOG_FILE="$WORK/uci.log" \
     PROKOP_RUNTIME_STATE_DIR="$WORK/run" TMPDIR="$1" \
-    ucode -L "$LIB" "$LIB/config/validator.uc" check-requirements > /dev/null 2>&1 || true
+    "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" check-requirements > /dev/null 2>&1 || true
 }
 
 check_requirements "$WORK/tmp"
@@ -66,10 +66,25 @@ rm -f "$WORK/probe-target" "$WORK/logger.log"
 PATH="$WORK/bin:$PATH" PROBE_TARGET="$WORK/probe-target" LOGGER_LOG="$WORK/logger.log" \
   PROKOP_UCI_STATE_FILE="$WORK/uci.state" PROKOP_UCI_LOG_FILE="$WORK/uci.log" \
   PROKOP_RUNTIME_STATE_DIR="$WORK/run" TMPDIR="$WORK/missing" \
-  ucode -L "$LIB" "$LIB/config/validator.uc" check-requirements > "$WORK/missing.out" 2> "$WORK/missing.err" || true
+  "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" check-requirements > "$WORK/missing.out" 2> "$WORK/missing.err" || true
 [ ! -e "$WORK/probe-target" ] || fail "sing-box was probed although mktemp could not make the file"
 ! grep -q mktemp "$WORK/missing.out" "$WORK/missing.err" ||
   fail "mktemp's error leaked into check-requirements output: $(cat "$WORK/missing.out" "$WORK/missing.err")"
 ok "a failed mktemp leaves the probe empty without noise"
 
 printf 'validator_version_probe_tmpdir: PASS\n'
+
+# OpenWrt 25.12 prints whitespace after the version. A slow or failed
+# version command still has an exact package version to fall back to.
+cat >"$WORK/bin/apk" <<'SH'
+#!/bin/sh
+[ "$1 $2" = "list --installed" ] || exit 1
+printf '%s\n' 'sing-box-1.0.1-r2 aarch64_cortex-a53 {feeds/packages/net/sing-box} (GPL-3.0-or-later) [installed]'
+SH
+printf '#!/bin/sh\nexit 1\n' >"$WORK/bin/sing-box"
+chmod +x "$WORK/bin/apk"
+: > "$WORK/logger.log"
+check_requirements "$WORK/tmp"
+grep -Fq "Package 'sing-box' version (1.0.1) is lower" "$WORK/logger.log" ||
+  fail "apk package fallback not used: $(cat "$WORK/logger.log")"
+ok "the package version is used when the executable cannot answer"

@@ -250,11 +250,7 @@ pub(super) fn masked(router: &Router) -> Result<u8> {
     if secret.is_empty() {
         return support(router);
     }
-    let mut cmd = router.subcommand(
-        "diagnostics/runtime",
-        &["support-report-unredacted"],
-        router.installed(),
-    );
+    let mut cmd = router.module("diagnostics/runtime", &["support-report-unredacted"]);
     let (code, data) = combined(&mut cmd)?;
     print!("{}", scrub(&data, secret));
     Ok(code)

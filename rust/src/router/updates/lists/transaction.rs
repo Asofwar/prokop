@@ -27,9 +27,7 @@ fn refresh(router: &Router, request: &str, background: bool) -> bool {
         (true, true) => "refresh-if-due-and-reload",
         (false, true) => "refresh-and-reload",
     };
-    let mut cmd = optional_module(
-        router,
-        "PROKOP_RULESET_CACHE_UC",
+    let mut cmd = router.module(
         "singbox/ruleset_cache",
         &[action, &proxy(&router.settings().unwrap_or_default())],
     );

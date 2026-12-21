@@ -4,7 +4,7 @@ set -euo pipefail
 # check of a candidate config does not push a small router into the OOM
 # killer while the working sing-box still runs.
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -15,15 +15,9 @@ printf '%s|%s|%s\n' "\$GOMEMLIMIT" "\$GOGC" "\$*" >"$WORK/seen"
 SH
 chmod +x "$WORK/bin/sing-box"
 
-PATH="$WORK/bin:$PATH" ucode -L "$LIB" -e '
-let common = require("core.common");
-exit(system(common.shell_command(common.sing_box_check_args("/tmp/x y.json"))));' || fail "the check did not run"
+PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 singbox/runtime "$LIB" check-config-fixture "/tmp/x y.json" "$WORK/check" || fail "the check did not run"
 [ "$(cat "$WORK/seen")" = '32MiB|25|-c /tmp/x y.json check' ] || fail "check environment: $(cat "$WORK/seen")"
-
-# Every check of a configuration goes through it.
-for file in singbox/runtime.uc diagnostics/runtime.uc; do
-  grep -q 'sing_box_check_args(' "$LIB/$file" || fail "$file runs sing-box check without the memory limit"
-done
-! grep -rnE '"sing-box", "-c", [a-z_]+, "check"' "$LIB" --include=*.uc | grep -v 'core/common.uc' ||
-  fail "a sing-box check without the memory limit is left"
-echo "sing_box_check_memlimit: OK"
+PATH="$WORK/bin:$PATH" PROKOP_SING_BOX_CHECK_GOMEMLIMIT=18MiB PROKOP_SING_BOX_CHECK_GOGC=22 \
+  "$PROKOP_RUST_CORE" router-v1 singbox/runtime "$LIB" check-config-fixture "/tmp/a.json" "$WORK/check" || fail "custom limit"
+[ "$(cat "$WORK/seen")" = '18MiB|22|-c /tmp/a.json check' ] || fail "custom GC ignored"
+echo "sing-box check limits: OK"

@@ -12,13 +12,12 @@ set -euo pipefail
 #
 # Part 1 runs the real init script behind an rc.common stand-in that holds
 # fd 1000 like procd.sh (so start detaches its worker, as on a router) and
-# the real service/initd.uc; `prokop` is a double. Part 2 runs the real
-# service/lifecycle.uc start with every module it calls replaced by a double.
+# the real service/initd; `prokop` is a double. Part 2 runs the real
+# service/lifecycle start with every module it calls replaced by a double.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 REAL_INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
-REAL_UCODE="$(command -v ucode)"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -51,7 +50,7 @@ printf 'prokop.settings=settings\n' >"$WORK_DIR/uci.state"
 
 export TMPDIR="$WORK_DIR/tmp"
 export PATH="$WORK_DIR/bin:$PATH"
-export TEST_WORK="$WORK_DIR" EVENTS REAL_INITD REAL_UCODE
+export TEST_WORK="$WORK_DIR" EVENTS REAL_INITD PROKOP_RUST_CORE
 export TEST_LIB="$LIB"
 export RC_PROCD_LOCK="$WORK_DIR/procd_prokop.lock"
 export RELOAD_LOCK="$WORK_DIR/run/prokop.reload.lock"
@@ -73,7 +72,7 @@ printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"$TEST_WORK/syslog"\n' >"$WORK_DIR/bin
 printf '#!/bin/sh\nexit 1\n' >"$WORK_DIR/bin/nft"
 printf '#!/bin/sh\nexit 0\n' >"$WORK_DIR/bin/ip"
 
-# `prokop` behind initd.uc. start can be held at a gate, exits with
+# `prokop` behind initd. start can be held at a gate, exits with
 # start.status and brings the modelled runtime up on success; stop records
 # whether it runs inside reload.lock.
 cat >"$WORK_DIR/bin/prokop" <<'SH'
@@ -89,11 +88,11 @@ case "$1" in
     exit "$status"
     ;;
   stop)
-    owner="$(ucode -L "$TEST_LIB" "$TEST_LIB/service/state.uc" runtime-dir-lock-owner "$RELOAD_LOCK" || true)"
+    owner="$("$PROKOP_RUST_CORE" router-v1 service/state "$TEST_LIB" runtime-dir-lock-owner "$RELOAD_LOCK" || true)"
     cmd=""
     [ -z "$owner" ] || cmd="$(tr '\0' ' ' <"/proc/$owner/cmdline" 2>/dev/null || true)"
     case "$cmd" in
-      *"service/initd.uc stop-service"*) ev "prokop stop (locked)" ;;
+      *"router-v1 service/initd /usr/lib/prokop stop-service"*) ev "prokop stop (locked)" ;;
       *) ev "prokop stop (unlocked)" ;;
     esac
     rm -f "$TEST_WORK/runtime.up"
@@ -120,8 +119,7 @@ flock 1000
 initscript="$REAL_INITD"
 # shellcheck disable=SC1090
 . "$REAL_INITD"
-PROKOP_LIB="$TEST_LIB"
-PROKOP_INITD_UC="$TEST_LIB/service/initd.uc"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 case "$action" in
   start) start_service "$@"; service_started ;;
   stop) stop_service "$@" ;;
@@ -130,7 +128,7 @@ esac
 SH
 chmod +x "$WORK_DIR/bin/"* "$WORK_DIR/rc"
 
-initd() { "$REAL_UCODE" -L "$LIB" "$LIB/service/initd.uc" "$@"; }
+initd() { "$PROKOP_RUST_CORE" router-v1 "service/initd" "$LIB" "$@"; }
 
 has_event() { grep -qx "$1" "$EVENTS" 2>/dev/null; }
 no_event() { ! grep -q "$1" "$EVENTS" 2>/dev/null; }
@@ -149,7 +147,7 @@ start_actor() {
   actors+=("$LAST_ACTOR")
 }
 
-# The actor's process group polls a lock: initd.uc waits for reload.lock in
+# The actor's process group polls a lock: initd waits for reload.lock in
 # `sleep 1` steps, and nothing else in these groups sleeps.
 in_lock_wait() {
   pgrep -g "$1" -x sleep >/dev/null 2>&1
@@ -158,7 +156,7 @@ in_lock_wait() {
 # The detached start worker of the actor's init.d start has finished (a retry
 # it may have scheduled stays in the same process group).
 start_worker_gone() {
-  ! pgrep -g "$1" -f 'service/initd.uc start-service' >/dev/null 2>&1
+  ! pgrep -g "$1" -f 'router-v1 service/initd [^ ]+ start-service' >/dev/null 2>&1
 }
 
 finish() {
@@ -173,10 +171,10 @@ finish() {
 hold_reload_lock() {
   rm -f "$WORK_DIR/hold.gate"
   start_actor sh -c '
-    ucode -L "$TEST_LIB" "$TEST_LIB/service/state.uc" acquire-runtime-dir-lock "$RELOAD_LOCK" "$$" || exit 1
+    "$PROKOP_RUST_CORE" router-v1 service/state "$TEST_LIB" acquire-runtime-dir-lock "$RELOAD_LOCK" "$$" || exit 1
     : >"$TEST_WORK/hold.acquired"
     while [ ! -e "$TEST_WORK/hold.gate" ]; do sleep 0.05; done
-    ucode -L "$TEST_LIB" "$TEST_LIB/service/state.uc" release-runtime-dir-lock "$RELOAD_LOCK" "$$"
+    "$PROKOP_RUST_CORE" router-v1 service/state "$TEST_LIB" release-runtime-dir-lock "$RELOAD_LOCK" "$$"
   '
   HOLDER="$LAST_ACTOR"
   wait_until 10 test -e "$WORK_DIR/hold.acquired" || fail "the lock holder did not get reload.lock"
@@ -196,13 +194,10 @@ launch_stop() {
 # A scheduled start retry, waiting out its delay: start-retry.pid records the
 # worker (pid and start ticks) and start.retry marks the retry as pending.
 fake_scheduled_retry() {
-  local child
   initd schedule-start-retry "$STATE_DIR/start-retry.pid" 300 || fail "the start retry was not scheduled"
   RETRY_WORKER="$(head -n 1 "$STATE_DIR/start-retry.pid")"
   actors+=("$RETRY_WORKER")
-  # Its sleep outlives a cancelled retry.
-  wait_until 10 pgrep -P "$RETRY_WORKER" >/dev/null || fail "the scheduled retry did not start waiting"
-  for child in $(pgrep -P "$RETRY_WORKER"); do actors+=("$child"); done
+  process_running "$RETRY_WORKER" || fail "the scheduled retry did not start"
   printf 'reason=start_failed\n' >"$STATE_DIR/start.retry"
 }
 
@@ -328,7 +323,7 @@ no_event '^prokop start' || fail "the retry's start ran after an explicit stop"
 reset_case
 printf '1\n' >"$WORK_DIR/start.status"
 : >"$WORK_DIR/start.gate-armed"
-start_actor sh -c 'exec "$0" -L "$1" "$1/service/initd.uc" start-service triggered >/dev/null 2>&1' "$REAL_UCODE" "$LIB"
+start_actor sh -c 'exec "$0" router-v1 service/initd "$1" start-service triggered >/dev/null 2>&1' "$PROKOP_RUST_CORE" "$LIB"
 RETRY_START_ACTOR="$LAST_ACTOR"
 wait_until 10 has_event "prokop start" || fail "the retry's start did not run prokop start"
 printf 'stop\n' >"$STOP_MARKER"
@@ -357,49 +352,12 @@ printf 'prokop.settings=settings\nprokop.settings.yacd_secret_key=0123456789abcd
 
 # Every module the start calls: records "<module> <mode>", can be held at a
 # gate, and succeeds unless it is FAKE_FAIL. Locks go to the real
-# service/state.uc.
-fake_module() {
-  mkdir -p "$(dirname "$FAKE_LIB/$1")"
-  cat >"$FAKE_LIB/$1" <<UC
-let fs = require("fs");
-function q(value) { return "'" + replace("" + value, /'/g, "'\\\\''") + "'"; }
-let mode = "" + (ARGV[0] ?? "");
-let name = "$1";
-if (name == "service/state.uc" && index(mode, "runtime-dir-lock") >= 0) {
-    let command = "ucode -L " + q(getenv("TEST_LIB")) + " " + q(getenv("TEST_LIB") + "/service/state.uc");
-    for (let arg in ARGV)
-        command += " " + q(arg);
-    exit(system(command));
-}
-// A health record carries its outcome.
-if (name == "diagnostics/health.uc")
-    mode = join(" ", ARGV);
-system("printf '%s\\\\n' " + q(name + " " + mode) + " >> " + q(getenv("EVENTS")));
-let gate = getenv("FAKE_GATE") || "";
-if (gate != "" && gate == name + " " + mode) {
-    system("printf '%s\\\\n' " + q("held " + gate) + " >> " + q(getenv("EVENTS")));
-    for (let n = 0; fs.stat(getenv("TEST_WORK") + "/fake.gate") == null && n < 1200; n++)
-        system("sleep 0.05");
-}
-if ((getenv("FAKE_FAIL") || "") == name + " " + mode)
-    exit(1);
-if (name == "service/state.uc" && (mode == "has-list-update-sources" || mode == "prokop-stably-running" ||
-    mode == "sing-box-process-conflict" || mode == "prokop-running"))
-    exit(1);
-exit(0);
-UC
-}
-for module in service/state.uc subscription/cache.uc config/validator.uc nft/apply.uc singbox/runtime.uc \
-  singbox/priority.uc singbox/dns_failover.uc singbox/ruleset_cache.uc components/updates.uc \
-  autotune/manager.uc providers/byedpi/runtime.uc providers/zapret/runtime.uc providers/zapret2/runtime.uc \
-  dns/apply.uc diagnostics/runtime.uc diagnostics/health.uc config/snapshots.uc core/packages.uc \
-  service/ui.uc service/reload.uc service/lifecycle.uc; do
-  fake_module "$module"
-done
+# service/state.
+ln -s "$ROOT_DIR/tests/helpers/lifecycle_peer.sh" "$FAKE_LIB/peer"
 
 run_lifecycle_start() {
-  start_actor env PROKOP_LIB="$FAKE_LIB" FAKE_GATE="$1" FAKE_FAIL="${FAKE_FAIL:-}" \
-    ucode -L "$LIB" "$LIB/service/lifecycle.uc" start
+  start_actor env PROKOP_TEST_DRIVER="$FAKE_LIB/peer" FAKE_GATE="$1" FAKE_FAIL="${FAKE_FAIL:-}" \
+    "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$LIB" start
   LIFECYCLE_ACTOR="$LAST_ACTOR"
 }
 
@@ -417,34 +375,34 @@ lifecycle_start_status() {
 # 5. A stop requested while the start prepares the subscription caches.
 reset_case
 rm -f "$WORK_DIR/fake.gate"
-run_lifecycle_start "subscription/cache.uc prepare-caches"
-wait_until 20 has_event "held subscription/cache.uc prepare-caches" ||
+run_lifecycle_start "subscription/cache prepare-caches"
+wait_until 20 has_event "held subscription/cache prepare-caches" ||
   fail "the lifecycle start did not reach its subscription caches"
 printf 'stop\n' >"$STOP_MARKER"
 : >"$WORK_DIR/fake.gate"
 lifecycle_start_status
 [ "$LIFECYCLE_STATUS" != 0 ] || fail "a start abandoned for a stop reported success"
-no_event '^nft/apply.uc nft-rebuild-runtime' || fail "the start built the nftables policy after a stop request"
-no_event '^service/state.uc start-managed-sing-box-runtime' || fail "the start started sing-box after a stop request"
+no_event '^nft/apply nft-rebuild-runtime' || fail "the start built the nftables policy after a stop request"
+no_event '^service/state start-managed-sing-box-runtime' || fail "the start started sing-box after a stop request"
 grep -q 'start abandoned before the nftables policy' "$WORK_DIR/syslog" || fail "the abandoned start was not logged"
-no_event '^diagnostics/health.uc record start failure' || fail "a start abandoned for a stop was recorded as a failed start"
+no_event '^diagnostics/health record start failure' || fail "a start abandoned for a stop was recorded as a failed start"
 
 # 6. A stop requested once the nftables policy is in place, before sing-box.
 reset_case
 rm -f "$WORK_DIR/fake.gate"
-run_lifecycle_start "singbox/runtime.uc init-config"
-wait_until 20 has_event "held singbox/runtime.uc init-config" ||
+run_lifecycle_start "singbox/runtime init-config"
+wait_until 20 has_event "held singbox/runtime init-config" ||
   fail "the lifecycle start did not reach the sing-box configuration"
 printf 'stop\n' >"$STOP_MARKER"
 : >"$WORK_DIR/fake.gate"
 lifecycle_start_status
 [ "$LIFECYCLE_STATUS" != 0 ] || fail "a start abandoned for a stop reported success"
-has_event "nft/apply.uc nft-rebuild-runtime-from-uci" || fail "the start did not reach the nftables policy"
-no_event '^service/state.uc start-managed-sing-box-runtime' || fail "the start started sing-box after a stop request"
-no_event '^singbox/priority.uc start-runtime' || fail "the start started Priority after a stop request"
-has_event "service/state.uc stop-managed-sing-box-runtime" || fail "the abandoned start did not clean up its runtime"
+has_event "nft/apply nft-rebuild-runtime-from-uci" || fail "the start did not reach the nftables policy"
+no_event '^service/state start-managed-sing-box-runtime' || fail "the start started sing-box after a stop request"
+no_event '^singbox/priority start-runtime' || fail "the start started Priority after a stop request"
+has_event "service/state stop-managed-sing-box-runtime" || fail "the abandoned start did not clean up its runtime"
 grep -q 'start abandoned before sing-box' "$WORK_DIR/syslog" || fail "the abandoned start was not logged"
-no_event '^diagnostics/health.uc record start failure' || fail "a start abandoned for a stop was recorded as a failed start"
+no_event '^diagnostics/health record start failure' || fail "a start abandoned for a stop was recorded as a failed start"
 
 # 6b. A stop requested once sing-box runs: the deferred subscription bootstrap
 #     may download through it for a while, then a stop that no longer waits
@@ -453,8 +411,8 @@ no_event '^diagnostics/health.uc record start failure' || fail "a start abandone
 #     workers) and cleans up what it started. The same holds for a stop
 #     requested while the DPI providers start and before the DNS-failover
 #     worker.
-for gate in "subscription/cache.uc run-deferred-bootstrap" "providers/zapret2/runtime.uc start-runtime" \
-  "service/state.uc write-current-reload-state-clean"; do
+for gate in "subscription/cache run-deferred-bootstrap" "providers/zapret2/runtime start-runtime" \
+  "service/state write-current-reload-state-clean"; do
   reset_case
   rm -f "$WORK_DIR/fake.gate"
   run_lifecycle_start "$gate"
@@ -464,20 +422,20 @@ for gate in "subscription/cache.uc run-deferred-bootstrap" "providers/zapret2/ru
   : >"$WORK_DIR/fake.gate"
   lifecycle_start_status
   [ "$LIFECYCLE_STATUS" != 0 ] || fail "a start overtaken by a stop at $gate reported success"
-  has_event "service/state.uc start-managed-sing-box-runtime" || fail "the start did not reach sing-box before $gate"
+  has_event "service/state start-managed-sing-box-runtime" || fail "the start did not reach sing-box before $gate"
   after_stop="$(sed -n '/^-- stop requested$/,$p' "$EVENTS")"
-  for step in "providers/zapret/runtime.uc start-runtime" "providers/zapret2/runtime.uc start-runtime" \
-    "dns/apply.uc configure" "dns/apply.uc restore" "singbox/dns_failover.uc start-runtime" \
-    "components/updates.uc list-update-after-start" "service/lifecycle.uc refresh-rulesets-after-start" \
-    "diagnostics/runtime.uc automatic-latency-test"; do
+  for step in "providers/zapret/runtime start-runtime" "providers/zapret2/runtime start-runtime" \
+    "dns/apply configure" "dns/apply restore" "singbox/dns_failover start-runtime" \
+    "components/updates list-update-after-start" "service/lifecycle refresh-rulesets-after-start" \
+    "diagnostics/runtime automatic-latency-test"; do
     if printf '%s\n' "$after_stop" | grep -q "^$step"; then
       fail "a start overtaken by a stop at $gate still ran $step"
     fi
   done
-  printf '%s\n' "$after_stop" | grep -q '^service/state.uc stop-managed-sing-box-runtime' ||
+  printf '%s\n' "$after_stop" | grep -q '^service/state stop-managed-sing-box-runtime' ||
     fail "a start overtaken by a stop at $gate did not stop the sing-box it started"
   grep -q 'start abandoned before' "$WORK_DIR/syslog" || fail "the start abandoned at $gate was not logged"
-  no_event '^diagnostics/health.uc record start failure' ||
+  no_event '^diagnostics/health record start failure' ||
     fail "a start abandoned for a stop at $gate was recorded as a failed start"
 done
 
@@ -485,12 +443,12 @@ done
 #     failed start.
 reset_case
 rm -f "$WORK_DIR/fake.gate"
-FAKE_FAIL="subscription/cache.uc run-deferred-bootstrap"
+FAKE_FAIL="subscription/cache run-deferred-bootstrap"
 run_lifecycle_start ""
 FAKE_FAIL=""
 lifecycle_start_status
 [ "$LIFECYCLE_STATUS" != 0 ] || fail "a failing start reported success"
-has_event "diagnostics/health.uc record start failure" || fail "a failed start without a stop request was not recorded"
+has_event "diagnostics/health record start failure" || fail "a failed start without a stop request was not recorded"
 
 # 7. Control: without a stop request the same start reaches sing-box, and an
 #    earlier stop request does not hold it back.
@@ -500,14 +458,14 @@ printf 'earlier\n' >"$STOP_MARKER"
 run_lifecycle_start ""
 lifecycle_start_status
 [ "$LIFECYCLE_STATUS" = 0 ] || fail "a start without a stop request failed with status $LIFECYCLE_STATUS"
-has_event "service/state.uc start-managed-sing-box-runtime" || fail "a start without a stop request did not start sing-box"
-for step in "providers/zapret/runtime.uc start-runtime" "providers/zapret2/runtime.uc start-runtime" \
-  "dns/apply.uc restore" "singbox/dns_failover.uc start-runtime"; do
+has_event "service/state start-managed-sing-box-runtime" || fail "a start without a stop request did not start sing-box"
+for step in "providers/zapret/runtime start-runtime" "providers/zapret2/runtime start-runtime" \
+  "dns/apply restore" "singbox/dns_failover start-runtime"; do
   has_event "$step" || fail "a start without a stop request did not run $step"
 done
-wait_until 20 has_event "service/lifecycle.uc refresh-rulesets-after-start" ||
+wait_until 20 has_event "service/lifecycle refresh-rulesets-after-start" ||
   fail "a start without a stop request did not start its background workers"
-has_event "diagnostics/health.uc record start success" || fail "a start without a stop request was not recorded"
+has_event "diagnostics/health record start success" || fail "a start without a stop request was not recorded"
 [ ! -e "$STOP_MARKER" ] || fail "a start kept an earlier explicit stop"
 
 printf 'stop during start checks passed\n'

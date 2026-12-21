@@ -2,11 +2,8 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-UI_UC="$ROOT_DIR/prokop/files/usr/lib/service/ui.uc"
+UI_MODULE=service/ui
 PROKOP_FILES="$ROOT_DIR/prokop/files"
-PROKOP_BIN="$PROKOP_FILES/usr/bin/prokop"
-PROKOP_INIT="$PROKOP_FILES/etc/init.d/prokop"
-UI_RUNTIME_SH="$PROKOP_FILES/usr/lib/ui_runtime.sh"
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -22,8 +19,8 @@ fail() {
 # shellcheck source=tests/helpers/source_checks.sh
 source "$ROOT_DIR/tests/helpers/source_checks.sh"
 
-ui_ucode() {
-  ucode -L "$PROKOP_FILES/usr/lib" "$UI_UC" "$@"
+ui_worker() {
+  "$PROKOP_RUST_CORE" router-v1 "$UI_MODULE" "$PROKOP_FILES/usr/lib" "$@"
 }
 
 # shellcheck source=tests/helpers/wait.sh
@@ -45,90 +42,35 @@ write_state() {
   printf '%s\n' "$WORK_DIR/$name.json"
 }
 
-[ ! -e "$UI_RUNTIME_SH" ] ||
-  fail "ui_runtime.sh shell owner must be removed"
-
-if grep -R -n "ui_runtime.sh" "$PROKOP_FILES" >/dev/null 2>&1; then
-  fail "runtime files must not reference ui_runtime.sh"
-fi
-
-ui_runtime_shell_symbols='ui_runtime_|prokop_fast_get_ui_state|PROKOP_UI_RUNTIME|load_ui_runtime'
-source_refute_shell "ui_runtime shell symbols must not remain in runtime shell" \
-  -E "$ui_runtime_shell_symbols" "$PROKOP_BIN" "$PROKOP_INIT" "$PROKOP_FILES/usr/lib"
-
-if grep -R -n '^get_ui_capabilities()' "$PROKOP_FILES/usr/lib" --include='*.sh' >/dev/null 2>&1; then
-  fail "UI capabilities must be owned by service/ui.uc, not shell"
-fi
-grep -Fq 'require("core.uci")' "$UI_UC" ||
-  fail "service/ui.uc must use core.uci for UI UCI-derived state"
-if grep -n -E 'require\("uci"\)\.cursor|uci -q|uci", "-q"' "$UI_UC" >/dev/null 2>&1; then
-  fail "service/ui.uc must not own direct UCI cursor or CLI reads"
-fi
-grep -Fq '"prokop-stably-running"' "$UI_UC" ||
-  fail "UI Prokop status must use stable runtime state to avoid crash-loop flicker"
-grep -Fq '"sing-box-service-stable"' "$UI_UC" ||
-  fail "UI sing-box status must use stable runtime state to avoid crash-loop flicker"
-source_refute_text "UI state refresh must not spawn mkdir for existing directories" \
-  -F 'mkdir", "-p' "$(source_function "$UI_UC" ensure_dir)"
-source_refute_text "UI state refresh must clean action files without spawning find" \
-  -F '"find"' "$(source_function "$UI_UC" cleanup_dir)"
-grep -Fq 'run_pending_reload_after_service_action(action, success)' "$UI_UC" ||
-  fail "UI service actions must run pending reload after the current action finishes"
-grep -Fq 'service_action_wait_for_expected_state(action, SERVICE_ACTION_TIMEOUT_SECONDS, SERVICE_ACTION_SETTLE_SECONDS)' "$UI_UC" ||
-  fail "UI service action worker must keep action state until the expected service state is stable"
-grep -Fq 'let args = [ SERVICE_INIT, action ];' "$UI_UC" ||
-  fail "UI service action worker must use init.d so procd triggers stay registered"
-grep -Fq 'start_service_action("reload", "initd", "pending")' "$UI_UC" ||
-  fail "pending reload must enter the normal reload service action immediately"
-if grep -n -E 'pgrep.*sing-box|service-list-instance-running' "$UI_UC" >/dev/null 2>&1; then
-  fail "service/ui.uc must not use transient sing-box process probes for visible status"
-fi
-
-for mode in \
-  get-ui-capabilities \
-  get-ui-state \
-  component-action-running-for \
-  service-action-begin-if-idle \
-  service-action-update-pid \
-  service-action-finish-after-command \
-  latency-progress-state \
-  service-action-async \
-  service-action-status \
-  latency-test-async \
-  latency-test-status \
-  action-ack; do
-  grep -Fq "\"$mode\"" "$UI_UC" ||
-    fail "service/ui.uc must expose $mode"
-done
 
 assert_eq "/tmp/ui/job-1.json" \
-  "$(ui_ucode job-state-path /tmp/ui job-1)" \
+  "$(ui_worker job-state-path /tmp/ui job-1)" \
   "valid UI job path"
 
-if ui_ucode job-state-path /tmp/ui '../bad' >/dev/null 2>&1; then
+if ui_worker job-state-path /tmp/ui '../bad' >/dev/null 2>&1; then
   fail "invalid UI job id should be rejected"
 fi
 
-ui_ucode service-action-valid restart >/dev/null ||
+ui_worker service-action-valid restart >/dev/null ||
   fail "restart service action should be valid"
-if ui_ucode service-action-valid invalid >/dev/null 2>&1; then
+if ui_worker service-action-valid invalid >/dev/null 2>&1; then
   fail "invalid service action should be rejected"
 fi
 assert_eq "1" \
-  "$(ui_ucode service-action-expected-running start)" \
+  "$(ui_worker service-action-expected-running start)" \
   "start expects running service"
 assert_eq "1" \
-  "$(ui_ucode service-action-expected-running reload)" \
+  "$(ui_worker service-action-expected-running reload)" \
   "reload expects running service"
 assert_eq "0" \
-  "$(ui_ucode service-action-expected-running stop)" \
+  "$(ui_worker service-action-expected-running stop)" \
   "stop expects stopped service"
-if ui_ucode service-action-expected-running invalid >/dev/null 2>&1; then
+if ui_worker service-action-expected-running invalid >/dev/null 2>&1; then
   fail "invalid service action expected state should be rejected"
 fi
-ui_ucode latency-type-valid proxy_list >/dev/null ||
+ui_worker latency-type-valid proxy_list >/dev/null ||
   fail "proxy_list latency type should be valid"
-if ui_ucode latency-type-valid invalid >/dev/null 2>&1; then
+if ui_worker latency-type-valid invalid >/dev/null 2>&1; then
   fail "invalid latency type should be rejected"
 fi
 
@@ -137,7 +79,7 @@ mkdir -p "$latency_action_dir"
 latency_state="$latency_action_dir/latency-1.json"
 printf '%s\n' '{"success":true,"running":true,"kind":"latency","latency_type":"proxy_list","section":"main","tag":"[]","started_at":100}' >"$latency_state"
 PROKOP_UI_LATENCY_ACTION_DIR="$latency_action_dir" \
-  ui_ucode latency-progress-state "$latency_state" 2 5 1 >/dev/null ||
+  ui_worker latency-progress-state "$latency_state" 2 5 1 >/dev/null ||
   fail "latency-progress-state should update running latency jobs"
 JOB_STATE="$latency_state" node - <<'NODE'
 const fs = require("fs");
@@ -149,40 +91,40 @@ if (!value.progress || value.progress.completed !== 2 || value.progress.total !=
 NODE
 
 assert_eq "running & enabled" \
-  "$(ui_ucode service-status-text 1 1)" \
+  "$(ui_worker service-status-text 1 1)" \
   "running enabled status"
 assert_eq "running but disabled" \
-  "$(ui_ucode service-status-text 1 0)" \
+  "$(ui_worker service-status-text 1 0)" \
   "running disabled status"
 assert_eq "stopped but enabled" \
-  "$(ui_ucode service-status-text 0 1)" \
+  "$(ui_worker service-status-text 0 1)" \
   "stopped enabled status"
 assert_eq "stopped & disabled" \
-  "$(ui_ucode service-status-text 0 0)" \
+  "$(ui_worker service-status-text 0 0)" \
   "stopped disabled status"
 
 running="$(write_state running '{"running":true,"pid":"456","started_at":100}')"
 assert_eq "$(printf 'pid\t456\t0')" \
-  "$(ui_ucode job-refresh-plan "$running" 105 15)" \
+  "$(ui_worker job-refresh-plan "$running" 105 15)" \
   "running UI job within grace"
 assert_eq "$(printf 'pid\t456\t1')" \
-  "$(ui_ucode job-refresh-plan "$running" 120 15)" \
+  "$(ui_worker job-refresh-plan "$running" 120 15)" \
   "running UI job after grace"
 
 invalid_pid="$(write_state invalid-pid '{"running":true,"pid":"","started_at":100}')"
 assert_eq "skip" \
-  "$(ui_ucode job-refresh-plan "$invalid_pid" 105 15)" \
+  "$(ui_worker job-refresh-plan "$invalid_pid" 105 15)" \
   "invalid UI pid within grace"
 assert_eq "stale" \
-  "$(ui_ucode job-refresh-plan "$invalid_pid" 120 15)" \
+  "$(ui_worker job-refresh-plan "$invalid_pid" 120 15)" \
   "invalid UI pid after grace"
 
 finished="$(write_state finished '{"running":false,"pid":"456","started_at":100}')"
 assert_eq "skip" \
-  "$(ui_ucode job-refresh-plan "$finished" 120 15)" \
+  "$(ui_worker job-refresh-plan "$finished" 120 15)" \
   "finished UI job refresh"
 
-stale_json="$(ui_ucode stale-action-state "$invalid_pid" "worker exited" 200)"
+stale_json="$(ui_worker stale-action-state "$invalid_pid" "worker exited" 200)"
 JSON_VALUE="$stale_json" node - <<'NODE'
 const value = JSON.parse(process.env.JSON_VALUE);
 if (value.running !== false || value.success !== false || value.message !== "worker exited") {
@@ -192,14 +134,14 @@ if (value.running !== false || value.success !== false || value.message !== "wor
 NODE
 
 acked="$(write_state acked '{"running":false,"acked_at":100}')"
-ui_ucode action-ack-expired "$acked" 200 90 >/dev/null ||
+ui_worker action-ack-expired "$acked" 200 90 >/dev/null ||
   fail "acked state should be expired"
-if ui_ucode action-ack-expired "$acked" 150 90 >/dev/null 2>&1; then
+if ui_worker action-ack-expired "$acked" 150 90 >/dev/null 2>&1; then
   fail "acked state should not expire before TTL"
 fi
 
 bad_ack="$(write_state bad-ack '{"running":false,"acked_at":"invalid"}')"
-if ui_ucode action-ack-expired "$bad_ack" 200 90 >/dev/null 2>&1; then
+if ui_worker action-ack-expired "$bad_ack" 200 90 >/dev/null 2>&1; then
   fail "invalid ack timestamp should not expire"
 fi
 
@@ -208,7 +150,7 @@ mkdir -p "$cleanup_dir"
 printf '%s\n' '{"running":false,"acked_at":1}' >"$cleanup_dir/done.json"
 printf 'stdout\n' >"$cleanup_dir/done.out"
 printf '{}\n' >"$cleanup_dir/done.out.json"
-ui_ucode cleanup-action-dir-fixture "$cleanup_dir"
+ui_worker cleanup-action-dir-fixture "$cleanup_dir"
 [ ! -e "$cleanup_dir/done.json" ] ||
   fail "expired acknowledged action state should be cleaned"
 [ ! -e "$cleanup_dir/done.out" ] ||
@@ -219,7 +161,7 @@ ui_ucode cleanup-action-dir-fixture "$cleanup_dir"
 old_state="$cleanup_dir/old.json"
 printf '%s\n' '{"running":false}' >"$old_state"
 touch -d '2 hours ago' "$old_state"
-PROKOP_UI_ACTION_FINISHED_TTL_MINUTES=60 ui_ucode cleanup-action-dir-fixture "$cleanup_dir"
+PROKOP_UI_ACTION_FINISHED_TTL_MINUTES=60 ui_worker cleanup-action-dir-fixture "$cleanup_dir"
 [ ! -e "$old_state" ] ||
   fail "old finished action state should be cleaned without find"
 
@@ -233,24 +175,24 @@ export PROKOP_UI_SUBSCRIPTION_ACTION_DIR="$PROKOP_UI_STATE_DIR/subscription-acti
 export PROKOP_LATENCY_TEST_LOCK_DIR="$WORK_DIR/latency.lock"
 mkdir -p "$PROKOP_LATENCY_TEST_LOCK_DIR"
 printf '%s\n' "$$" >"$PROKOP_LATENCY_TEST_LOCK_DIR/pid"
-if ui_ucode latency-test-async proxy main test 5000 >"$WORK_DIR/busy.json"; then
+if ui_worker latency-test-async proxy main test 5000 >"$WORK_DIR/busy.json"; then
   fail "latency check must reject a live lock owner"
 fi
 grep -Fq 'Another latency test is already running' "$WORK_DIR/busy.json" ||
   fail "latency busy error must be explicit"
 printf '%s\n' 99999999 >"$PROKOP_LATENCY_TEST_LOCK_DIR/pid"
 # Exercise stale-owner recovery before starting the asynchronous worker.
-ucode -L "$PROKOP_FILES/usr/lib" "$PROKOP_FILES/usr/lib/service/state.uc" \
+"$PROKOP_RUST_CORE" router-v1 "service/state" "$PROKOP_FILES/usr/lib" \
   acquire-runtime-dir-lock "$PROKOP_LATENCY_TEST_LOCK_DIR" "$$" ||
   fail "dead latency owner must be recoverable"
-ucode -L "$PROKOP_FILES/usr/lib" "$PROKOP_FILES/usr/lib/service/state.uc" \
+"$PROKOP_RUST_CORE" router-v1 "service/state" "$PROKOP_FILES/usr/lib" \
   release-runtime-dir-lock "$PROKOP_LATENCY_TEST_LOCK_DIR"
 mkdir -p "$PROKOP_LATENCY_TEST_LOCK_DIR"
 printf '%s\n' 99999999 >"$PROKOP_LATENCY_TEST_LOCK_DIR/pid"
 latency_start="$(
   PROKOP_BIN=/bin/true \
   PROKOP_LIB="$PROKOP_FILES/usr/lib" \
-    ui_ucode latency-test-async proxy_list main '["proxy-a","proxy-b"]' 5000
+    ui_worker latency-test-async proxy_list main '["proxy-a","proxy-b"]' 5000
 )"
 latency_job_id="$(printf '%s' "$latency_start" | sed -n 's/.*"job_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
 [ -n "$latency_job_id" ] || fail "latency-test-async should return a job id"
@@ -265,19 +207,19 @@ if (!value.progress || value.progress.completed !== 0 || value.progress.total !=
 }
 NODE
 
-job_id="$(ui_ucode service-action-begin-if-idle reload test)"
+job_id="$(ui_worker service-action-begin-if-idle reload test)"
 [ -n "$job_id" ] || fail "service-action-begin-if-idle should create a job"
 service_state="$PROKOP_UI_SERVICE_ACTION_DIR/$job_id.json"
 [ -f "$service_state" ] || fail "service action state file should be created"
 assert_eq "reload" \
-  "$(ui_ucode active-service-action)" \
+  "$(ui_worker active-service-action)" \
   "active-service-action should use the default service action dir"
 
-if ui_ucode service-action-begin-if-idle restart test >/dev/null 2>&1; then
+if ui_worker service-action-begin-if-idle restart test >/dev/null 2>&1; then
   fail "second service action should be rejected while first is running"
 fi
 
-ui_ucode service-action-update-pid "$job_id" "$$" >/dev/null ||
+ui_worker service-action-update-pid "$job_id" "$$" >/dev/null ||
   fail "service-action-update-pid should update running job"
 
 PROKOP_UI_SERVICE_ACTION_TIMEOUT_SECONDS=1 \
@@ -285,14 +227,14 @@ PROKOP_UI_SERVICE_ACTION_SETTLE_SECONDS=0 \
 PROKOP_SERVICE_INIT=/bin/true \
 PROKOP_BIN=/bin/true \
 PROKOP_LIB="$PROKOP_FILES/usr/lib" \
-  ui_ucode service-action-finish-after-command reload "$job_id" 0 >/dev/null ||
-  fail "service-action-finish-after-command should spawn waiter without ucode declaration-order failure"
+  ui_worker service-action-finish-after-command reload "$job_id" 0 >/dev/null ||
+  fail "service-action-finish-after-command should spawn waiter without Rust declaration-order failure"
 
 service_action_settled() { ! grep -q '"running"[[:space:]]*:[[:space:]]*true' "$service_state"; }
 wait_until 30 service_action_settled ||
   fail "service-action-finish-after-command waiter should finish the running service action"
 
-ui_ucode service-action-finish "$job_id" true done 0 >/dev/null ||
+ui_worker service-action-finish "$job_id" true 'done' 0 >/dev/null ||
   fail "service-action-finish should finish running job"
 
 JOB_STATE="$service_state" node - <<'NODE'
@@ -307,13 +249,13 @@ NODE
 component_job="$PROKOP_UI_COMPONENT_ACTION_DIR/component-1.json"
 mkdir -p "$PROKOP_UI_COMPONENT_ACTION_DIR"
 printf '%s\n' '{"running":true,"component":"sing_box","started_at":100}' >"$component_job"
-ui_ucode component-action-running-for sing_box >/dev/null ||
+ui_worker component-action-running-for sing_box >/dev/null ||
   fail "component-action-running-for should detect running sing-box component action"
-if ui_ucode component-action-running-for zapret >/dev/null 2>&1; then
+if ui_worker component-action-running-for zapret >/dev/null 2>&1; then
   fail "component-action-running-for should ignore other components"
 fi
 
-ui_ucode action-ack service "$job_id" >/dev/null ||
+ui_worker action-ack service "$job_id" >/dev/null ||
   fail "action-ack should acknowledge finished service action"
 
 printf 'UI runtime job checks passed\n'

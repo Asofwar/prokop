@@ -12,9 +12,9 @@ set -euo pipefail
 # crontab renamed over it). The autotune cron line is written the same way.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-UPDATES_UC="$PROKOP_LIB/components/updates.uc"
-MANAGER_UC="$PROKOP_LIB/autotune/manager.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+UPDATES_MODULE=components/updates
+MANAGER_MODULE=autotune/manager
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 fail() {
@@ -65,11 +65,11 @@ setup() {
   : >"$WORK/crontab.calls"
 }
 remove_jobs() {
-  ucode -L "$PROKOP_LIB" "$UPDATES_UC" remove-cron-jobs '# prokop-list-update' '# prokop-subscription-update' \
+  "$PROKOP_RUST_CORE" router-v1 "$UPDATES_MODULE" "$PROKOP_LIB" remove-cron-jobs '# prokop-list-update' '# prokop-subscription-update' \
     '# prokop-component-update' >"$WORK/remove.out" 2>&1 && STATUS=0 || STATUS=$?
 }
 autotune_remove() {
-  ucode -L "$PROKOP_LIB" "$MANAGER_UC" cron-remove >"$WORK/autotune.json" 2>&1 && STATUS=0 || STATUS=$?
+  "$PROKOP_RUST_CORE" router-v1 "$MANAGER_MODULE" "$PROKOP_LIB" cron-remove >"$WORK/autotune.json" 2>&1 && STATUS=0 || STATUS=$?
 }
 json_get() {
   node -e 'const v=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(JSON.stringify(v[process.argv[2]]))' "$1" "$2"

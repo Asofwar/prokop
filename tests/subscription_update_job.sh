@@ -2,9 +2,9 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-UPDATES_UC="$ROOT_DIR/prokop/files/usr/lib/components/updates.uc"
-UPDATES_RUNTIME="$ROOT_DIR/prokop/files/usr/lib/updates_runtime.sh"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+UPDATES_MODULE=components/updates
+UPDATES_RUNTIME="$ROOT_DIR/updates_runtime.sh"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -33,43 +33,43 @@ write_state() {
   printf '%s\n' "$WORK_DIR/$name.json"
 }
 
-updates_ucode() {
-  ucode -L "$PROKOP_LIB" "$UPDATES_UC" "$@"
+updates_worker() {
+  "$PROKOP_RUST_CORE" router-v1 "$UPDATES_MODULE" "$PROKOP_LIB" "$@"
 }
 
 [ ! -e "$UPDATES_RUNTIME" ] ||
   fail "updates_runtime.sh shell owner must be removed"
 
 assert_eq "/tmp/sub-jobs/job_1.json" \
-  "$(updates_ucode subscription-job-state-path /tmp/sub-jobs job_1)" \
+  "$(updates_worker subscription-job-state-path /tmp/sub-jobs job_1)" \
   "valid subscription job path"
 
-if updates_ucode subscription-job-state-path /tmp/sub-jobs '../bad' >/dev/null 2>&1; then
+if updates_worker subscription-job-state-path /tmp/sub-jobs '../bad' >/dev/null 2>&1; then
   fail "invalid subscription job id should be rejected"
 fi
 
 running="$(write_state running '{"running":true,"pid":"321","started_at":100}')"
 assert_eq "$(printf 'pid\t321\t0')" \
-  "$(updates_ucode subscription-job-refresh-plan "$running" 105 15)" \
+  "$(updates_worker subscription-job-refresh-plan "$running" 105 15)" \
   "running job within grace"
 assert_eq "$(printf 'pid\t321\t1')" \
-  "$(updates_ucode subscription-job-refresh-plan "$running" 120 15)" \
+  "$(updates_worker subscription-job-refresh-plan "$running" 120 15)" \
   "running job after grace"
 
 invalid_pid="$(write_state invalid-pid '{"running":true,"pid":"","started_at":100}')"
 assert_eq "skip" \
-  "$(updates_ucode subscription-job-refresh-plan "$invalid_pid" 105 15)" \
+  "$(updates_worker subscription-job-refresh-plan "$invalid_pid" 105 15)" \
   "invalid pid within grace"
 assert_eq "stale" \
-  "$(updates_ucode subscription-job-refresh-plan "$invalid_pid" 120 15)" \
+  "$(updates_worker subscription-job-refresh-plan "$invalid_pid" 120 15)" \
   "invalid pid after grace"
 
 finished="$(write_state finished '{"running":false,"pid":"321","started_at":100}')"
 assert_eq "skip" \
-  "$(updates_ucode subscription-job-refresh-plan "$finished" 120 15)" \
+  "$(updates_worker subscription-job-refresh-plan "$finished" 120 15)" \
   "finished job refresh"
 
-stale_json="$(updates_ucode subscription-stale-job-state 200 proxy 2 100)"
+stale_json="$(updates_worker subscription-stale-job-state 200 proxy 2 100)"
 JSON_VALUE="$stale_json" node - <<'NODE'
 const value = JSON.parse(process.env.JSON_VALUE);
 if (value.running !== false || value.success !== false || value.section !== "proxy" || value.source_index !== "2") {
@@ -90,7 +90,7 @@ SH
 chmod +x "$WORK_DIR/bin/prokop"
 
 ASYNC_ENV=(
-  "PROKOP_LIB=$ROOT_DIR/prokop/files/usr/lib"
+  "PROKOP_LIB=$ROOT_DIR/rust/src/router"
   "PROKOP_BIN=$WORK_DIR/bin/prokop"
   "TMP_SING_BOX_FOLDER=$WORK_DIR/tmp/sing-box"
   "TMP_RULESET_FOLDER=$WORK_DIR/tmp/sing-box/rulesets"
@@ -107,7 +107,7 @@ ASYNC_ENV=(
   "PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_FORMAT_FILE=$WORK_DIR/persistent/subscription-cache/cache-format"
 )
 
-async_response="$(env "${ASYNC_ENV[@]}" ucode -L "$ROOT_DIR/prokop/files/usr/lib" "$UPDATES_UC" subscription-update-async proxy 1)"
+async_response="$(env "${ASYNC_ENV[@]}" "$PROKOP_RUST_CORE" router-v1 "$UPDATES_MODULE" "$ROOT_DIR/rust/src/router" subscription-update-async proxy 1)"
 job_id="$(JSON_VALUE="$async_response" node - <<'NODE'
 const value = JSON.parse(process.env.JSON_VALUE);
 if (value.success !== true || !value.job_id) {
@@ -120,7 +120,7 @@ NODE
 
 final_status=""
 for _ in $(seq 1 30); do
-  final_status="$(env "${ASYNC_ENV[@]}" ucode -L "$ROOT_DIR/prokop/files/usr/lib" "$UPDATES_UC" subscription-update-status "$job_id")"
+  final_status="$(env "${ASYNC_ENV[@]}" "$PROKOP_RUST_CORE" router-v1 "$UPDATES_MODULE" "$ROOT_DIR/rust/src/router" subscription-update-status "$job_id")"
   if JSON_VALUE="$final_status" node -e 'process.exit(JSON.parse(process.env.JSON_VALUE).running ? 1 : 0)' >/dev/null 2>&1; then
     break
   fi

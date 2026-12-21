@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 holder=""
 cleanup() {
@@ -15,24 +15,24 @@ cleanup() {
 }
 trap cleanup EXIT
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
-# The lock and its owner are read through service/state.uc (core/runtime_lock.uc).
-state() { ucode -L "$PROKOP_LIB" "$PROKOP_LIB/service/state.uc" "$@"; }
+# The lock and its owner are read through service/state (core/runtime_lock).
+state() { "$PROKOP_RUST_CORE" router-v1 service/state "$PROKOP_LIB" "$@"; }
 export REAL_LIB="$PROKOP_LIB" START_OWNER="$$"
 
 mkdir -p "$WORK_DIR/run" "$WORK_DIR/lib/dns"
 printf 'prokop.settings=settings\n' >"$WORK_DIR/uci.state"
-printf 'exit(0);\n' >"$WORK_DIR/lib/dns/apply.uc"
+printf 'exit(0);\n' >"$WORK_DIR/lib/dns/apply"
 cat >"$WORK_DIR/prokop" <<'SH'
 #!/bin/sh
 [ "$1" = start ] || exit 50
 # The start runs under its own reload.lock.
-[ "$(ucode -L "$REAL_LIB" "$REAL_LIB/service/state.uc" runtime-dir-lock-owner "$PROKOP_RELOAD_LOCK_DIR")" = "$START_OWNER" ] || exit 51
+[ "$("$PROKOP_RUST_CORE" router-v1 service/state "$REAL_LIB" runtime-dir-lock-owner "$PROKOP_RELOAD_LOCK_DIR")" = "$START_OWNER" ] || exit 51
 printf 'start\n' >>"$START_TEST_LOG"
 exit "${START_TEST_STATUS:-0}"
 SH
 chmod +x "$WORK_DIR/prokop"
 # The init script that a scheduled start retry runs. The retry is due after
-# 1 s: a start that cancels it signals only its shell (service/initd.uc), and
+# 1 s: a start that cancels it signals only its shell (service/initd), and
 # the shell's `sleep` lives on, reparented, until the delay ends.
 printf '#!/bin/sh\nexit 0\n' >"$WORK_DIR/init"
 chmod +x "$WORK_DIR/init"
@@ -45,7 +45,7 @@ start() {
     PROKOP_SERVICE_INIT="$WORK_DIR/init" PROKOP_START_DEFERRED_RETRY_DELAY_SECONDS=1 \
     PROKOP_BIN="${START_TEST_BIN:-$WORK_DIR/prokop}" \
     START_TEST_LOG="$WORK_DIR/start.log" START_TEST_STATUS="${START_TEST_STATUS:-0}" \
-    ucode -L "$PROKOP_LIB" "$PROKOP_LIB/service/initd.uc" start-service manual "$$"
+    "$PROKOP_RUST_CORE" router-v1 service/initd "$PROKOP_LIB" start-service manual "$$"
 }
 
 # A reload holds the lock under its own live owner.

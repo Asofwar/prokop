@@ -7,26 +7,13 @@ set -euo pipefail
 # back candidate waits out its cooldown.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT HUP INT TERM
-
-cat >"$WORK/h.uc" <<'UC'
-let h = require("autotune.hysteresis");
+node - "$ROOT_DIR/tests/helpers/property/scaffold.js" <<'NODE'
+const { nativeBatch } = require(process.argv[2]);
+const one = (mode, input) => nativeBatch('/usr/lib/prokop', mode, [input])[0];
 let policy = { confirmations: 3, min_confidence: "high" };
 let rec = (candidate, confidence, fp) => ({ status: "recommendation", candidate, confidence: confidence || "high", fingerprint: fp || "fp1" });
-function run(steps, p) {
-  let g = null, out = [];
-  for (let i = 0; i < length(steps); i++) {
-    let r = h.observe(g, steps[i], p || policy, 1000 + i, steps[i].manual ? "manual" : "schedule");
-    g = r.group;
-    push(out, { events: map(r.events, (e) => e.event), count: g.pending ? g.pending.count : 0,
-      candidate: g.pending ? g.pending.candidate : null, ready: r.ready, ready_auto: r.ready_auto,
-      scheduled: g.pending ? g.pending.scheduled : 0 });
-  }
-  return { steps: out, group: g };
-}
-let out = {
+const run = (observations, p) => one("observe", {policy:p||policy, observations});
+const r = {
   confirm: run([ rec("multisplit"), rec("multisplit"), rec("multisplit"), rec("multisplit") ]),
   change: run([ rec("multisplit"), rec("multisplit"), rec("fake") ]),
   inconclusive_once: run([ rec("multisplit"), { status: "inconclusive" }, rec("multisplit") ]),
@@ -46,22 +33,18 @@ let out = {
     { ...rec("multisplit"), manual: true }, rec("multisplit"), rec("multisplit"), rec("multisplit") ])
 };
 // AT-4: a cooldown set before the clock jumped back ends a cooldown from now.
-let jumped = h.start_cooldown(h.empty_group(), "fake", 3600, 1000000);
-let seen = h.observe(jumped, rec("fake"), { confirmations: 3, min_confidence: "high", cooldown_seconds: 3600 }, 500, "schedule").group;
-out.clock_back = { until: h.cooldown_until(seen, "fake"), original: jumped.cooldowns.fake };
-let g = h.start_cooldown(h.empty_group(), "multisplit", 3600, 100);
-g = h.start_cooldown(g, "fake", 60, 100);
-out.cooldown = { active: h.in_cooldown(g, "multisplit", 200), other: h.in_cooldown(g, "direct", 200),
-  expired: h.in_cooldown(g, "multisplit", 3700), until: h.cooldown_until(g, "multisplit") };
-g = h.start_cooldown(g, "hostfakesplit", 60, 5000);
-out.cooldown.kept = sort(keys(g.cooldowns));
-print(sprintf("%J\n", out));
-UC
-ucode -L "$LIB" "$WORK/h.uc" >"$WORK/h.json"
-
-node - "$WORK/h.json" <<'NODE'
+const start = (group, candidate, cooldown_seconds, now) => one("start-cooldown", {group, candidate, cooldown_seconds, now});
+const active = (group, candidate, now) => one("cooling", {group, candidate, now});
+const jumped = start({}, "fake", 3600, 1000000);
+const seen = one("observe", {initial: jumped, policy: {...policy, cooldown_seconds:3600}, now:500, observations:[rec("fake")]}).group;
+r.clock_back = {until:seen.cooldowns.fake, original:jumped.cooldowns.fake};
+let g = start({}, "multisplit", 3600, 100);
+g = start(g, "fake", 60, 100);
+r.cooldown = {active:active(g,"multisplit",200),other:active(g,"direct",200),
+  expired:active(g,"multisplit",3700),until:g.cooldowns.multisplit};
+g = start(g, "hostfakesplit", 60, 5000);
+r.cooldown.kept = Object.keys(g.cooldowns).sort();
 const assert = require('node:assert/strict');
-const r = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8'));
 const brief = (run) => run.steps.map((s) => [s.events.join('+'), s.count, s.ready]);
 assert.deepEqual(r.clock_back, { until: 4100, original: 1003600 }, 'a cooldown after the clock jumped back is cut to one cooldown (AT-4)');
 assert.deepEqual(r.medium_auto.steps.map((s) => [s.count, s.ready, s.scheduled, s.ready_auto]),

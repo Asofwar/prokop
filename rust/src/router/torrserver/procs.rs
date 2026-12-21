@@ -1,8 +1,8 @@
 use super::*;
 
 const TABLE: &str = "ProkopTorrServerDirect";
-const V4: &str = "198.18.0.0/15";
-const V6: &str = "fc00::/18";
+const V4: &str = FAKEIP_IPV4;
+const V6: &str = FAKEIP_IPV6;
 #[derive(Default)]
 pub(super) struct Processes {
     pub own: Vec<String>,

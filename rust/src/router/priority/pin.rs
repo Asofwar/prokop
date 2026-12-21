@@ -82,21 +82,20 @@ fn get(router: &Router, args: &[&str]) -> Value {
 impl Guard {
     fn application(&self, router: &Router, tag: &str) -> (String, String) {
         let app = &self.check;
-        let result = optional_module(
-            router,
-            "PROKOP_NODE_PROBE_UC",
-            "singbox/node_probe",
-            &[
-                "check",
-                &self.section,
-                tag,
-                &app.s("url"),
-                &app.s("expect"),
-                &app.s("min_bytes"),
-                &app.s("max_time"),
-            ],
-        )
-        .output();
+        let result = router
+            .module(
+                "singbox/node_probe",
+                &[
+                    "check",
+                    &self.section,
+                    tag,
+                    &app.s("url"),
+                    &app.s("expect"),
+                    &app.s("min_bytes"),
+                    &app.s("max_time"),
+                ],
+            )
+            .output();
         let Ok(output) = result else {
             return ("inconclusive".into(), "node_probe_unavailable".into());
         };
@@ -263,7 +262,6 @@ pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     let process = process::Worker::new(
         router,
         "singbox/pin_guard",
-        "PROKOP_PIN_GUARD_UC",
         "PROKOP_PIN_GUARD_PID_FILE",
         "pin-guard.pid",
     );
@@ -307,7 +305,7 @@ pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
         _ => {
             return Err(Failure(
                 1,
-                "Usage: singbox/pin_guard.uc <start-runtime|stop-runtime|worker>".into(),
+                "Usage: singbox/pin_guard <start-runtime|stop-runtime|worker>".into(),
             ))
         }
     }

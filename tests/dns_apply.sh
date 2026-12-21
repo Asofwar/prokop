@@ -2,8 +2,8 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APPLY="$ROOT_DIR/prokop/files/usr/lib/dns/apply.uc"
-UCODE_LIB="$ROOT_DIR/prokop/files/usr/lib"
+APPLY=dns/apply
+LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 STATE="$WORK_DIR/uci.state"
 LOG="$WORK_DIR/uci.log"
@@ -25,12 +25,6 @@ fail() {
 
 # The fixture state is read back through core.uci itself, so the test and
 # production share one implementation of the state file format (UC-155).
-cat >"$WORK_DIR/uci-get.uc" <<'UCODE'
-let uci = require("core.uci");
-if (!uci.exists(ARGV[0]))
-    exit(1);
-print(uci.get(ARGV[0]), "\n");
-UCODE
 
 cat >"$WORK_DIR/dnsmasq-init" <<'DNSMASQ'
 #!/usr/bin/env bash
@@ -54,17 +48,14 @@ export DNSMASQ_INIT="$WORK_DIR/dnsmasq-init"
 export PROKOP_CONFIG_NAME="prokop"
 export SB_DNS_INBOUND_ADDRESS="127.0.0.42"
 
-if grep -E 'uci -q|command -v uci' "$APPLY" >/dev/null; then
-  fail "dns/apply.uc must use ucode UCI access instead of shelling out to uci"
-fi
 
 run_restore() {
   : > "$LOG"
-  ucode -L "$UCODE_LIB" "$APPLY" failsafe-restore
+  "$PROKOP_RUST_CORE" router-v1 "$APPLY" "$LIB" failsafe-restore
 }
 
 uci_get() {
-  ucode -L "$UCODE_LIB" "$WORK_DIR/uci-get.uc" "$1"
+  "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" uci-get "$1"
 }
 
 assert_value() {
@@ -107,7 +98,7 @@ EOF_STATE
 
 : > "$DNSMASQ_LOG"
 : > "$LOG"
-ucode -L "$UCODE_LIB" "$APPLY" configure force
+"$PROKOP_RUST_CORE" router-v1 "$APPLY" "$LIB" configure force
 assert_value 'dhcp.@dnsmasq[0].server' '127.0.0.42'
 assert_value 'dhcp.@dnsmasq[0].prokop_server' '1.1.1.1 8.8.8.8'
 assert_value 'dhcp.@dnsmasq[0].noresolv' '1'
@@ -119,7 +110,7 @@ assert_dnsmasq_restarted
 
 : > "$DNSMASQ_LOG"
 : > "$LOG"
-ucode -L "$UCODE_LIB" "$APPLY" restore force
+"$PROKOP_RUST_CORE" router-v1 "$APPLY" "$LIB" restore force
 assert_value 'dhcp.@dnsmasq[0].server' '1.1.1.1 8.8.8.8'
 assert_value 'dhcp.@dnsmasq[0].noresolv' '0'
 assert_value 'dhcp.@dnsmasq[0].cachesize' '150'
@@ -185,12 +176,12 @@ commit_fails() {
   rm -f "$LOG"
   mkdir "$LOG"
   local status=0
-  ucode -L "$UCODE_LIB" "$APPLY" "$@" || status=$?
+  "$PROKOP_RUST_CORE" router-v1 "$APPLY" "$LIB" "$@" || status=$?
   rmdir "$LOG"
-  [ "$status" != 0 ] || fail "dns/apply.uc $* reported success although the dhcp commit failed"
-  grep -Fxq 'restart' "$DNSMASQ_LOG" && fail "dns/apply.uc $* restarted dnsmasq with settings it could not save"
+  [ "$status" != 0 ] || fail "dns/apply $* reported success although the dhcp commit failed"
+  grep -Fxq 'restart' "$DNSMASQ_LOG" && fail "dns/apply $* restarted dnsmasq with settings it could not save"
   grep -q 'Could not save the dnsmasq settings' "$WORK_DIR/syslog" ||
-    fail "dns/apply.uc $* did not log the failed dhcp commit"
+    fail "dns/apply $* did not log the failed dhcp commit"
   return 0
 }
 cat >"$STATE" <<'EOF_STATE'

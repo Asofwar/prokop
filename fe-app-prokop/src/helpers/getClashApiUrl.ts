@@ -3,7 +3,7 @@ function getWindowLocation(): Location | undefined {
 }
 
 // Clash API authentication (UC-035): mirrors clash_api_secret() in the
-// backend (core/common.uc). A secret is in effect exactly when this value is
+// backend (core/common). A secret is in effect exactly when this value is
 // not empty, whatever the YACD and WAN access settings say.
 export function getClashApiSecretFromSettings(settings?: {
   yacd_secret_key?: string;

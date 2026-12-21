@@ -3,7 +3,7 @@
 #
 # Independent lanes run concurrently and are aggregated into one result:
 #   backend   tests/*.sh in a job pool, longest test first
-#   syntax    ucode -c and ucode -S -c for prokop/files/usr/lib/**/*.uc
+#   syntax    Rust formatting and compiler checks
 #   shell     shellcheck --severity=error over the CI file set
 #   frontend  prettier --check, eslint, vitest, tsc --noEmit (fe-app-prokop)
 #
@@ -103,7 +103,7 @@ case "$JOBS" in ''|*[!0-9]*|0) printf 'invalid job count: %s\n' "$JOBS" >&2; exi
 all_tests() {
   local f
   for f in "$ROOT"/tests/*.sh; do
-    [ -f "$f" ] && basename "$f" .sh
+    [ -f "$f" ] && [ "${f##*/}" != run.sh ] && basename "$f" .sh
   done
 }
 
@@ -197,8 +197,13 @@ else
   (cd "$ROOT" && git ls-files -z -c -o --exclude-standard |
     tar --null -T - --ignore-failed-read -cf - 2>"$OUT/tree-copy.log") |
     tar -xf - -C "$TREE" || { printf 'failed to copy the working tree\n' >&2; exit 1; }
-  # Tests that read history (git archive of the stable tag) use the real repo.
   printf 'gitdir: %s\n' "$(git -C "$ROOT" rev-parse --absolute-git-dir)" >"$TREE/.git"
+fi
+
+if lane_enabled backend || lane_enabled syntax; then
+  # shellcheck source=tests/helpers/rust.sh
+  . "$TREE/tests/helpers/rust.sh"
+  prepare_rust_tests "$TREE" || exit 1
 fi
 
 # --- isolation ---------------------------------------------------------------
@@ -284,21 +289,14 @@ lane_backend() {
     "$((${#TESTS[@]} * REPEAT)) runs, $failed failed, $JOBS workers"
 }
 
-uc_files() { find "$TREE/prokop/files/usr/lib" -name '*.uc' -print0; }
-
 lane_syntax() {
   local start rc=0
   start="$(now_ms)"
-  if ! command -v ucode >/dev/null 2>&1; then
-    lane_result syntax SKIP 0 "ucode not installed"
-    return
-  fi
-  {
-    uc_files | xargs -0 -n1 -P "$NPROC" ucode -c -o /dev/null || rc=1
-    uc_files | xargs -0 -n1 -P "$NPROC" ucode -S -c -o /dev/null || rc=1
-  } >"$OUT/logs/lane-syntax.log" 2>&1
-  lane_result syntax "$([ "$rc" = 0 ] && echo PASS || echo FAIL)" "$(($(now_ms) - start))" \
-    "$(uc_files | tr -cd '\0' | wc -c) files x2"
+  (
+    cd "$TREE/rust" && cargo fmt --all -- --check &&
+      cargo check --locked --workspace --all-features --all-targets
+  ) >"$OUT/syntax.log" 2>&1 || rc=1
+  lane_result syntax "$([ "$rc" = 0 ] && echo PASS || echo FAIL)" "$(($(now_ms) - start))" "cargo fmt and check"
 }
 
 lane_shell() {

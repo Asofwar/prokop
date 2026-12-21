@@ -10,8 +10,8 @@ set -euo pipefail
 # $PROKOP_TEST_SING_BOX_EXTENDED every result passes "sing-box check".
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-PARSER="$LIB/subscription/parser.uc"
+LIB="$ROOT_DIR/rust/src/router"
+PARSER=subscription/parser
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -20,7 +20,7 @@ fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 link() {
   local extra
   extra="$(node -e 'process.stdout.write(encodeURIComponent(process.argv[1]))' "$3")"
-  ucode -L "$LIB" "$PARSER" share-link-outbound \
+  "$PROKOP_RUST_CORE" router-v1 "$PARSER" "$LIB" share-link-outbound \
     "vless://00000000-0000-4000-8000-000000000001@x.example:443?security=tls&sni=x.example&type=xhttp&mode=$2&path=%2Fp&extra=$extra#N" \
     "$1" >"$WORK/$1.json" || fail "the $1 link was not parsed"
 }
@@ -40,7 +40,7 @@ cat >"$WORK/xray.json" <<'JSON'
  "xhttpSettings":{"mode":"stream-up","path":"/x","uplinkHTTPMethod":"PUT","sessionPlacement":"cookie","seqPlacement":"bogus",
   "scMaxBufferedPosts":"20","extra":{"noSSEHeader":true,"xPaddingMethod":"tokenish"}}}}]}]
 JSON
-ucode -L "$LIB" "$PARSER" normalize-content "$WORK/xray.json" "$WORK/xray.out" || fail "the Xray JSON was not parsed"
+"$PROKOP_RUST_CORE" router-v1 "$PARSER" "$LIB" normalize-content "$WORK/xray.json" "$WORK/xray.out" || fail "the Xray JSON was not parsed"
 
 node - "$WORK" <<'NODE'
 const assert = require('node:assert/strict');
@@ -93,7 +93,7 @@ JSON
 generate() { # generate VERSION: the transport keys of the generated xHTTP outbound
   mkdir -p "$WORK/subscriptions" "$WORK/persistent"
   TMP_SUBSCRIPTION_FOLDER="$WORK/subscriptions" PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK/persistent" \
-    ucode -L "$LIB" "$LIB/singbox/generator.uc" generate-config-fixture \
+    "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" generate-config-fixture \
     "$WORK/manual.json" "$WORK/gen.json" 127.0.0.1 0 1 '' "$1" 2>"$WORK/gen.stderr" ||
     fail "the configuration for core '$1' was not generated: $(cat "$WORK/gen.stderr")"
   node -e '

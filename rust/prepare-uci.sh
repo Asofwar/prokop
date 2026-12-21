@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the parser + file/delta backend of OpenWrt libuci (LGPL-2.1).
-# No ubus/blob extension, Lua, ucode, target SDK or target executables.
+# No ubus/blob extension, Lua, target SDK or target executables.
 # Fetch only here, never in cargo build. An offline cache works as well.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -42,7 +42,12 @@ compile() {
         mv libuci.a "$root/$target/"
     )
 }
-compile "$(rustc -vV | sed -n 's/^host: //p')" "${CC:-cc}"
+host="$(rustc -vV | sed -n 's/^host: //p')"
+compile "$host" "${CC:-cc}"
+# The host tests compare transactions with the CLI from the very same sources.
+"${CC:-cc}" -std=gnu99 -Os "$src/cli.c" "$root/$host/libuci.a" -o "$tmp/uci"
+mkdir -p "$root/bin"
+mv "$tmp/uci" "$root/bin/uci"
 if [[ ${1-} == --host-only ]]; then exit 0; fi
 # Only the headers are needed. rust-lld supplies musl from the Rust sysroot.
 unpack musl-1.2.5 a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4 \

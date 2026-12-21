@@ -162,9 +162,17 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
             return Ok(verdict(validate(&data, &providers, version)));
         }
         _ => {
-            eprintln!("Usage: config/validator.uc <operation> ...");
+            eprintln!("Usage: config/validator <operation> ...");
             false
         }
     };
     Ok(u8::from(!valid))
+}
+
+#[cfg(feature = "test-fixtures")]
+pub(super) fn check_binary_version(path: &str, version: &str) -> String {
+    requirements::Version::detect(
+        &json!({"SB_VARIANT_STATE_FILE":path,"SB_VERSION_STATE_FILE":version}),
+    )
+    .name
 }

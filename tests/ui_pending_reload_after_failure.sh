@@ -9,10 +9,10 @@ set -euo pipefail
 # retry or the next start, and nothing is applied after an explicit stop or
 # for a Prokop not started since boot (D-15).
 #
-# service/ui.uc runs for real; init.d is a double that records its calls.
+# service/ui runs for real; init.d is a double that records its calls.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -66,7 +66,7 @@ exit 0
 SH
 chmod +x "$WORK_DIR/bin/"*
 
-ui() { ucode -L "$LIB" "$LIB/service/ui.uc" "$@"; }
+ui() { "$PROKOP_RUST_CORE" router-v1 service/ui "$LIB" "$@"; }
 
 reset_case() {
   wait_until 30 workers_gone || fail "a service action worker of the previous case is still running"

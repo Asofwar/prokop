@@ -4,6 +4,8 @@ use super::*;
 use uci::Cursor;
 mod conditions;
 mod connections;
+#[cfg(test)]
+mod contracts;
 mod defaults;
 mod snapshot;
 
@@ -209,6 +211,3 @@ pub(super) fn data(router: &Router, operation: &str, request: &Value) -> Result<
         _ => Err(invalid("Unknown configuration view")),
     }
 }
-
-#[cfg(all(test, feature = "legacy-tests"))]
-mod parity;

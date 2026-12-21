@@ -22,7 +22,7 @@ source "$ROOT_DIR/tests/helpers/autotune_scheduler/setup.sh"
 . "$ROOT_DIR/tests/helpers/wait.sh"
 
 lock_free() { flock -n "$PROKOP_AUTOTUNE_STATE_DIR/worker.lock" true; }
-tool_gone() { ! pgrep -f "$LIB/autotune/isolation.uc" >/dev/null 2>&1; }
+tool_gone() { ! pgrep -f "$LIB/autotune/isolation" >/dev/null 2>&1; }
 
 manager policy-set mode recommend >/dev/null
 
@@ -34,7 +34,7 @@ setsid sh -c 'echo \$\$ >"\$0"; exec sleep 300' "$WORK/daemon.pid" </dev/null >/
 while [ ! -e "$WORK/hook.release" ] && [ -d "$WORK" ]; do sleep 0.05; done
 SH
 
-ucode -L "$LIB" "$LIB/autotune/manager.uc" run youtube >/dev/null 2>&1 &
+"$PROKOP_RUST_CORE" router-v1 autotune/manager "$LIB" run youtube >/dev/null 2>&1 &
 run_pid=$!
 BG_PIDS+=("$run_pid")
 wait_until 20 test -s "$WORK/daemon.pid" || fail "the run did not start its daemon"

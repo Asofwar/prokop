@@ -1,7 +1,7 @@
 import { ValidationResult } from './types';
 import { isValidPort, parseHostPort } from './hostPort';
 
-// Mirrors process_shadowsocks() in prokop/files/usr/lib/subscription/parser.uc:
+// Mirrors process_shadowsocks() in subscription/parser:
 // a link this validator accepts is one the backend can turn into an outbound,
 // and the other way round. Two forms are accepted:
 //   SIP002: ss://<userinfo>@<host>:<port>[/][?query][#name], where userinfo is

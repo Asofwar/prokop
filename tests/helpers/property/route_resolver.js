@@ -1,6 +1,6 @@
 "use strict";
 
-// Metamorphic properties of routing/resolve.uc over generated sing-box rule
+// Metamorphic properties of routing/resolve over generated sing-box rule
 // lists (UC-156, safety invariants 7 and 8: first match, fail closed):
 //   - rules appended after the first deciding rule never change the answer;
 //   - rules the connection cannot take (another inbound, network udp) inserted
@@ -18,7 +18,7 @@
 // Usage: route_resolver.js <prokop lib> <prokop.uci fixture>
 
 const assert = require("node:assert/strict");
-const { Rng, seedFrom, casesFrom, ucodeBatch, forAll, exercised } = require("./scaffold");
+const { Rng, seedFrom, casesFrom, forAll, exercised } = require("./scaffold");
 
 const [lib, uciFixture] = process.argv.slice(2);
 const seed = seedFrom(1560001);
@@ -37,7 +37,7 @@ function mixCase(value) {
     [1, [...value].map((c) => (rng.bool() ? c.toUpperCase() : c)).join("")]]);
 }
 
-// A rule whose matchers resolve.uc decides statically.
+// A rule whose matchers resolve decides statically.
 function decidableRule() {
   const rule = { action: rng.pickWeighted([[5, "route"], [1, "reject"]]) };
   if (rule.action === "route") rule.outbound = rng.pick(OUTBOUNDS);
@@ -93,24 +93,7 @@ function target() {
   return { host: mixCase(rng.pick(HOSTS)), fakeip, ip: fakeip ? "198.18.0.7" : "142.250.1.1" };
 }
 
-const UCODE = `
-let r = require("routing.resolve");
-let sections = r.parse_config(__fs.readfile(getenv("ROUTE_PROKOP_UCI")));
-const OUTBOUNDS = [
-    { type: "direct", tag: "direct-out" },
-    { type: "direct", tag: "bypass-out" },
-    { type: "vless", tag: "main-out" },
-    { type: "direct", tag: "youtube-out", routing_mark: 16777217 },
-    { type: "direct", tag: "discord-out", routing_mark: 16777218 }
-];
-function evaluate(input) {
-    if (input.rule != null)
-        return r.rule_matches(input.rule, r.target(input.host, "198.18.0.7", { fakeip: true }));
-    let config = { route: { final: "direct-out", rules: input.rules }, outbounds: OUTBOUNDS };
-    return r.resolve(config, sections, r.target(input.host, input.ip, { fakeip: input.fakeip }));
-}
-`;
-const resolve = (inputs) => ucodeBatch(lib, UCODE, inputs, { ROUTE_PROKOP_UCI: uciFixture });
+const resolve = inputs => require("../route_owner/query").generate(lib, uciFixture, inputs);
 
 // Base cases: rule lists without undecidable matchers, so most are decided.
 const bases = Array.from({ length: CASES }, () => ({

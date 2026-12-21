@@ -4,18 +4,18 @@ set -euo pipefail
 # The seeded property-test scaffold (tests/helpers/property/scaffold.js) is
 # reproducible and loud: one seed always gives the same cases, a failing
 # property names its seed and case, a property no case exercised fails, and
-# ucode evaluates a whole batch in input order.
+# Rust evaluates a whole batch in input order.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 export PROPERTY_WORK="$WORK"
 
-node - "$ROOT_DIR/tests/helpers/property/scaffold.js" "$ROOT_DIR/prokop/files/usr/lib" <<'NODE'
+node - "$ROOT_DIR/tests/helpers/property/scaffold.js" "/usr/lib/prokop" <<'NODE'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const [scaffoldPath, lib] = process.argv.slice(2);
-const { Rng, seedFrom, casesFrom, ucodeBatch, forAll, exercised } = require(scaffoldPath);
+const { Rng, seedFrom, casesFrom, nativeBatch, forAll, exercised } = require(scaffoldPath);
 
 const draw = (seed) => { const r = new Rng(seed); return Array.from({ length: 50 }, () => r.u32()); };
 assert.deepEqual(draw(7), draw(7), 'one seed gives one sequence');
@@ -45,10 +45,8 @@ assert.match(messages[0], /property "even" failed for case 2 \(replay: PROPERTY_
 assert.equal(messages[1], 'case: 5');
 assert.throws(() => exercised('rare', 1, 2), /exercised by 1 cases, want at least 2/);
 
-const out = ucodeBatch(lib, 'let dpi = require("core.dpi_strategy");\nfunction evaluate(input) { return [ input.n * 2, type(dpi) ]; }',
-  Array.from({ length: 100 }, (_, n) => ({ n })));
-assert.deepEqual(out.map((o) => o[0]), Array.from({ length: 100 }, (_, n) => n * 2), 'results in input order');
-assert.equal(out[0][1], 'object', 'production modules are on the module path');
+const out = nativeBatch(lib, 'domain', Array.from({ length: 100 }, (_, n) => ({ value: 'X'+n+'.org' })));
+assert.deepEqual(out, Array.from({ length: 100 }, (_, n) => 'x'+n+'.org'), 'results in input order');
 assert.deepEqual(fs.readdirSync(process.env.PROPERTY_WORK), [], 'batch files are removed');
 console.log('property scaffold checks passed');
 NODE

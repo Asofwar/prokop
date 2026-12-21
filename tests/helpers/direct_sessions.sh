@@ -33,7 +33,7 @@ table ip nat {
 }
 END
 export PROKOP_NFT_BATCH_FILE="$work/base"
-apply() { ucode -L "$PROKOP_LIB" "$PROKOP_LIB/nft/apply.uc" "$@"; }
+apply() { "$PROKOP_RUST_CORE" router-v1 nft/apply "$PROKOP_LIB" "$@"; }
 apply nft-create-runtime-base ProkopTable localv4 prokop_subnets prokop_ports prokop_ip_ports prokop_interfaces v1 0x00100000 0x00200000 198.18.0.0/15 1602 1 localv6
 echo '{"section":[{".name":"allow",".type":"section","action":"bypass","ports":["8443"]},{".name":"other",".type":"section","action":"proxy","ports":["8444"]}]}' >"$work/rules"
 apply nft-add-section-priority-rules-fixture "$work/rules" ProkopTable prokop_interfaces localv4 localv6 0x00100000

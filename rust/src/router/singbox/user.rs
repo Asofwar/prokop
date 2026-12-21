@@ -2,46 +2,11 @@
 //! Prokop's caches may gain group read/search bits. Never follow symlinks
 //! or grant permissions through a ".." component or a hard-linked file.
 use super::*;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::os::unix::fs::{chown, MetadataExt};
 use std::path::Component;
 
-#[derive(Copy, Clone, Eq, PartialEq)]
-struct Ids {
-    uid: u32,
-    gid: u32,
-}
-
-fn account(passwd: &str, user: &str) -> Option<Ids> {
-    passwd.lines().find_map(|line| {
-        let mut fields = line.split(':');
-        if fields.next()? != user {
-            return None;
-        }
-        fields.next()?;
-        Some(Ids {
-            uid: fields.next()?.parse().ok()?,
-            gid: fields.next()?.parse().ok()?,
-        })
-    })
-}
-
-fn ensure_user(user: &str) -> Option<Ids> {
-    let path = env_or("PROKOP_PASSWD_FILE", "/etc/passwd");
-    let passwd = read(&path);
-    let entry = account(&passwd, user).or_else(|| {
-        let groups = read(env_or("PROKOP_GROUP_FILE", "/etc/group"));
-        let used: HashSet<u32> = passwd.lines().chain(groups.lines())
-            .filter_map(|l| l.split(':').nth(2)?.parse().ok()).collect();
-        let id = (65536..=69632).find(|i| !used.contains(i))?.to_string();
-        let functions = env_or("PROKOP_FUNCTIONS_SH", "/lib/functions.sh");
-        // OpenWrt's user_add/group_add are shell functions, not executables.
-        quiet("sh", &["-c", r#". "$1" && group_add "$2" "$3" && user_add "$2" "$3" "$3" "Prokop sing-box" /var/run/prokop /bin/false"#, "sh", &functions, user, &id]);
-        account(&read(path), user)
-    })?;
-    (entry.uid != 0 && entry.gid != 0).then_some(entry)
-}
-
+use crate::router::account::{account, ensure_user, Ids};
 fn write_if_changed(path: &Path, data: &str, mode: u32) -> io::Result<()> {
     if fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.mode() & 0o7777 == mode)
         && read(path) == data
@@ -325,7 +290,7 @@ fn enable(
             "the capabilities file could not be written".into(),
         )
     })?;
-    let ids = ensure_user(user).ok_or_else(|| {
+    let ids = ensure_user(user, "Prokop sing-box", "/var/run/prokop").ok_or_else(|| {
         Denied(
             "user",
             format!("the system user {user} could not be created"),

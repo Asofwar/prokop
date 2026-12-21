@@ -175,7 +175,7 @@ impl Lifecycle<'_> {
         remove_backup(backup);
         remove_backup(&self.tx.sb_backup);
         self.discard_dpi();
-        self.tx.dns_undo = "";
+        self.tx.dns_undo = Default::default();
         remove_file(&self.snapshot);
         self.tx.dpi_guard = false;
         self.stop_sb();

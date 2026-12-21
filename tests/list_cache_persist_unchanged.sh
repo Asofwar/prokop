@@ -7,8 +7,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-UPDATES_UC="$LIB/components/updates.uc"
+LIB="$ROOT_DIR/rust/src/router"
+UPDATES_MODULE=components/updates
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -47,7 +47,7 @@ cache_cmd() {
   PROKOP_LIST_CACHE_LOG_STATE_FILE="$WORK/run/list-cache-restore.log-state" \
   TMP_RULESET_FOLDER="$WORK/runtime-rulesets" \
   PROKOP_LIB="$LIB" \
-    ucode -L "$LIB" "$UPDATES_UC" "$@"
+    "$PROKOP_RUST_CORE" router-v1 "$UPDATES_MODULE" "$LIB" "$@"
 }
 # identity PATH...: inode, change and modification time of each path. The
 # directory itself only keeps its inode: the new success time is a new entry.
@@ -82,7 +82,7 @@ cache_cmd restore-list-cache || fail "the persistent cache is not restorable aft
 # older, so a reload does not report the lists as RAM-only.
 mkdir -p "$WORK/run"
 printf '200\n' >"$WORK/run/list-update-last-success.timestamp"
-PROKOP_UCI_STATE_FILE="$WORK/uci.state" ucode -L "$LIB" "$LIB/service/state.uc" list-update-signature \
+PROKOP_UCI_STATE_FILE="$WORK/uci.state" "$PROKOP_RUST_CORE" router-v1 service/state "$LIB" list-update-signature \
   >"$WORK/run/list-update-signature"
 sed -i 's/"generation": *"[^"]*"/"generation":"gen-republished"/' "$WORK/runtime-generation/manifest.json"
 grep -q gen-republished "$WORK/runtime-generation/manifest.json" || fail "the fixture did not rename the runtime generation"

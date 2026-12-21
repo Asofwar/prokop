@@ -225,7 +225,7 @@ impl Generator<'_> {
             merge(&mut evaluate, &json!({"action":"evaluate","server":MASQ}));
             self.emit_dns(evaluate);
         }
-        let mut check = json!({"ip_cidr":["198.18.0.0/15","fc00::/18"],"invert":true});
+        let mut check = json!({"ip_cidr":[FAKEIP_IPV4,FAKEIP_IPV6],"invert":true});
         if self.version.modern {
             set(&mut check, "match_response", true);
         }
@@ -482,10 +482,10 @@ impl Generator<'_> {
             connection(&s.s("action"))
                 || matches!(s.s("action").as_str(), "byedpi" | "zapret" | "zapret2")
         }) {
-            self.route(json!({"action":"route","inbound":TPROXY,"outbound":out_tag(&s.s(".name")),"domain":"ip.podkop.fyi"}));
+            self.route(json!({"action":"route","inbound":TPROXY,"outbound":out_tag(&s.s(".name")),"domain":IP_TEST_DOMAIN}));
         }
         self.route(
-            json!({"action":"route-options","domain":"fakeip.podkop.fyi","override_port":8443}),
+            json!({"action":"route-options","domain":FAKEIP_TEST_DOMAIN,"override_port":8443}),
         );
         if sections.iter().any(|s| s["dns_mode"] == "native") {
             self.push("inbounds",json!({"type":"direct","tag":"native-resolver","listen":"127.0.0.43","listen_port":1605}));

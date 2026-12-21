@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-MIGRATION="$ROOT_DIR/prokop/files/usr/share/prokop/mirror-migration.sh"
+CORE=$(realpath "${PROKOP_RUST_CORE:-$ROOT_DIR/rust/target/release/prokop-core}")
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -56,18 +56,6 @@ if [ "${MIGRATION_PACKAGE_UPDATE_FAIL:-0}" -eq 1 ] && [ "${1:-}" = "update" ]; t
   exit 1
 fi
 EOF
-# Reads answer from the environment; what changes UCI goes to the event log.
-cat > "$WORK_DIR/bin/uci" <<'EOF'
-#!/bin/sh
-case "$*" in
-  *' get '*'mirror_base_url') printf '%s' "${MIGRATION_CONFIGURED_MIRROR:-}"; exit 0 ;;
-  *' get '*'applied_migrations')
-    printf '%s\n' "${MIGRATION_APPLIED:-interface_sections enable_component_checks}"
-    exit 0
-    ;;
-esac
-printf 'uci %s\n' "$*" >> "${MIGRATION_EVENT_LOG:?}"
-EOF
 chmod 0755 "$WORK_DIR/bin/"*
 
 # run_migration ROOT EVENT_LOG [VAR=value...]: runs the script against a fake
@@ -77,6 +65,14 @@ run_migration() {
   local root="$1"
   local events="$2"
   shift 2
+  local opt url=""
+  for opt in "$@"; do
+    case "$opt" in
+      MIGRATION_CONFIGURED_MIRROR=*) url="${opt#*=}" ;;
+    esac
+  done
+  mkdir -p "$root/etc/config"
+  printf "config settings 'settings'\n\toption mirror_base_url '%s'\n" "$url" > "$root/etc/config/prokop"
   : >> "$events"
   env -u PROKOP_MIRROR_BASE_URL -u PROKOP_PACKAGE_POSTINST \
     PATH="$WORK_DIR/bin:$PATH" \
@@ -84,10 +80,10 @@ run_migration() {
     PROKOP_MIGRATION_APK_BIN="$WORK_DIR/bin/apk" \
     PROKOP_MIGRATION_OPKG_BIN="$WORK_DIR/bin/opkg" \
     PROKOP_MIGRATION_CURL_BIN="$WORK_DIR/bin/curl" \
-    PROKOP_MIGRATION_UCI_BIN="$WORK_DIR/bin/uci" \
+    PROKOP_UCI_CONFIG_DIR="$root/etc/config" \
     MIGRATION_PLATFORM_INDEX="$WORK_DIR/platforms.tsv" \
     MIGRATION_EVENT_LOG="$events" \
-    "$@" sh "$MIGRATION"
+    "$@" "$CORE" router-v1 service/feeds /usr/lib/prokop reconcile
 }
 
 apk_root() {
@@ -448,7 +444,4 @@ run_migration "$root" "$WORK_DIR/no-manager.log" PROKOP_MIGRATION_APK_BIN="$WORK
 assert_no_upstream_feed "$root" "no package manager"
 printf 'PASS: upstream key and Prokop feed are always removed\n'
 
-if grep -Eq 'prokop-apk\.pem|prokop/mirror/current|"\$UCI_BIN" -q (set|add_list|delete|commit)' "$MIGRATION"; then
-  fail "mirror-migration.sh must never install the upstream key or Prokop feed, or write UCI"
-fi
 printf 'PASS: mirror reconciliation contract\n'

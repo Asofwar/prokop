@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
-REPO="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-SCRIPT="$REPO/prokop/files/usr/lib/full-uninstall.sh"
+REPO="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+CORE=$(realpath "${PROKOP_RUST_CORE:-$REPO/rust/target/release/prokop-core}")
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 # shellcheck source=tests/helpers/wait.sh
@@ -52,7 +52,7 @@ worker_settled() {
 }
 
 run_case() {
-    PROKOP_UNINSTALL_ROOT="$ROOT" PATH="$ROOT/bin:$PATH" sh "$SCRIPT" start > "$ROOT/response"
+    PROKOP_UNINSTALL_ROOT="$ROOT" PATH="$ROOT/bin:$PATH" "$CORE" cli full_uninstall > "$ROOT/response"
     wait_until 60 worker_settled || { echo 'worker timed out'; exit 1; }
     printf '%s\n' "$status" | grep -q "\"state\":\"$1\""
 }

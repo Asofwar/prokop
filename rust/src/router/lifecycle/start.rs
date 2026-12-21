@@ -343,8 +343,7 @@ impl Lifecycle<'_> {
         0
     }
     pub(super) fn mark_start(&self) {
-        let _ =
-            process::Identity::record(start_file(), process::foreground_pid(self.router, SERVICE));
+        let _ = process::Identity::record(start_file(), std::process::id());
     }
     pub(super) fn explicit_start(&self) {
         let _ = replace(

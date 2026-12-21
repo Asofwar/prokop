@@ -9,21 +9,20 @@ set -euo pipefail
 # restore must not put the previous configuration back over it.
 #
 # The test makes that window deterministic: the reload stub starts a watcher
-# that waits until snapshots.uc has read the whole file for its comparison
+# that waits until snapshots has read the whole file for its comparison
 # (its read counter in /proc/<pid>/io), stops the process, commits the edit
 # and lets it go on. The configuration is big enough that the comparison is
 # far from done by then.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-SCRIPT="$LIB/config/snapshots.uc"
+LIB="$ROOT_DIR/rust/src/router"
+SCRIPT=config/snapshots
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 1' HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 ok() { printf 'OK: %s\n' "$1"; }
 skip() { printf 'SKIP: config_restore_edit_during_compare: %s\n' "$1"; exit 0; }
-REAL_UCODE="$(command -v ucode)" || fail "ucode is required"
 grep -q '^rchar:' "/proc/$$/io" 2>/dev/null || skip "no read counter in /proc/<pid>/io"
 
 mkdir -p "$WORK/bin" "$WORK/run" "$WORK/state" "$WORK/etc"
@@ -42,10 +41,11 @@ export PROKOP_UCI_SAVEDIR="$WORK/uci-save"
 export STATE="$WORK/state"
 
 # Guard model (absent | valid); the validator accepts; health is logged.
-cat >"$WORK/bin/ucode" <<'STUB'
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat >"$WORK/bin/peer" <<'STUB'
 #!/bin/sh
-case "${3:-}" in
-  */nft/apply.uc)
+case "${2:-}" in
+  nft/apply)
     guard="$(cat "$STATE/guard")"
     case "$4" in
       dpi-transition-guard-state) echo "$guard"; exit 0 ;;
@@ -53,8 +53,8 @@ case "${3:-}" in
       remove-dpi-transition-guard) echo absent > "$STATE/guard"; exit 0 ;;
     esac
     exit 1 ;;
-  */config/validator.uc) exit 0 ;;
-  */diagnostics/health.uc) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
+  config/validator) exit 0 ;;
+  diagnostics/health) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
 esac
 exit 0
 STUB
@@ -82,7 +82,7 @@ done
 STUB
 # Reload steps from $STATE/plan: "s1" rewrites the lifecycle's
 # shutdown_correctly flag (other bytes, the same configuration), starts the
-# watcher with the read counter of snapshots.uc, which waits for this reload
+# watcher with the read counter of snapshots, which waits for this reload
 # and has not read the file since, and fails; "0" succeeds.
 cat >"$WORK/reload" <<'STUB'
 #!/bin/sh
@@ -93,7 +93,7 @@ echo "reload:$step" >> "$STATE/events"
 case "$step" in
   s1)
     sed -i "s/option shutdown_correctly '0'/option shutdown_correctly '1'/" "$PROKOP_CONFIG_FILE"
-    # The lock names the process doing the comparison (the ucode CLI
+    # The lock names the process doing the comparison (the Rust CLI
     # itself or the Rust worker it launched). Only watch this test's job.
     for _ in $(seq 1 500); do [ -s "$STATE/launcher" ] && break; sleep 0.01; done
     launcher="$(cat "$STATE/launcher")"
@@ -110,7 +110,7 @@ case "$step" in
 esac
 exit 0
 STUB
-chmod +x "$WORK/bin/ucode" "$WORK/watch" "$WORK/reload"
+chmod +x "$WORK/bin/peer" "$WORK/watch" "$WORK/reload"
 export WORK
 
 # A big configuration: settings and 900 rules with their lists (~1 MB).
@@ -126,13 +126,13 @@ marker() { grep -o "marker '[a-z]*'" "$PROKOP_CONFIG_FILE" | sed "s/marker '\(.*
 field() { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=r[process.argv[2]];console.log(v===undefined||v===null?"":v)' "$WORK/result.json" "$1"; }
 
 config good
-good_id="$("$REAL_UCODE" -L "$LIB" "$SCRIPT" create manual | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
+good_id="$("$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
 [ -n "$good_id" ] || fail "fixture: the target snapshot was not created"
 
 config bad
 echo stale > "$PROKOP_SNAPSHOT_DIR/last-known-working"
 echo absent > "$STATE/guard"; echo "s1 0" > "$STATE/plan"; : > "$STATE/events"
-PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" restore "$good_id" > "$WORK/result.json" &
+PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" restore "$good_id" > "$WORK/result.json" &
 echo "$!" > "$STATE/launcher"
 wait "$!" || true
 [ -e "$STATE/edited" ] || fail "fixture: the edit was never committed during the comparison"

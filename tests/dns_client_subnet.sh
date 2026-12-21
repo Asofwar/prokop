@@ -10,7 +10,7 @@ set -euo pipefail
 # the validator on every sample.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -25,16 +25,19 @@ fixture() {
     "${members:+, $members}" >"$WORK/$name.json"
 }
 generate() {
-  ucode -L "$LIB" "$LIB/singbox/generator.uc" generate-config-fixture \
+  "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" generate-config-fixture \
     "$WORK/$1.json" "$WORK/$1.config.json" 192.0.2.1 0 1 '' 1.12.0 >/dev/null 2>&1 ||
     fail "generator failed for $1"
 }
 client_subnet() {
-  ucode -e 'let c = json(require("fs").readfile(ARGV[0])); print(c.dns.client_subnet ?? "<none>");' "$WORK/$1.config.json"
+  node -e '
+let c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+process.stdout.write([c.dns.client_subnet ?? "<none>"].join(""));
+' -- "$WORK/$1.config.json"
 }
 validates() {
   PATH="$WORK/bin:$PATH" PROKOP_LIB="$LIB" \
-    ucode -L "$LIB" "$LIB/config/validator.uc" validate-runtime-fixture "$WORK/$1.json" '{}' >"$WORK/$1.out" 2>&1
+    "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" validate-runtime-fixture "$WORK/$1.json" '{}' >"$WORK/$1.out" 2>&1
 }
 
 fixture default ""

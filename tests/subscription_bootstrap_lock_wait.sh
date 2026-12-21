@@ -4,10 +4,10 @@ set -euo pipefail
 # Waiting for the deferred subscription bootstrap retry must not hold
 # reload.lock (UC-057 class, found by the S3 regression).
 #
-# The retry (subscription/cache.uc deferred-bootstrap-worker) is the only
+# The retry (subscription/cache deferred-bootstrap-worker) is the only
 # process that downloads under subscription-update.lock without reload.lock:
 # it fetches the deferred rules through the sing-box service proxy under it,
-# for as long as those requests take. Global lock order (service/state.uc):
+# for as long as those requests take. Global lock order (service/state):
 # reload.lock before subscription-update.lock. A forced subscription update
 # that took reload.lock and then waited (up to 300 s) for the retry, or a
 # start whose start_main waited for it inside the reload.lock of init.d, held
@@ -28,16 +28,16 @@ set -euo pipefail
 #    the update still tries the free reload.lock once and completes instead of
 #    giving up as if a reload held it.
 #
-# The update is the real components/updates.uc, the switch the real
-# service/lifecycle.uc dns-failover-apply, the start the real init.d
-# start_service, service/initd.uc and service/lifecycle.uc start. The
+# The update is the real components/updates, the switch the real
+# service/lifecycle dns-failover-apply, the start the real init.d
+# start_service, service/initd and service/lifecycle start. The
 # modules they call are doubles, but every lock goes to the real
-# service/state.uc (core/runtime_lock.uc), and the retry is stopped by the
-# real subscription/cache.uc (core/process_identity.uc). The retry itself is a
+# service/state (core/runtime_lock), and the retry is stopped by the
+# real subscription/cache (core/process_identity). The retry itself is a
 # double that runs under the retry's production command line.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REAL_LIB="$ROOT_DIR/prokop/files/usr/lib"
+REAL_LIB="$ROOT_DIR/rust/src/router"
 REAL_INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
@@ -78,6 +78,7 @@ export RELOAD_LOCK="$WORK_DIR/run/prokop.reload.lock"
 export SUB_LOCK="$WORK_DIR/run/prokop/subscription-update.lock"
 export WORKER_PID_FILE="$WORK_DIR/run/prokop/subscription-bootstrap-retry.pid"
 export PROKOP_LIB="$FAKE_LIB"
+export PROKOP_TEST_DRIVER="$ROOT_DIR/tests/helpers/subscription_lock_peer.sh"
 export PROKOP_RELOAD_LOCK_DIR="$RELOAD_LOCK"
 export PROKOP_SUBSCRIPTION_UPDATE_LOCK_DIR="$SUB_LOCK"
 export PROKOP_SUBSCRIPTION_BOOTSTRAP_RETRY_PID_FILE="$WORKER_PID_FILE"
@@ -94,7 +95,7 @@ printf '#!/bin/sh\nexit 0\n' >"$WORK_DIR/bin/no-init"
 printf '#!/bin/sh\nexit 1\n' >"$WORK_DIR/bin/nft"
 printf '#!/bin/sh\nexit 0\n' >"$WORK_DIR/bin/ip"
 
-# `prokop start` behind initd.uc, which holds reload.lock around it: the real
+# `prokop start` behind initd, which holds reload.lock around it: the real
 # lifecycle start on the doubles.
 cat >"$WORK_DIR/bin/prokop" <<'SH'
 #!/bin/sh
@@ -103,7 +104,7 @@ case "$1" in
   start)
     ev "S start begin"
     status=0
-    PROKOP_LIB="$FAKE_LIB" ACTOR=S ucode -L "$REAL_LIB" "$REAL_LIB/service/lifecycle.uc" start >"$TEST_WORK/lifecycle.out" 2>&1 || status=$?
+    PROKOP_LIB="$FAKE_LIB" ACTOR=S "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$REAL_LIB" start >"$TEST_WORK/lifecycle.out" 2>&1 || status=$?
     ev "S start end $status"
     exit "$status"
     ;;
@@ -121,8 +122,8 @@ shift
 initscript="$REAL_INITD"
 # shellcheck disable=SC1090
 . "$REAL_INITD"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 PROKOP_LIB="$REAL_LIB"
-PROKOP_INITD_UC="$REAL_LIB/service/initd.uc"
 case "$action" in
   start) start_service "$@" ;;
   *) exit 64 ;;
@@ -130,93 +131,30 @@ esac
 SH
 chmod +x "$WORK_DIR/bin/"* "$WORK_DIR/rc"
 
-# Every module the update, the switch and the start call. Each call is
-# recorded as "<actor> <module> <mode>". Lock calls go to the real
-# service/state.uc and are recorded around it, so the test sees who held
-# which lock when. The retry double takes subscription-update.lock under its
-# own pid, records itself as the retry is recorded, and holds the lock for at
-# least HOLD_SECONDS and until worker.gate exists; it is stopped by the real
-# subscription/cache.uc.
-cat >"$WORK_DIR/fake-module.uc" <<'UC'
-let fs = require("fs");
-function q(value) { return "'" + replace("" + value, /'/g, "'\\''") + "'"; }
-function ev(line) { system("printf '%s\\n' " + q(line) + " >> " + q(getenv("EVENTS"))); }
-function real(module, args) {
-    let command = "ucode -L " + q(getenv("REAL_LIB")) + " " + q(getenv("REAL_LIB") + "/" + module);
-    for (let arg in args)
-        command += " " + q(arg);
-    return system(command);
-}
-let name = "@NAME@";
-let actor = getenv("ACTOR") || "?";
-let mode = "" + (ARGV[0] ?? "");
-
-if (name == "service/state.uc" && index(mode, "runtime-dir-lock") >= 0) {
-    if (mode == "runtime-dir-lock-owner")
-        exit(real(name, ARGV));
-    let lock = "" + (ARGV[1] ?? "");
-    let lock_name = lock == getenv("RELOAD_LOCK") ? "reload" : lock == getenv("SUB_LOCK") ? "sub" : lock;
-    ev(actor + " call " + mode + " " + lock_name);
-    // Case 4: the retry lets go of its lock only once the update's wait for
-    // it (the timeout it passes) has run out.
-    if (actor == "B" && mode == "acquire-runtime-dir-lock-wait" && lock_name == "sub" &&
-        getenv("SUB_FREED_AT_DEADLINE") == "1") {
-        system("sleep " + int(ARGV[3] ?? "0"));
-        system("touch " + q(getenv("TEST_WORK") + "/worker.gate"));
-        for (let n = 0; fs.stat(lock) != null && n < 200; n++)
-            system("sleep 0.05");
-    }
-    let status = real(name, ARGV);
-    if (index(mode, "acquire") == 0)
-        ev(actor + " " + mode + " " + lock_name + " rc=" + status);
-    exit(status);
-}
-
-if (name == "subscription/cache.uc" && mode == "deferred-bootstrap-worker") {
-    let self = "" + fs.readlink("/proc/self");
-    system("ucode -L " + q(getenv("REAL_LIB")) + " -e " +
-        q("require(\"core.process_identity\").record(ARGV[0], ARGV[1])") + " " +
-        q(getenv("WORKER_PID_FILE")) + " " + q(self));
-    if (real("service/state.uc", [ "acquire-runtime-dir-lock", getenv("SUB_LOCK"), self ]) != 0) {
-        ev("W sub busy");
-        exit(1);
-    }
-    ev("W sub acquired");
-    let until = time() + int(getenv("HOLD_SECONDS") || "0");
-    let gate = getenv("TEST_WORK") + "/worker.gate";
-    for (let n = 0; (time() < until || fs.stat(gate) == null) && n < 2400; n++)
-        system("sleep 0.05");
-    ev("W sub released");
-    real("service/state.uc", [ "release-runtime-dir-lock", getenv("SUB_LOCK"), self ]);
-    exit(0);
-}
-
-ev(actor + " " + name + " " + mode);
-if (name == "subscription/cache.uc") {
-    if (mode == "stop-deferred-bootstrap-worker")
-        exit(real(name, ARGV));
-    // No prefetch; the update finds its sources unchanged, so no runtime
-    // transition follows.
-    if (mode == "prefetch-request")
-        exit(1);
-    if (mode == "update-request") {
-        print("0 0 1 0\n");
-        exit(0);
-    }
-}
-if (name == "service/state.uc" && (mode == "has-list-update-sources" || mode == "prokop-stably-running" ||
-    mode == "sing-box-process-conflict" || mode == "prokop-running"))
-    exit(1);
-exit(0);
-UC
-for module in service/state.uc subscription/cache.uc config/validator.uc nft/apply.uc singbox/runtime.uc \
-  singbox/priority.uc singbox/dns_failover.uc singbox/ruleset_cache.uc components/updates.uc \
-  autotune/manager.uc providers/byedpi/runtime.uc providers/zapret/runtime.uc providers/zapret2/runtime.uc \
-  dns/apply.uc diagnostics/runtime.uc diagnostics/health.uc config/snapshots.uc core/packages.uc \
-  service/ui.uc service/reload.uc service/lifecycle.uc; do
-  mkdir -p "$(dirname "$FAKE_LIB/$module")"
-  sed "s|@NAME@|$module|" "$WORK_DIR/fake-module.uc" >"$FAKE_LIB/$module"
+# The waiting peer's parent is the native cache worker. Cancellation must
+# identify that exact worker using its PID, ticks, executable and arguments.
+mkdir -p "$FAKE_LIB/subscription"
+cat >"$FAKE_LIB/subscription/cache" <<'SH'
+#!/bin/sh
+set -eu
+[ "$1" = deferred-bootstrap-worker ] || exit 64
+parent=$PPID
+state() { "$PROKOP_RUST_CORE" router-v1 service/state "$REAL_LIB" "$@"; }
+"$PROKOP_RUST_CORE" router-v1 core/pidfile_cli "$REAL_LIB" record "$parent" "$WORKER_PID_FILE"
+state acquire-runtime-dir-lock "$SUB_LOCK" "$parent"
+echo 'W sub acquired' >>"$EVENTS"
+end=$(($(date +%s)+HOLD_SECONDS))
+n=0
+while [ "$n" -lt 2400 ]; do
+  [ -e "/proc/$parent/exe" ] || exit 0
+  if [ -e "$TEST_WORK/worker.gate" ] && [ "$(date +%s)" -ge "$end" ]; then break; fi
+  n=$((n+1))
+  sleep 0.05
 done
+echo 'W sub released' >>"$EVENTS"
+state release-runtime-dir-lock "$SUB_LOCK" "$parent"
+SH
+chmod +x "$FAKE_LIB/subscription/cache"
 
 has_event() { grep -q "$1" "$EVENTS" 2>/dev/null; }
 no_event() { ! grep -q "$1" "$EVENTS" 2>/dev/null; }
@@ -253,7 +191,7 @@ reset_case() {
 # The retry, under the command line start_deferred_subscription_bootstrap_retry_worker
 # gives it, downloading under subscription-update.lock.
 launch_worker() {
-  start_actor env ACTOR=W HOLD_SECONDS="$1" ucode -L "$FAKE_LIB" "$FAKE_LIB/subscription/cache.uc" deferred-bootstrap-worker alpha
+  start_actor env PROKOP_TEST_DRIVER= PROKOP_TEST_MODULES="$FAKE_LIB" ACTOR=W HOLD_SECONDS="$1" "$PROKOP_RUST_CORE" router-v1 subscription/cache "$FAKE_LIB" deferred-bootstrap-worker alpha
   wait_until 10 has_event '^W sub acquired$' || fail "the retry double did not take subscription-update.lock"
   wait_until 10 file_nonempty "$WORKER_PID_FILE" || fail "the retry double did not record itself"
   WORKER="$(head -n 1 "$WORKER_PID_FILE")"
@@ -261,7 +199,7 @@ launch_worker() {
 
 # Arguments: extra environment assignments for the update.
 launch_update() {
-  start_actor env ACTOR=B "$@" ucode -L "$REAL_LIB" "$REAL_LIB/components/updates.uc" subscription-update >"$WORK_DIR/update.out" 2>&1
+  start_actor env ACTOR=B "$@" "$PROKOP_RUST_CORE" router-v1 components/updates "$REAL_LIB" subscription-update >"$WORK_DIR/update.out" 2>&1
   UPDATE_PID="$LAST_ACTOR"
   wait_until 20 has_event '^B call acquire-runtime-dir-lock-wait sub$' ||
     fail "the forced update did not start waiting for subscription-update.lock: $(cat "$WORK_DIR/update.out")"
@@ -287,7 +225,7 @@ update_lock_order() {
     /^B call acquire-runtime-dir-lock(-wait)? reload$/ {
       if (held) bad = "the update waited for reload.lock while it held subscription-update.lock"
     }
-    /^B subscription\/cache.uc update-request$/ {
+    /^B subscription\/cache update-request$/ {
       if (!reload || !held) bad = "the update changed the subscription cache without both locks"
     }
     END { if (bad != "") { print label ": " bad; exit 1 } }
@@ -310,7 +248,7 @@ exclusive() {
     /^[BFS] call release-runtime-dir-lock (reload|sub)$/ { drop($4, $1) }
     /^W sub acquired$/ { take("sub", "W") }
     /^W sub released$/ { drop("sub", "W") }
-    /^S subscription\/cache.uc stop-deferred-bootstrap-worker$/ { drop("sub", "W") }
+    /^S subscription\/cache stop-deferred-bootstrap-worker$/ { drop("sub", "W") }
     END { if (bad != "") { print label ": " bad; exit 1 } }
   ' "$EVENTS" >"$WORK_DIR/exclusive.out" || fail "$(cat "$WORK_DIR/exclusive.out")"
 }
@@ -327,19 +265,19 @@ launch_worker 0
 launch_update
 printf '{}\n' >"$WORK_DIR/candidate.json"
 status=0
-env ACTOR=F timeout -s KILL 60 ucode -L "$REAL_LIB" "$REAL_LIB/service/lifecycle.uc" dns-failover-apply \
+env ACTOR=F timeout -s KILL 60 "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$REAL_LIB" dns-failover-apply \
   "$WORK_DIR/candidate.json" >"$WORK_DIR/failover.out" 2>&1 || status=$?
 [ "$status" = 0 ] ||
   fail "a DNS failover switch was refused (status $status) while a forced update waited for the retry's subscription-update.lock"
-has_event '^F singbox/dns_failover.uc commit-state$' || fail "the DNS failover switch was not committed"
+has_event '^F singbox/dns_failover commit-state$' || fail "the DNS failover switch was not committed"
 no_event '^W sub released$' || fail "the retry released its lock before the DNS failover check"
 process_running "$UPDATE_PID" || fail "the forced update gave up waiting for the retry: $(cat "$WORK_DIR/update.out")"
-no_event '^B subscription/cache.uc update-request$' || fail "the forced update ran next to the retry's download"
+no_event '^B subscription/cache update-request$' || fail "the forced update ran next to the retry's download"
 : >"$WORK_DIR/worker.gate"
 finish "forced update after the retry" "$UPDATE_PID" "$WORK_DIR/update.out"
-has_event '^B subscription/cache.uc update-request$' || fail "the forced update did not update the subscription cache"
-before "W sub released" "B subscription/cache.uc update-request" || fail "the forced update ran before the retry released its lock"
-no_event '^B service/state.uc mark-pending-reload$' || fail "the forced update gave up and queued a reload"
+has_event '^B subscription/cache update-request$' || fail "the forced update did not update the subscription cache"
+before "W sub released" "B subscription/cache update-request" || fail "the forced update ran before the retry released its lock"
+no_event '^B service/state mark-pending-reload$' || fail "the forced update gave up and queued a reload"
 update_lock_order "forced update behind the retry"
 exclusive "forced update behind the retry"
 locks_released "forced update behind the retry"
@@ -349,13 +287,13 @@ locks_released "forced update behind the retry"
 #    its identity rather than wait for its download inside reload.lock.
 reset_case
 launch_worker 0
-start_actor env ACTOR=S ucode -L "$REAL_LIB" "$REAL_LIB/service/lifecycle.uc" start >"$WORK_DIR/lifecycle.out" 2>&1
+start_actor env ACTOR=S "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$REAL_LIB" start >"$WORK_DIR/lifecycle.out" 2>&1
 START_PID="$LAST_ACTOR"
-wait_until 20 has_event '^S subscription/cache.uc prepare-caches$' ||
+wait_until 20 has_event '^S subscription/cache prepare-caches$' ||
   fail "the start waited for the retry's download instead of stopping the retry"
 wait_until 10 process_gone "$WORKER" || fail "the start did not stop the retry"
 no_event '^W sub released$' || fail "the retry finished its download before the start went on"
-before "S subscription/cache.uc stop-deferred-bootstrap-worker" "S acquire-runtime-dir-lock-wait sub rc=0" ||
+before "S subscription/cache stop-deferred-bootstrap-worker" "S acquire-runtime-dir-lock-wait sub rc=0" ||
   fail "the start took subscription-update.lock without stopping the retry first"
 finish "start during the retry" "$START_PID" "$WORK_DIR/lifecycle.out"
 [ ! -e "$WORKER_PID_FILE" ] || fail "the stopped retry is still recorded"
@@ -376,8 +314,8 @@ has_event '^S start end 0$' || fail "the start did not run its backend: $(cat "$
 finish "forced update during the start" "$UPDATE_PID" "$WORK_DIR/update.out"
 process_gone "$WORKER" || fail "the start did not stop the retry"
 no_event '^W sub released$' || fail "the retry finished its download before the start went on"
-before "S start end 0" "B subscription/cache.uc update-request" || fail "the forced update did not run after the start"
-no_event '^B service/state.uc mark-pending-reload$' || fail "the forced update gave up and queued a reload"
+before "S start end 0" "B subscription/cache update-request" || fail "the forced update did not run after the start"
+no_event '^B service/state mark-pending-reload$' || fail "the forced update gave up and queued a reload"
 update_lock_order "start and forced update behind the retry"
 exclusive "start and forced update behind the retry"
 locks_released "start and forced update behind the retry"
@@ -394,11 +332,11 @@ wait_until 60 process_gone "$UPDATE_PID" || fail "the forced update did not fini
 status=0
 wait "$UPDATE_PID" || status=$?
 has_event '^W sub released$' || fail "the retry did not let go of its lock at the end of the update's wait"
-no_event '^B service/state.uc mark-pending-reload$' ||
+no_event '^B service/state mark-pending-reload$' ||
   fail "the forced update gave up with reload.lock free and queued a reload after it got subscription-update.lock at the end of its wait"
 [ "$status" = 0 ] || fail "the forced update failed with status $status: $(cat "$WORK_DIR/update.out")"
-has_event '^B subscription/cache.uc update-request$' || fail "the forced update did not update the subscription cache"
-before "W sub released" "B subscription/cache.uc update-request" || fail "the forced update ran before the retry released its lock"
+has_event '^B subscription/cache update-request$' || fail "the forced update did not update the subscription cache"
+before "W sub released" "B subscription/cache update-request" || fail "the forced update ran before the retry released its lock"
 update_lock_order "forced update freed at the end of its wait"
 exclusive "forced update freed at the end of its wait"
 locks_released "forced update freed at the end of its wait"

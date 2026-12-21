@@ -3,7 +3,7 @@ set -euo pipefail
 
 # FE-14 on the Settings page (real settings.js under
 # tests/helpers/luci_form_harness.js): the EDNS Client Subnet field takes
-# what the router's validator takes (config/validator.uc
+# what the router's validator takes (config/validator
 # valid_netip_addr_or_prefix, tests/dns_client_subnet.sh) and refuses the
 # rest on save, instead of a saved value that stops the next start. The
 # addresses not intercepted by the client DNS intercept (NET-12) are read

@@ -14,11 +14,11 @@ set -euo pipefail
 # touched, and nothing behind a symbolic link: a directory that is a link is
 # never followed, and its archive is named as left in place instead.
 #
-# full-uninstall.sh runs against a fixture root; the package manager, nft, ip
+# The native worker runs against a fixture root; the package manager, nft, ip
 # and Prokop's CLI are stubs.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SCRIPT="$ROOT_DIR/prokop/files/usr/lib/full-uninstall.sh"
+CORE=$(realpath "${PROKOP_RUST_CORE:-$ROOT_DIR/rust/target/release/prokop-core}")
 REAL_SLEEP="$(command -v sleep)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -87,7 +87,7 @@ settled() {
 
 run_removal() {
   PROKOP_UNINSTALL_ROOT="$ROOT" PROKOP_MIRROR_BASE_URL=https://mirror.51343.ru PATH="$WORK/bin:$ROOT/bin:$PATH" \
-    sh "$SCRIPT" start >"$ROOT/response"
+    "$CORE" cli full_uninstall >"$ROOT/response"
   wait_until 60 settled || fail "the removal did not finish"
 }
 

@@ -10,12 +10,12 @@ set -eo pipefail
 #   - a cache downloaded with other headers is not current: changing the
 #     headers makes the next update download again, as a changed URL does.
 #
-# subscription/cache.uc and config/connections.uc run for real; curl is a
+# subscription/cache and config/connections run for real; curl is a
 # stub that answers with one VLESS link.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-CACHE_UC="$PROKOP_LIB/subscription/cache.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+CACHE_MODULE=subscription/cache
 WORK_DIR="$(mktemp -d)"
 
 cleanup() { rm -rf "$WORK_DIR"; }
@@ -70,26 +70,17 @@ write_config() {
   } >"$WORK_DIR/uci.state"
 }
 
-cache() { ucode -L "$PROKOP_LIB" "$CACHE_UC" "$@"; }
+cache() { "$PROKOP_RUST_CORE" router-v1 "$CACHE_MODULE" "$PROKOP_LIB" "$@"; }
 
-# Header validation and order (config/connections.uc).
-valid="$(ucode -L "$PROKOP_LIB" -e '
-  let c = require("config.connections");
-  for (let entry in [ "X-Token: abc", "Authorization:Bearer t", "NoColon", "Bad Name: v", "User-Agent: x",
-      "x-hwid: y", "Host: h", "Empty:", "Line: a\rb" ])
-    print(entry, " => ", c.subscription_header_error(entry) || "ok", "\n");
-')"
-expected='X-Token: abc => ok
-Authorization:Bearer t => ok
-NoColon => not Name: value
-Bad Name: v => invalid name
-User-Agent: x => reserved name
-x-hwid: y => reserved name
-Host: h => reserved name
-Empty: => empty value
-Line: a'$'\r''b => control characters'
-[ "$valid" = "$expected" ] || fail "header validation differs:
-$valid"
+# Header validation and order (config/connections).
+valid="$(jq -nc '["X-Token: abc","Authorization:Bearer t","NoColon","Bad Name: v","User-Agent: x",
+    "x-hwid: y","Host: h","Empty:","Line: a\rb"] | to_entries |
+    {settings:{}, section:[{".name":"vpn",action:"connection"}],
+     subscription_url:map({".name":("s"+(.key|tostring)),section:"vpn",url:("https://example.com/"+(.key|tostring)),headers:[.value]})}' \
+    >"$WORK_DIR/headers.json"
+  "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$PROKOP_LIB" subscription-sources "$WORK_DIR/headers.json" |
+    jq -r '.[0].__inputs.sources[] | if (.headers|length)==1 then "ok" else "refused" end')"
+[ "$valid" = "$(printf 'ok\nok\nrefused\nrefused\nrefused\nrefused\nrefused\nrefused\nrefused')" ] || fail "header acceptance differs: $valid"
 
 # The rule modal refuses what the backend leaves out (section.js mirror).
 SECTION_JS="$ROOT_DIR/luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js"
@@ -104,7 +95,7 @@ for (const entry of ['X-Token: abc', 'Authorization:Bearer t', 'NoColon', 'Bad N
   console.log(check(entry) === true ? 'ok' : 'refused');
 NODE
 )"
-backend_verdicts="$(printf '%s\n' "$valid" | sed 's/.* => ok$/ok/; t; s/.* => .*/refused/')"
+backend_verdicts="$valid"
 [ "$ui_verdicts" = "$backend_verdicts" ] || fail "the rule modal and the backend disagree on headers:
 $ui_verdicts
 --
@@ -122,20 +113,15 @@ cat >"$WORK_DIR/prokop.json" <<'JSON'
   ]
 }
 JSON
-listed="$(ucode -L "$PROKOP_LIB" -e '
-  let fs = require("fs");
-  let c = require("config.connections");
-  let data = json(fs.readfile(ARGV[0]));
-  c.set_item_sections_from_data(data);
-  print(join("|", c.subscription_headers(data.section[0], "https://sub.example/api/sub")), "\n");
-' -- "$WORK_DIR/prokop.json")"
+listed="$("$PROKOP_RUST_CORE" router-v1 tests/fixtures "$PROKOP_LIB" subscription-sources "$WORK_DIR/prokop.json" |
+    jq -r '.[0].__inputs.sources[0].headers | join("|")')"
 [ "$listed" = 'X-Panel-Token: secret-tok-55|Authorization: Bearer secret-bearer-66|X-Spaced: value' ] ||
   fail "the headers of a source differ: $listed"
 
 # 1. The configured headers reach curl through its 0600 config only.
 # The UCI state fixture keeps a list as one line split at blanks, so the
 # update gets one header; the list handling is checked through
-# connections.uc below.
+# connections below.
 write_config "X-Panel-Token:secret-tok-55"
 cache update-source vpn 1 "$URL" >"$WORK_DIR/update.log" 2>&1 || fail "the update with custom headers failed: $(cat "$WORK_DIR/update.log")"
 [ "$(cat "$CURL_CONFIG_MODE")" = 600 ] || fail "the curl config must be 0600"

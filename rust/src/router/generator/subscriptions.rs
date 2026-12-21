@@ -367,7 +367,7 @@ impl Generator<'_> {
             } else {
                 base.clone()
             };
-            let tag = self.unique(&key);
+            let tag = self.tags.unique(&key);
             tags.insert(base, tag.clone());
             for alias in refs(node) {
                 tags.insert(alias, tag.clone());
@@ -414,9 +414,7 @@ impl Generator<'_> {
             let Some(object) = node.as_object_mut() else {
                 continue;
             };
-            object.retain(|k, _| {
-                !matches!(k.as_str(), "tag" | "remark" | "share_link") && !k.starts_with("__")
-            });
+            object.retain(|key, _| publish_field(key));
             if matches!(node.s("type").as_str(), "hysteria2" | "tuic") && node["tls"].is_object() {
                 remove(&mut node["tls"], "utls");
             }
@@ -450,5 +448,25 @@ impl Generator<'_> {
             self.push("outbounds", node);
         }
         Ok(())
+    }
+}
+
+fn publish_field(key: &str) -> bool {
+    !matches!(key, "tag" | "remark" | "share_link") && !key.starts_with("__")
+}
+
+#[test]
+fn subscription_metadata_cannot_leak_to_sing_box() {
+    for key in [
+        "remark",
+        "share_link",
+        "tag",
+        "__prokop_hidden",
+        "__forkop_description",
+    ] {
+        assert!(!publish_field(key));
+    }
+    for key in ["type", "server", "server_port", "tls"] {
+        assert!(publish_field(key));
     }
 }

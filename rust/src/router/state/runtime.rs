@@ -748,7 +748,7 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
             );
             true
         }
-        _ => return Err(Failure(1, "Usage: service/state.uc <operation> ...".into())),
+        _ => return Err(Failure(1, "Usage: service/state <operation> ...".into())),
     };
     Ok(u8::from(!ok))
 }

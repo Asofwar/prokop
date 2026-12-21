@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Background workers are recognized and stopped by their recorded identity
-# (core/process_identity.uc: pid + start ticks + executable + command line),
+# (core/process_identity: pid + start ticks + executable + command line),
 # never by a bare PID (UC-014): the list update worker, the deferred
 # subscription bootstrap worker, the scheduled start retry, the workers of UI
 # jobs and the lifecycle worker of a start.
@@ -13,11 +13,11 @@ set -euo pipefail
 # command line, must not get that process signalled and must not count as a
 # running worker. A recorded worker still does. The process that reused the
 # PID can run the worker's own executable (on OpenWrt /bin/sh, sleep and most
-# daemons are one busybox binary, and ucode runs every Prokop module): then
+# daemons are one busybox binary, and Rust runs every Prokop module): then
 # the command line alone tells it apart, also for a bare PID.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -105,15 +105,18 @@ exit 0
 SH
 chmod +x "$WORK_DIR/bin/"*
 
-list() { ucode -L "$LIB" "$LIB/components/updates.uc" "$@"; }
-subscription() { ucode -L "$LIB" "$LIB/subscription/cache.uc" "$@"; }
-initd() { ucode -L "$LIB" "$LIB/service/initd.uc" "$@"; }
-ui() { ucode -L "$LIB" "$LIB/service/ui.uc" "$@"; }
+list() { "$PROKOP_RUST_CORE" router-v1 components/updates "$LIB" "$@"; }
+subscription() { "$PROKOP_RUST_CORE" router-v1 subscription/cache "$LIB" "$@"; }
+initd() { "$PROKOP_RUST_CORE" router-v1 service/initd "$LIB" "$@"; }
+ui() { "$PROKOP_RUST_CORE" router-v1 service/ui "$LIB" "$@"; }
 start_ticks() {
-  ucode -L "$LIB" -e 'print(require("core.process_identity").start_ticks(ARGV[0]))' "$1"
+  "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" identity "$1" | cut -d" " -f1
 }
 json_field() {
-  ucode -e 'let v = json(require("fs").readfile(ARGV[0])); print(v[ARGV[1]] == null ? "null" : v[ARGV[1]])' "$1" "$2"
+  node -e '
+let v = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+process.stdout.write([v[process.argv[2]] == null ? "null" : v[process.argv[2]]].join(""));
+' -- "$1" "$2"
 }
 descendants() {
   local child
@@ -142,14 +145,14 @@ FOREIGN_TICKS="$(start_ticks "$FOREIGN")"
 [ -n "$FOREIGN_TICKS" ] || fail "cannot read the start ticks of the foreign process"
 FORMS="bare other-start same-start"
 # Processes that hold the PID and run the worker's executable with another
-# command line: another ucode program with the same library path, and
+# command line: another Rust program with the same library path, and
 # another /bin/sh script.
 : >"$WORK_DIR/foreign.hold"
 FOREIGN_LOOP="while [ -e '$WORK_DIR/foreign.hold' ]; do sleep 0.05; done"
-ucode -L "$LIB" -e 'system(ARGV[0])' "$FOREIGN_LOOP" &
-FOREIGN_UCODE=$!
-actors+=("$FOREIGN_UCODE")
-wait_until 10 process_exec_is "$FOREIGN_UCODE" ucode || fail "the foreign ucode process did not start"
+"$PROKOP_RUST_CORE" router-v1 service/initd "$LIB" start-retry-timer "$WORK_DIR/unused" 300 &
+FOREIGN_CORE=$!
+actors+=("$FOREIGN_CORE")
+wait_until 10 process_exec_is "$FOREIGN_CORE" "$(basename "$PROKOP_RUST_CORE")" || fail "the foreign core process did not start"
 /bin/sh -c "$FOREIGN_LOOP" &
 FOREIGN_SH=$!
 actors+=("$FOREIGN_SH")
@@ -169,13 +172,13 @@ stale_record() {
 
 foreign_alive() {
   process_running "$FOREIGN" || fail "$1 signalled the process that reused the worker's PID"
-  process_running "$FOREIGN_UCODE" || fail "$1 signalled a ucode process that reused the worker's PID"
+  process_running "$FOREIGN_CORE" || fail "$1 signalled a core process that reused the worker's PID"
   process_running "$FOREIGN_SH" || fail "$1 signalled a /bin/sh process that reused the worker's PID"
 }
 
 # --- list update worker ------------------------------------------------------
 LIST_PID="$PROKOP_LIST_UPDATE_PID_FILE"
-for foreign in "$FOREIGN" "$FOREIGN_UCODE"; do
+for foreign in "$FOREIGN" "$FOREIGN_CORE"; do
   for form in $FORMS; do
     stale_record "$LIST_PID" "$form" "$foreign"
     list stop-list-update
@@ -198,7 +201,7 @@ done
 # A running list worker is recorded, keeps a second one out and is stopped.
 rm -f "$LIST_PID" "$WORK_DIR/dig.held"
 : >"$WORK_DIR/dig.hold"
-ucode -L "$LIB" "$LIB/components/updates.uc" prepare-list-cache >/dev/null 2>&1 &
+"$PROKOP_RUST_CORE" router-v1 components/updates "$LIB" prepare-list-cache >/dev/null 2>&1 &
 LIST_WORKER=$!
 actors+=("$LIST_WORKER")
 wait_until 20 test -e "$WORK_DIR/dig.held" || fail "the list worker did not reach its DNS check"
@@ -216,7 +219,7 @@ rm -f "$WORK_DIR/dig.hold"
 
 # --- deferred subscription bootstrap worker ----------------------------------
 SUB_PID="$PROKOP_SUBSCRIPTION_BOOTSTRAP_RETRY_PID_FILE"
-for foreign in "$FOREIGN" "$FOREIGN_UCODE"; do
+for foreign in "$FOREIGN" "$FOREIGN_CORE"; do
   for form in $FORMS; do
     stale_record "$SUB_PID" "$form" "$foreign"
     subscription stop-deferred-bootstrap-worker
@@ -264,43 +267,13 @@ for foreign in "$FOREIGN" "$FOREIGN_SH"; do
 
     initd schedule-start-retry "$RETRY_PID" 300 || fail "a second schedule of the start retry failed"
     [ "$(first_line "$RETRY_PID")" = "$worker" ] || fail "a second start retry replaced the scheduled one"
-    wait_until 10 has_descendants "$worker" || fail "the scheduled start retry did not start waiting"
-    track_descendants "$worker"
+    ! has_descendants "$worker" || fail "native timer spawned a child"
     initd cancel-scheduled-start-retry "$RETRY_PID"
     wait_until 10 process_gone "$worker" || fail "the scheduled start retry was not cancelled"
     foreign_alive "cancel-scheduled-start-retry"
   done
 done
-# A package change while the timer is asleep must neither queue a second
-# start nor leave the first timer's sleep behind on cancellation.
-retry_handoff() {
-  local scheduler="$1" canceller="$2" file="$WORK_DIR/run/retry 'test'.pid"
-  local pid delay replacement
-  PROKOP_RUST_CORE="$scheduler" initd schedule-start-retry "$file" 1800
-  pid="$(first_line "$file")"
-  actors+=("$pid")
-  wait_until 5 has_descendants "$pid" || fail "the timer did not start waiting"
-  delay="$(pgrep -P "$pid")"
-  actors+=("$delay")
-  PROKOP_RUST_CORE="$canceller" initd schedule-start-retry "$file" 30
-  replacement="$(first_line "$file")"
-  if [ "$pid" != "$replacement" ]; then
-    actors+=("$replacement")
-    track_descendants "$replacement"
-    fail "a backend change queued another start retry"
-  fi
-  PROKOP_RUST_CORE="$canceller" initd cancel-scheduled-start-retry "$file"
-  [ ! -e "$file" ] || fail "cancellation kept the timer record"
-  wait_until 5 process_gone "$pid" || fail "the retry timer survived cancellation"
-  wait_until 5 process_gone "$delay" || fail "the cancelled timer left its sleep behind"
-  foreign_alive "cancelling a retry after a backend change"
-}
-if [[ ${PROKOP_RUST_CORE:-} == /* ]]; then
-  retry_handoff "$PROKOP_RUST_CORE" off
-  retry_handoff off "$PROKOP_RUST_CORE"
-else
-  retry_handoff off off
-fi
+# Replacement of the installed binary is exercised in start_retry_timer.sh.
 # The retry still runs its marker-gated action after its delay.
 : >"$WORK_DIR/init.log"
 initd schedule-start-retry "$RETRY_PID" 1 || fail "a short start retry was not scheduled"
@@ -359,36 +332,34 @@ wait_until 20 process_gone "$worker" || fail "the subscription update worker did
 
 # --- lifecycle worker of a start ---------------------------------------------
 ui_status() {
-  ui get-ui-state | ucode -e 'print(json(require("fs").stdin.read("all")).service.prokop.status)'
+  ui get-ui-state | jq -r ".service.prokop.status"
 }
-for foreign in "$FOREIGN" "$FOREIGN_UCODE"; do
+for foreign in "$FOREIGN" "$FOREIGN_CORE"; do
   for form in $FORMS; do
     stale_record "$PROKOP_START_IN_PROGRESS_FILE" "$form" "$foreign"
     [ "$(ui_status)" != starting ] || fail "a start marker left behind ($form $foreign) keeps Prokop starting"
   done
 done
-# The real lifecycle start, run as the CLI runs it (`ucode -L <lib>
-# <lib>/service/lifecycle.uc start`), records itself in the start marker, and
-# ui.uc reports a start in progress while it runs and no longer once it has
+# The real lifecycle start records itself in the start marker. The
+# ui reports a start in progress while it runs and no longer once it has
 # ended. Every module the start calls is a double; the first one it calls
 # after taking reload.lock (the sing-box conflict check) holds it, then
 # reports a conflict, so the start refuses and ends.
 FAKE_LIB="$WORK_DIR/fake-lib"
 mkdir -p "$FAKE_LIB/service" "$FAKE_LIB/diagnostics"
-cat >"$FAKE_LIB/service/state.uc" <<'UC'
-let fs = require("fs");
-if (index(ARGV[0] ?? "", "runtime-dir-lock") >= 0)
-    exit(0);
-fs.writefile(getenv("TEST_WORK") + "/lifecycle.held", "");
-while (fs.stat(getenv("TEST_WORK") + "/lifecycle.hold") != null)
-    system("sleep 0.05");
-exit(0);
-UC
-printf 'exit(0);\n' >"$FAKE_LIB/diagnostics/health.uc"
+cat >"$FAKE_LIB/service/state" <<'SH'
+#!/bin/sh
+case "$1" in *runtime-dir-lock*) exit 0 ;; esac
+: >"$TEST_WORK/lifecycle.held"
+while [ -e "$TEST_WORK/lifecycle.hold" ]; do sleep 0.05; done
+exit 0
+SH
+printf '#!/bin/sh\nexit 0\n' >"$FAKE_LIB/diagnostics/health"
+chmod +x "$FAKE_LIB/service/state" "$FAKE_LIB/diagnostics/health"
 rm -f "$PROKOP_START_IN_PROGRESS_FILE" "$WORK_DIR/lifecycle.held"
 : >"$WORK_DIR/lifecycle.hold"
-PROKOP_LIB="$FAKE_LIB" PROKOP_MANAGED_UPGRADE_SING_BOX_MARKER="$WORK_DIR/missing-upgrade-marker" \
-  ucode -L "$LIB" "$LIB/service/lifecycle.uc" start >/dev/null 2>&1 &
+PROKOP_TEST_MODULES="$FAKE_LIB" PROKOP_MANAGED_UPGRADE_SING_BOX_MARKER="$WORK_DIR/missing-upgrade-marker" \
+  "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$LIB" start >/dev/null 2>&1 &
 LIFECYCLE=$!
 actors+=("$LIFECYCLE")
 wait_until 20 test -e "$WORK_DIR/lifecycle.held" || fail "the lifecycle start did not reach its first module"

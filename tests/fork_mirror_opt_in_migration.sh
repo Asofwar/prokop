@@ -4,12 +4,12 @@
 # opt-in) and moves list and rule-set URLs on it to their direct sources.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+export PROKOP_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 migrate() {
-  PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$PROKOP_LIB/config/migration.uc" \
+  "$PROKOP_RUST_CORE" router-v1 config/migration "$PROKOP_LIB" \
     migrate-fixture "$1" > "$2"
 }
 

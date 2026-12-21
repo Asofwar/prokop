@@ -49,7 +49,7 @@ impl Paths {
                 "subscription-update",
             )
             .into(),
-            format: env_or("PROKOP_RUNTIME_CACHE_FORMAT", "11"),
+            format: subscriptions::runtime_format().to_string(),
             sets: env_or("TMP_RULESET_FOLDER", &format!("{sing}/rulesets")).into(),
             sing: sing.into(),
         }
@@ -91,7 +91,7 @@ impl Paths {
             "PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_FORMAT_FILE",
             &self.flash.join("cache-format").to_string_lossy(),
         );
-        let format = env_or("PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_FORMAT", "10");
+        let format = subscriptions::persistent_format();
         let valid = head(&marker) == format;
         if clear_runtime && head(&current) != self.format {
             log(
@@ -273,26 +273,6 @@ pub(super) struct Profile {
     pub through: String,
 }
 
-pub(super) fn digest(program: &str, data: &str, len: usize) -> Result<String> {
-    let mut child = Command::new(program)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
-    let sent = child
-        .stdin
-        .take()
-        .ok_or_else(failed)?
-        .write_all(data.as_bytes());
-    let result = child.wait_with_output()?;
-    sent?;
-    let hash = String::from_utf8_lossy(&result.stdout);
-    let hash = hash.split_whitespace().next().ok_or_else(failed)?;
-    require(
-        result.status.success() && hash.len() == len && hash.bytes().all(|v| v.is_ascii_hexdigit()),
-    )?;
-    Ok(hash.into())
-}
 impl Profile {
     pub fn parse(name: &str, index: usize, source: &Value) -> Result<Self> {
         require(safe(name))?;

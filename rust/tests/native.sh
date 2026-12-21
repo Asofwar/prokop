@@ -66,3 +66,13 @@ if "$core" cli scenario preview quiet >"$tmp/response"; then exit 1; fi
 jq -e '.reason=="pending_changes"' "$tmp/response" >/dev/null
 test ! -e "$TRAP_LOG"
 echo 'Native CLI, libuci and generator without an interpreter: PASS'
+
+# The router protocol requires an absolute package root. Old interpreter and
+# library injection flags must fail even when the named executable is valid.
+for option in --ucode --library; do
+    if "$core" router-v1 core/constants "$option" /bin/true /tmp/core/constants.uc get PROKOP_VERSION; then
+        echo "unexpected entry point $option" >&2
+        exit 1
+    fi
+done
+test ! -e "$TRAP_LOG"

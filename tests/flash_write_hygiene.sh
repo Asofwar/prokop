@@ -21,7 +21,7 @@ set -euo pipefail
 # and mount namespaces (unshare -rm) and are skipped without them.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -61,7 +61,7 @@ else
   cat >"$WORK/initd-check.sh" <<'SH'
 set -e
 mount --bind "$WORK/initd" /etc/init.d
-configure() { SB_VARIANT_STATE_FILE="$WORK/variant" ucode -L "$LIB" "$LIB/singbox/runtime.uc" configure-service; }
+configure() { SB_VARIANT_STATE_FILE="$WORK/variant" "$PROKOP_RUST_CORE" router-v1 singbox/runtime "$LIB" configure-service; }
 configure
 stat -c '%i %y %s' /etc/init.d/sing-box >"$WORK/initd.first"
 configure
@@ -76,7 +76,7 @@ printf 'in progress\n' >"/etc/init.d/sing-box.prokop.$$"
 printf '#!/bin/sh\n# an older managed script\n' >/etc/init.d/sing-box
 # The copy being installed is named after its writer, which lives until the
 # rename: another start must find that writer alive and keep the copy. The
-# flush before the rename (core/durable.uc) records in $OWNER whether the
+# flush before the rename (core/durable) records in $OWNER whether the
 # pid in the name of the copy is the writer (its command line names
 # $WRITER).
 mkdir -p "$WORK/sync-bin"
@@ -85,11 +85,11 @@ cat >"$WORK/sync-bin/sync" <<'SYNC'
 for copy in /etc/init.d/sing-box.prokop.*; do
   [ -f "$copy" ] && [ "$copy" != "/etc/init.d/sing-box.prokop.$LIVE" ] || continue
   pid="${copy##*.}"
-  if grep -q "$WRITER" "/proc/$pid/cmdline" 2>/dev/null; then echo writer; else echo "not the writer: $pid"; fi >>"$OWNER"
+  if grep -Fq "$WRITER" "/proc/$pid/cmdline" 2>/dev/null; then echo writer; else echo "not the writer: $pid"; fi >>"$OWNER"
 done
 SYNC
 chmod 0755 "$WORK/sync-bin/sync"
-(PATH="$WORK/sync-bin:$PATH" LIVE=$$ WRITER='runtime\.uc' OWNER="$WORK/initd.copy-owner" configure)
+(PROKOP_TEST_FLUSH="$WORK/sync-bin/sync" LIVE=$$ WRITER=runtime OWNER="$WORK/initd.copy-owner" configure)
 printf '%s\n' "$dead" >"$WORK/initd.dead"
 printf '%s\n' "$$" >"$WORK/initd.live"
 # A copy a crash left while the script itself is current (another writer
@@ -100,12 +100,12 @@ wait "$dead" || true
 printf 'stale\n' >"/etc/init.d/sing-box.prokop.$dead"
 configure
 printf '%s\n' "$dead" >"$WORK/initd.dead2"
-# The copy a component install (components/action.uc) writes is named after
+# The copy a component install (components/action) writes is named after
 # its writer as well. It writes the script a start writes (UC-085), which it
 # leaves alone: the script in place is an older one again.
 printf '#!/bin/sh\n# an older managed script\n' >/etc/init.d/sing-box
-(PATH="$WORK/sync-bin:$PATH" LIVE=$$ WRITER='action\.uc' OWNER="$WORK/initd.action-owner" \
-  ucode -L "$LIB" "$LIB/components/action.uc" install-managed-sing-box-service-fixture)
+(PROKOP_TEST_FLUSH="$WORK/sync-bin/sync" LIVE=$$ WRITER=action OWNER="$WORK/initd.action-owner" \
+  "$PROKOP_RUST_CORE" router-v1 components/action "$LIB" install-managed-sing-box-service-fixture)
 SH
   unshare -rm sh "$WORK/initd-check.sh" >"$WORK/initd.out" 2>&1 ||
     fail "configure-service failed: $(cat "$WORK/initd.out")"
@@ -140,7 +140,7 @@ cp "$1" "$PROKOP_CRONTAB_FILE"
 SH
 chmod 0755 "$WORK/bin/crontab"
 markers=('# prokop-list-update' '# prokop-subscription-update' '# prokop-component-update-check')
-updates() { ucode -L "$LIB" "$LIB/components/updates.uc" "$@"; }
+updates() { "$PROKOP_RUST_CORE" router-v1 components/updates "$LIB" "$@"; }
 cron_calls() { [ -e "$WORK/crontab.calls" ] && wc -l <"$WORK/crontab.calls" || echo 0; }
 printf '%s\n' 'prokop.settings.component_update_check_enabled=1' 'prokop.settings.component_update_check_interval=1d' >>"$WORK/uci.state"
 printf '%s\n' '0 4 * * * /usr/local/bin/backup.sh' >"$CRONTAB"
@@ -198,14 +198,14 @@ SH
 mount -t tmpfs -o size=16k tmpfs "$WORK/full-tmp" || exit 90
 dd if=/dev/zero of="$WORK/full-tmp/fill" bs=1k 2>/dev/null
 export TMPDIR="$WORK/full-tmp"
-updates() { ucode -L "$LIB" "$LIB/components/updates.uc" "$@"; }
+updates() { "$PROKOP_RUST_CORE" router-v1 components/updates "$LIB" "$@"; }
 updates remove-cron-jobs '# prokop-list-update' '# prokop-subscription-update' '# prokop-component-update-check'
 printf '%s\n' "$?" >"$WORK/full-tmp.remove"
 updates refresh-cron-from-uci /usr/bin/prokop '# prokop-list-update' '# prokop-subscription-update' '# prokop-component-update-check'
 printf '%s\n' "$?" >"$WORK/full-tmp.refresh"
 PROKOP_CRONTAB_FILE="$WORK/autotune-crontab" PROKOP_AUTOTUNE_CRONTAB="$WORK/bin/autotune-crontab" \
   PROKOP_AUTOTUNE_TMPDIR="$WORK/full-tmp" PROKOP_LIB="$LIB" \
-  ucode -L "$LIB" "$LIB/autotune/manager.uc" cron-remove >"$WORK/full-tmp.autotune"
+  "$PROKOP_RUST_CORE" router-v1 autotune/manager "$LIB" cron-remove >"$WORK/full-tmp.autotune"
 exit 0
 SH
   unshare -rm sh "$WORK/full-tmp.sh" >"$WORK/full-tmp.out" 2>&1 || fail "the full /tmp crontab run failed: $(cat "$WORK/full-tmp.out")"
@@ -255,7 +255,7 @@ ruleset_cache() {
     PROKOP_RULESET_RUNTIME_CACHE_DIR="$WORK/rs-runtime" \
     PROKOP_RULESET_RUNTIME_MANIFEST="$WORK/rs-runtime.json" \
     PROKOP_PERSISTENT_LIST_CACHE_DIR="$WORK/rs-lists" \
-    ucode -L "$LIB" "$LIB/singbox/ruleset_cache.uc" "$@"
+    "$PROKOP_RUST_CORE" router-v1 singbox/ruleset_cache "$LIB" "$@"
 }
 ruleset_cache materialize-config "$WORK/rs-config.json" >/dev/null 2>&1 || fail "the rule set was not materialized"
 records=("$WORK"/rs-cache/*.validated)
@@ -285,7 +285,7 @@ else
     PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK/sub-persistent" \
       PROKOP_RUNTIME_STATE_DIR="$WORK/sub-run" \
       TMP_SING_BOX_FOLDER="$WORK/sub-run/tmp-sing-box" \
-      ucode -L "$LIB" "$LIB/subscription/cache.uc" persist-source-cache \
+      "$PROKOP_RUST_CORE" router-v1 subscription/cache "$LIB" persist-source-cache \
       proxy-1 "$WORK/sub.json" https://example.com/sub v2rayN "" >/dev/null 2>&1
     status=$?
     ls -A "$WORK/sub-persistent" >"$WORK/sub.list"
@@ -307,7 +307,7 @@ else
       PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK/sub-small" \
         PROKOP_RUNTIME_STATE_DIR="$WORK/sub-run" \
         TMP_SING_BOX_FOLDER="$WORK/sub-run/tmp-sing-box" \
-        ucode -L "$LIB" "$LIB/subscription/cache.uc" persist-source-cache \
+        "$PROKOP_RUST_CORE" router-v1 subscription/cache "$LIB" persist-source-cache \
         proxy-1 "$1" https://example.com/sub v2rayN "" >/dev/null 2>&1
     }
     persist "$WORK/sub-a.json" || exit 91
@@ -334,7 +334,7 @@ if unshare -rm true 2>/dev/null; then
   # A section cache larger than the write buffer fails at the write; a
   # smaller one is taken by the write and lost at the close, unreported.
   for count in 300 2; do
-    python3 - "$WORK/gen-fixture.json" "$count" <<'PY2'
+    uv run --no-project python - "$WORK/gen-fixture.json" "$count" <<'PY2'
 import json
 import sys
 outbounds = [json.dumps({"type": "http", "tag": "node%d" % i, "server": "proxy%d.example" % i, "server_port": 8080})
@@ -350,7 +350,7 @@ PY2
     unshare -rm sh -c '
       mount -t tmpfs -o size=16k tmpfs "$WORK/gen.json.section-cache" || exit 90
       dd if=/dev/zero of="$WORK/gen.json.section-cache/fill" bs=1k 2>/dev/null || true
-      ucode -L "$LIB" "$LIB/singbox/generator.uc" generate-config-fixture \
+      "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" generate-config-fixture \
         "$WORK/gen-fixture.json" "$WORK/gen.json" 192.0.2.1 0 1 "" 1.12.0 >/dev/null 2>&1
       status=$?
       ls -A "$WORK/gen.json.section-cache" >"$WORK/gen.list"

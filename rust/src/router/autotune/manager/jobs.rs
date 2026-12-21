@@ -58,17 +58,7 @@ impl Manager<'_> {
             ticks: j.s("ticks"),
         };
         let op = mode(j["kind"] == "apply");
-        let source = self.router.modules().join(format!("{MODULE}.uc"));
-        if identity.ticks.is_empty()
-            || !identity.module(
-                self.router,
-                MODULE,
-                &source.to_string_lossy(),
-                op,
-                false,
-                false,
-            )
-        {
+        if identity.ticks.is_empty() || !identity.module(self.router, MODULE, op, false, false) {
             return false;
         }
         process::argv(&identity.pid)
@@ -149,7 +139,7 @@ impl Manager<'_> {
         if j["state"] != "starting" || j["scope"] != scope || j.opt("kind", "run") != kind(apply) {
             return error("unknown_job");
         }
-        let pid = process::foreground_pid(self.router, MODULE).to_string();
+        let pid = std::process::id().to_string();
         let Some(ticks) = process::ticks(&pid) else {
             return error("job_start_failed");
         };

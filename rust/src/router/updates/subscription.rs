@@ -42,7 +42,7 @@ pub(super) fn schedule(signature: &str) -> Result<()> {
     Ok(())
 }
 fn diagnostic(router: &Router, args: &[&str]) -> Command {
-    optional_module(router, "PROKOP_DIAGNOSTICS_UC", "diagnostics/runtime", args)
+    router.module("diagnostics/runtime", args)
 }
 fn signature(router: &Router, path: &str) -> String {
     if path.is_empty() {
@@ -305,22 +305,8 @@ impl Update<'_> {
 }
 
 fn helpers(router: &Router, start: bool) -> bool {
-    let priority = |op| {
-        silent(&mut optional_module(
-            router,
-            "PROKOP_PRIORITY_UC",
-            "singbox/priority",
-            &[op],
-        ))
-    };
-    let dns = |op| {
-        silent(&mut optional_module(
-            router,
-            "PROKOP_DNS_FAILOVER_UC",
-            "singbox/dns_failover",
-            &[op],
-        ))
-    };
+    let priority = |op| silent(&mut router.module("singbox/priority", &[op]));
+    let dns = |op| silent(&mut router.module("singbox/dns_failover", &[op]));
     if start {
         state(router, &["stop-requested"]) || priority("start-runtime") && dns("start-runtime")
     } else {
@@ -410,21 +396,11 @@ impl<'a> Stage<'a> {
         Err(failed())
     }
     fn hot(&self) -> bool {
-        if !silent(&mut optional_module(
-            self.router,
-            "PROKOP_PROVIDERS_UC",
-            PROVIDER,
-            &["requested"],
-        )) {
+        if !silent(&mut self.router.module(PROVIDER, &["requested"])) {
             return false;
         }
         helpers(self.router, false);
-        let status = execute(&mut optional_module(
-            self.router,
-            "PROKOP_PROVIDERS_UC",
-            PROVIDER,
-            &["hot-apply", &self.config.0],
-        ));
+        let status = execute(&mut self.router.module(PROVIDER, &["hot-apply", &self.config.0]));
         if !matches!(status, 0 | 3) {
             log("error","The previous provider files could not be put back; restarting sing-box with the updated subscriptions");
         }

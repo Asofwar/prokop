@@ -7,12 +7,11 @@ set -eu
 # restore installed itself may be released again, restoring the state from
 # before the call. A restore that wrote nothing is no restore event, unless it
 # leaves its own guard behind because the guard could not be removed (UC-022).
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
-SCRIPT="$LIB/config/snapshots.uc"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+LIB="$ROOT/rust/src/router"
+SCRIPT=config/snapshots
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
-REAL_UCODE="$(command -v ucode)"
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 
 # The replacement is written next to the configuration as
@@ -38,10 +37,11 @@ export STATE="$WORK/state"
 
 # Guard model (absent | valid) with the real contracts of the state query,
 # ensure (reuse valid, create absent) and remove.
-cat > "$WORK/bin/ucode" <<'STUB'
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat > "$WORK/bin/peer" <<'STUB'
 #!/bin/sh
-case "${3:-}" in
-  */nft/apply.uc)
+case "${2:-}" in
+  nft/apply)
     guard="$(cat "$STATE/guard")"
     echo "$4:$guard" >> "$STATE/events"
     case "$4" in
@@ -53,8 +53,8 @@ case "${3:-}" in
       remove-dpi-transition-guard) [ -z "${REMOVE_FAIL:-}" ] || exit 1; echo absent > "$STATE/guard"; exit 0 ;;
     esac
     exit 1 ;;
-  */config/validator.uc) echo validate >> "$STATE/events"; exit 0 ;;
-  */diagnostics/health.uc) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
+  config/validator) echo validate >> "$STATE/events"; exit 0 ;;
+  diagnostics/health) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
 esac
 exit 0
 STUB
@@ -63,17 +63,17 @@ cat > "$WORK/reload" <<'STUB'
 echo "reload:$*" >> "$STATE/events"
 exit 0
 STUB
-chmod +x "$WORK/bin/ucode" "$WORK/reload"
+chmod +x "$WORK/bin/peer" "$WORK/reload"
 
 config() { printf "config settings 'settings'\n option marker '%s'\n" "$1" > "$PROKOP_CONFIG_FILE"; }
 field() { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=r[process.argv[2]];console.log(v===undefined?"":v)' "$WORK/result.json" "$1"; }
 restore() { # restore <initial guard>
   echo "$1" > "$STATE/guard"; : > "$STATE/events"
-  PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" restore "$good_id" > "$WORK/result.json" || true
+  PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" restore "$good_id" > "$WORK/result.json" || true
 }
 
 config good
-good_id="$("$REAL_UCODE" -L "$LIB" "$SCRIPT" create manual | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
+good_id="$("$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
 [ -n "$good_id" ] || fail "fixture: target snapshot not created"
 config bad
 echo "stale" > "$PROKOP_SNAPSHOT_DIR/last-known-working"

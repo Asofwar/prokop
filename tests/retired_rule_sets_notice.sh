@@ -15,10 +15,10 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 export PROKOP_LIB
-MIGRATION="$PROKOP_LIB/config/migration.uc"
-HEALTH="$PROKOP_LIB/diagnostics/health.uc"
+MIGRATION=config/migration
+HEALTH=diagnostics/health
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR:?}"' EXIT
 
@@ -60,7 +60,7 @@ cat >"$WORK_DIR/fixture.json" <<JSON
 }
 JSON
 
-ucode -L "$PROKOP_LIB" "$MIGRATION" migrate-fixture "$WORK_DIR/fixture.json" >"$WORK_DIR/out.json"
+"$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate-fixture "$WORK_DIR/fixture.json" >"$WORK_DIR/out.json"
 
 # The dependency mirror is opt-in (fork_mirror_opt_in_v1): a kept rule set
 # that named the former mirror is read from its direct source.
@@ -103,7 +103,7 @@ run_migrate() {
   PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK_DIR/subscription-cache" \
   PROKOP_INTERNAL_CONFIG_TRIGGER_GUARD="$WORK_DIR/internal-config-change" \
   PROKOP_HISTORY_FILE="$WORK_DIR/history.jsonl" \
-    ucode -L "$PROKOP_LIB" "$MIGRATION" migrate
+    "$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate
 }
 run_migrate 2>"$WORK_DIR/migrate.err" || fail "runtime migration failed: $(cat "$WORK_DIR/migrate.err")"
 grep -Fxq "prokop.games.retired_rule_sets=cloudflare" "$WORK_DIR/uci.state" ||
@@ -114,7 +114,7 @@ grep -q "games.*cloudflare" "$WORK_DIR/migrate.err" ||
   fail "one config_migration event expected: $(cat "$WORK_DIR/history.jsonl" 2>/dev/null)"
 
 PROKOP_HISTORY_FILE="$WORK_DIR/history.jsonl" PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/runtime" \
-  ucode -L "$PROKOP_LIB" "$HEALTH" history >"$WORK_DIR/history.json"
+  "$PROKOP_RUST_CORE" router-v1 "$HEALTH" "$PROKOP_LIB" history >"$WORK_DIR/history.json"
 node - "$WORK_DIR/history.json" <<'NODE'
 const assert = require('node:assert/strict');
 const history = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));
@@ -134,10 +134,10 @@ run_migrate 2>/dev/null || fail "second runtime migration failed"
 
 # The history keeps only known notices of the expected shape.
 PROKOP_HISTORY_FILE="$WORK_DIR/bogus.jsonl" PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/runtime-bogus" \
-  ucode -L "$PROKOP_LIB" "$HEALTH" record config_migration success "" "" \
+  "$PROKOP_RUST_CORE" router-v1 "$HEALTH" "$PROKOP_LIB" record config_migration success "" "" \
   '{"notices":[{"code":"retired_rule_sets","section":"a b","values":["x"]},{"code":"nope","section":"r"},{"code":"retired_rule_sets","section":"r1","values":["ok_1","<b>","UPPER"],"replacements":["ok_1"],"extra":"x"}]}'
 PROKOP_HISTORY_FILE="$WORK_DIR/bogus.jsonl" PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/runtime-bogus" \
-  ucode -L "$PROKOP_LIB" "$HEALTH" history >"$WORK_DIR/bogus.json"
+  "$PROKOP_RUST_CORE" router-v1 "$HEALTH" "$PROKOP_LIB" history >"$WORK_DIR/bogus.json"
 node - "$WORK_DIR/bogus.json" <<'NODE'
 const assert = require('node:assert/strict');
 const history = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));

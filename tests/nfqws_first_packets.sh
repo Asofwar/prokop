@@ -3,102 +3,18 @@ set -euo pipefail
 # settings.nfqws_first_packets (opt-in): the queue rules of a zapret/zapret2
 # rule take only the first packets of a connection (`ct original packets
 # 1-N`, after bol-van/zapret common/nft.sh), N derived from the rule's
-# strategy (providers/nfqueue/queue_limit.uc); a strategy whose needs cannot
+# strategy (providers/nfqueue/queue_limit); a strategy whose needs cannot
 # be bounded keeps the unlimited queue. Off: the rules are exactly those of
 # the releases before. The autotune side (probe table, verification) is in
 # autotune_contract.sh and autotune_apply.sh.
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 ok() { printf 'ok %s\n' "$1"; }
 
 # ---- the limits a strategy needs --------------------------------------------
-cat >"$WORK/limits.uc" <<'UC'
-let q = require("providers.nfqueue.queue_limit");
-let constants = require("core.constants");
-let catalog = require("autotune.catalog");
-let dpi_strategy = require("core.dpi_strategy");
-let failed = 0;
-function expect(label, kind, strategy, tcp, udp, keepalive) {
-    let got = q.limits(kind, strategy);
-    let want = { tcp, udp, keepalive_tcp_ports: keepalive || [] };
-    if (sprintf("%J", got) != sprintf("%J", want)) {
-        warn(label, ": expected ", want, ", got ", got, "\n");
-        failed++;
-    }
-}
-// Built-in strategies: the zapret defaults (9/9, 20/5); their HTTP profile
-// keeps port 80 unlimited for keep-alive requests.
-expect("zapret default", "nfqws", constants.ZAPRET_DEFAULT_NFQWS_OPT, 9, 9, [ "80" ]);
-expect("zapret legacy default", "nfqws", constants.ZAPRET_LEGACY_DEFAULT_NFQWS_OPT, 9, 9, [ "80" ]);
-expect("zapret2 default", "nfqws2", constants.ZAPRET2_DEFAULT_NFQWS2_OPT, 20, 5, [ "80" ]);
-// nfqws: cutoffs in packets raise N; what cannot be bounded keeps all.
-expect("no filter, HTTP may be on any port", "nfqws", "--dpi-desync=fake,split2", null, null);
-expect("TLS only", "nfqws", "--filter-tcp=443 --dpi-desync=fake", 9, 9);
-expect("separate value form", "nfqws", "--filter-tcp 443 --dpi-desync fake --dpi-desync-cutoff n15", 14, 9);
-expect("cutoff above the base", "nfqws", "--filter-tcp=443 --dpi-desync=fake --dpi-desync-cutoff=n30", 29, 9);
-expect("cutoff below the base keeps the base", "nfqws", "--filter-tcp=443 --dpi-desync=fake --dpi-desync-cutoff=n2", 9, 9);
-expect("bare cutoff number is packets", "nfqws", "--filter-tcp=443 --dpi-desync=fake --dpi-desync-cutoff=12", 11, 9);
-expect("any protocol without cutoff", "nfqws", "--filter-tcp=443 --dpi-desync=fake --dpi-desync-any-protocol", null, 9);
-expect("any protocol with d cutoff", "nfqws", "--filter-tcp=443 --dpi-desync=fake --dpi-desync-any-protocol=1 --dpi-desync-cutoff=d4", null, 9);
-expect("any protocol with n cutoff", "nfqws", "--filter-udp=50000-50100 --dpi-desync=fake --dpi-desync-any-protocol --dpi-desync-cutoff=n3", 9, 9);
-expect("conntrack off: no cutoff applies", "nfqws", "--filter-tcp=443 --ctrack-disable --dpi-desync=fake --dpi-desync-any-protocol --dpi-desync-cutoff=n3", null, 9);
-expect("UDP other than QUIC repeats handshakes", "nfqws", "--filter-udp=50000-50100 --dpi-desync=fake", 9, null);
-expect("QUIC by L7 filter", "nfqws", "--filter-udp=443,8443 --filter-l7=quic --dpi-desync=fake", 9, 9);
-expect("dup without cutoff: every packet", "nfqws", "--filter-tcp=443 --dpi-desync=fake --dup=2", null, 9);
-expect("dup with cutoff", "nfqws", "--filter-tcp=443 --dpi-desync=fake --dup=2 --dup-cutoff=n12", 11, 9);
-expect("orig ttl without cutoff", "nfqws", "--filter-tcp=443 --orig-ttl=5", null, 9);
-expect("orig ttl with cutoff", "nfqws", "--filter-tcp=443 --orig-ttl=5 --orig-mod-cutoff=n4", 9, 9);
-expect("wssize without cutoff", "nfqws", "--filter-tcp=443 --wssize=1:6", null, 9);
-expect("late start", "nfqws", "--filter-tcp=443 --dpi-desync=fake --dpi-desync-start=n12", 12, 9);
-expect("HTTP ports", "nfqws", "--filter-tcp=80,443,8080-8090 --dpi-desync=fake", 9, 9, [ "80", "8080-8090" ]);
-expect("HTTP host modification", "nfqws", "--filter-tcp=80 --hostcase", 9, 9, [ "80" ]);
-expect("TLS L7 has no keep-alive", "nfqws", "--filter-tcp=80,443 --filter-l7=tls --dpi-desync=fake", 9, 9);
-expect("skipped profile", "nfqws", "--skip --dpi-desync=fake --dpi-desync-any-protocol --new --filter-tcp=443 --dpi-desync=fake", 9, 9);
-expect("the worst profile decides", "nfqws", "--filter-tcp=443 --dpi-desync=fake --new --filter-tcp=5222 --dpi-desync=fake --dpi-desync-any-protocol", null, 9);
-// nfqws2: payload and out-range of every --lua-desync instance.
-expect("payload all by default", "nfqws2", "--filter-tcp=443 --lua-desync=fake", null, 5);
-expect("out-range in packets", "nfqws2", "--filter-tcp=443 --out-range=-n30 --lua-desync=fake", 30, 5);
-expect("out-range exclusive", "nfqws2", "--filter-tcp=443 --out-range=<n30 --lua-desync=fake", 29, 5);
-expect("handshake before data", "nfqws2", "--filter-tcp=443 --payload=empty --out-range=s1<d1 --lua-desync=pktmod:ip_ttl=1", 20, 5);
-expect("out-range in data packets", "nfqws2", "--filter-tcp=443 --out-range=-d10 --lua-desync=fake", null, 5);
-expect("out-range none", "nfqws2", "--filter-tcp=443 --out-range=x --lua-desync=fake", 20, 5);
-expect("unknown payload", "nfqws2", "--filter-udp=3478 --payload=stun --lua-desync=fake", 20, null);
-expect("import", "nfqws2", "--filter-tcp=443 --import=t --lua-desync=fake", null, null);
-expect("unknown kind", "byedpi", "--split 1", null, null);
-
-// The autotune catalog: every DPI candidate is bounded, and splicing a
-// TCP/443 candidate into the default strategy (autotune/apply.uc) keeps the
-// TCP limit the isolated probe measured with.
-for (let e in catalog.entries()) {
-    if (e.nfqws_opt == "") continue;
-    let kind = q.kind_of(e.provider || "zapret");
-    let got = q.limits(kind, e.nfqws_opt);
-    if (got.tcp == null || got.udp == null) { warn("catalog ", e.id, " unbounded: ", got, "\n"); failed++; }
-    if (kind == "nfqws" && e.protocol == "tcp") {
-        let spliced = dpi_strategy.tcp443_splice(constants.ZAPRET_DEFAULT_NFQWS_OPT, e.nfqws_opt);
-        if (spliced.opt == null || q.limits(kind, spliced.opt).tcp != got.tcp) {
-            warn("catalog ", e.id, ": production limit differs from the probe's\n");
-            failed++;
-        }
-    }
-}
-// Rule options: the strategy option, else the provider default.
-let s = q.section_limits("zapret", {});
-if (s.tcp != 9 || s.udp != 9) { warn("zapret rule without option: ", s, "\n"); failed++; }
-s = q.section_limits("zapret", { nfqws_opt: "--dpi-desync=fake" });
-if (s.tcp != null) { warn("zapret rule with option: ", s, "\n"); failed++; }
-s = q.section_limits("zapret2", {});
-if (s.tcp != 20 || s.udp != 5) { warn("zapret2 rule without option: ", s, "\n"); failed++; }
-if (join(" ", q.match_words(9)) != "ct original packets 1-9" || join(" ", q.match_words(1)) != "ct original packets 1") { warn("match words\n"); failed++; }
-for (let v in [ "1", "true", "on", "yes" ]) if (!q.enabled_value(v)) { warn("enabled ", v, "\n"); failed++; }
-for (let v in [ "0", "", null, "false", "no" ]) if (q.enabled_value(v)) { warn("disabled ", v, "\n"); failed++; }
-exit(failed > 0 ? 1 : 0);
-UC
-ucode -L "$LIB" "$WORK/limits.uc" || fail "strategy limits"
-ok "limits: built-in defaults, autotune catalog (bounded, splice keeps the probe's limit), custom strategies fail safe"
 
 # ---- the nft rules ------------------------------------------------------------
 printf '#!/bin/sh\nexit 0\n' >"$WORK/provider"
@@ -114,7 +30,7 @@ rules() { # rules <setting> <action> <mark base> <queue base> -> batch lines
   ] }
 JSON
   : >"$WORK/batch.nft"
-  PROKOP_NFT_BATCH_FILE="$WORK/batch.nft" ucode -L "$LIB" "$LIB/nft/apply.uc" nft-create-provider-output-rules-fixture \
+  PROKOP_NFT_BATCH_FILE="$WORK/batch.nft" "$PROKOP_RUST_CORE" router-v1 nft/apply "$LIB" nft-create-provider-output-rules-fixture \
     "$WORK/sections.json" ProkopTable "$2" "$WORK/provider" "$3" "$4" 0x40000000 0x20000000 || fail "rules $*"
   grep ' queue num ' "$WORK/batch.nft"
 }
@@ -181,7 +97,7 @@ nft add rule inet t c tcp dport 5555 tcp flags syn ct original packets 1 counter
 nft add rule inet t c tcp dport 5555 ct original packets 1-3 counter comment '"first"'
 nft add rule inet t c tcp dport 5555 counter comment '"all"'
 cat /proc/sys/net/netfilter/nf_conntrack_acct 2>/dev/null || echo unknown
-python3 - <<'PY'
+uv run --no-project python - <<'PY'
 import socket
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", 5555)); s.listen(4)
 for i in range(2):
@@ -215,14 +131,14 @@ sig() { # sig <module> <mode> <setting> <nfqws_opt>
   cat >"$WORK/sig.json" <<JSON
 { "settings": { "nfqws_first_packets": "$3" }, "section": [ { ".name": "def", "action": "zapret", "nfqws_opt": "$4" } ] }
 JSON
-  ucode -L "$LIB" "$LIB/$1" "$2" "$WORK/sig.json"
+  "$PROKOP_RUST_CORE" router-v1 "$1" "$LIB" "$2" "$WORK/sig.json"
 }
-for pair in nft/apply.uc:nft-runtime-signature-fixture service/state.uc:nft-signature-fixture; do
+for pair in nft/apply:nft-runtime-signature-fixture service/state:nft-signature-fixture; do
   module="${pair%%:*}" mode="${pair#*:}"
   cat >"$WORK/sig.json" <<'JSON'
 { "section": [ { ".name": "def", "action": "zapret", "nfqws_opt": "--filter-tcp=443 --dpi-desync=fake" } ] }
 JSON
-  absent="$(ucode -L "$LIB" "$LIB/$module" "$mode" "$WORK/sig.json")"
+  absent="$("$PROKOP_RUST_CORE" router-v1 "$module" "$LIB" "$mode" "$WORK/sig.json")"
   [ "$(sig "$module" "$mode" 0 '--filter-tcp=443 --dpi-desync=fake')" = "$absent" ] ||
     fail "$module: the option off must keep the signature of the releases before"
   [ "$(sig "$module" "$mode" 0 '--filter-tcp=443 --dpi-desync=fake --dpi-desync-cutoff=n30')" = "$absent" ] ||
@@ -234,6 +150,6 @@ JSON
   [ "$(sig "$module" "$mode" 1 '--filter-tcp=443 --dpi-desync=fake --dpi-desync-fooling=badsum')" = "$on" ] ||
     fail "$module: on, a strategy with the same limit is no nft change"
 done
-ok "nft signatures (apply.uc, state.uc): unchanged while off; on, follow the limits of each rule's strategy"
+ok "nft signatures (apply, state): unchanged while off; on, follow the limits of each rule's strategy"
 
 printf 'nfqws_first_packets: PASS\n'

@@ -40,10 +40,10 @@ pub(super) fn base(
     dns_rules.extend([
         json!({"action":"reject","query_type":"HTTPS"}),
         json!({"action":"reject","domain_suffix":"use-application-dns.net"}),
-        json!({"action":"route","server":FAKE,"query_type":["A","AAAA"],"rewrite_ttl":ttl,"domain":["fakeip.podkop.fyi","ip.podkop.fyi"]}),
+        json!({"action":"route","server":FAKE,"query_type":["A","AAAA"],"rewrite_ttl":ttl,"domain":[FAKEIP_TEST_DOMAIN,IP_TEST_DOMAIN]}),
     ]);
     servers.push(
-        json!({"type":"fakeip","tag":FAKE,"inet4_range":"198.18.0.0/15","inet6_range":"fc00::/18"}),
+        json!({"type":"fakeip","tag":FAKE,"inet4_range":FAKEIP_IPV4,"inet6_range":FAKEIP_IPV6}),
     );
     let low = settings.s("tproxy_low_memory") == "1";
     let tproxy = |name: &str, listen: &str| {
@@ -109,7 +109,7 @@ pub(super) fn base(
     } else {
         MAIN
     };
-    let mut route = json!({"rules":routes,"rule_set":[],"final":"direct-out","auto_detect_interface":interface.is_empty()&&!mwan,"default_domain_resolver":resolver,"default_mark":134217728});
+    let mut route = json!({"rules":routes,"rule_set":[],"final":"direct-out","auto_detect_interface":interface.is_empty()&&!mwan,"default_domain_resolver":resolver,"default_mark":OUTBOUND_MARK});
     if !interface.is_empty() {
         set(&mut route, "default_interface", interface);
     }

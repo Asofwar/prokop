@@ -49,10 +49,7 @@ describe('componentActionFailureMessage (FE-15)', () => {
       "Not enough free space on the router's storage to install stable sing-box: 100 KiB available where 9000 KiB is needed",
       { component: 'sing_box' },
     ],
-    [
-      'Release package checksum mismatch for prokop_2.25.4.ipk',
-      { component: 'prokop' },
-    ],
+    ['Prokop bundle SHA-256 mismatch', { component: 'prokop' }],
     [
       'Stable sing-box package installation failed; previous sing-box variant was restored',
       { component: 'sing_box' },
@@ -88,25 +85,46 @@ describe('componentActionFailureMessage (FE-15)', () => {
     expect(text).not.toContain(message);
   });
 
-  it('keeps the values a user needs', () => {
-    expect(
-      componentActionFailureMessage(
-        {
-          error:
-            'Installed Prokop 2.25.3 is not published in this Prokop channel, so it cannot be staged for rollback; automatic upgrade refused. Run the one-line installer to switch this router to this fork: wget -qO- https://asofwar.github.io/prokop/install.sh | sh',
-        },
-        { component: 'prokop' },
-      ),
-    ).toContain('2.25.3');
-    expect(
-      componentActionFailureMessage(
-        {
-          error:
-            'Installed Prokop 2.25.3 is not published in this Prokop channel, so it cannot be staged for rollback; automatic upgrade refused. Run the one-line installer to switch this router to this fork: wget -qO- https://asofwar.github.io/prokop/install.sh | sh',
-        },
-        { component: 'prokop' },
-      ),
-    ).toContain('wget -qO- https://asofwar.github.io/prokop/install.sh | sh');
+  it.each([
+    [
+      'No verified prokop-3.0.0-dev.5-x86_64-ipk.tar.gz release bundle. The installation was not changed.',
+      'prokop-3.0.0-dev.5-x86_64-ipk.tar.gz',
+    ],
+    ['No compatible Prokop release', 'совместимых версий'],
+    ['Prokop bundle SHA-256 mismatch', 'контрольн'],
+    [
+      'Invalid or missing checksum for prokop-core_3.0.0~dev6-1_x86_64.ipk',
+      'контрольн',
+    ],
+    [
+      'Prokop upgrade failed. Previous release and configuration restored',
+      'Восстановлены',
+    ],
+    [
+      'Not enough free space in /tmp to upgrade Prokop: 107 KiB available where 5000 KiB is needed',
+      '107',
+    ],
+    [
+      'Not enough free space to upgrade Prokop: 200 KiB available where 300 KiB is needed',
+      '300',
+    ],
+    ['Prokop package-set preflight failed before stop', 'проверку'],
+    [
+      'Package-set recovery checksum mismatch. Recovery files retained',
+      'восстановления',
+    ],
+    [
+      'Package rollback failed. Recovery files retained in /etc/prokop/opkg-package-set-recovery',
+      'восстановления',
+    ],
+  ])('explains native failures for %s', (message, expected) => {
+    const text = componentActionFailureMessage(
+      { reason: 'failure', message },
+      { component: 'prokop' },
+    );
+    expect(text).not.toContain('UNTRANSLATED');
+    expect(text).toContain(expected);
+    expect(text).not.toContain('wget');
   });
 
   it('prefers the translated reason and still translates TorrServer', () => {

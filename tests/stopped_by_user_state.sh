@@ -9,9 +9,9 @@ set -euo pipefail
 # the service as "error" either way, so the Overview could not say "stopped
 # by the user" and a deliberate stop looked like a failure.
 #
-# Now service/ui.uc get-ui-state and diagnostics/runtime.uc get-status report
+# Now service/ui get-ui-state and diagnostics/runtime get-status report
 # stopped_by_user while the explicit stop holds the runtime down, and
-# diagnostics/health.uc reports the service as "stopped" (not "error") then.
+# diagnostics/health reports the service as "stopped" (not "error") then.
 # A restore recorded as not started (the runtime was not started) is no
 # failure either. A stop that Prokop made itself for a package or component
 # change (its source is recorded with the stop) is not the user's.
@@ -21,13 +21,13 @@ set -euo pipefail
 # "not_started", not "error"; a runtime that is down after an explicit start
 # is neither: it failed (D-15(a)).
 #
-# ui.uc, runtime.uc, state.uc and health.uc are real; nothing here runs a
+# ui, runtime, state and health are real; nothing here runs a
 # runtime, so it is down.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -74,18 +74,26 @@ done
 chmod +x "$WORK_DIR/bin/"*
 
 prokop_field() { # prokop_field <json file> <field>
-  ucode -e 'let v = json(require("fs").readfile(ARGV[0])); v = v.service ? v.service.prokop : v; print(v[ARGV[1]], "\n");' \
+  node -e '
+let v = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+v = v.service ? v.service.prokop : v;
+process.stdout.write([v[process.argv[2]], "\n"].join(""));
+' -- \
     "$1" "$2"
 }
-ui_state() { ucode -L "$LIB" "$LIB/service/ui.uc" get-ui-state >"$WORK_DIR/ui.json"; }
-get_status() { ucode -L "$LIB" "$LIB/diagnostics/runtime.uc" get-status >"$WORK_DIR/status.json"; }
+ui_state() { "$PROKOP_RUST_CORE" router-v1 service/ui "$LIB" get-ui-state >"$WORK_DIR/ui.json"; }
+get_status() { "$PROKOP_RUST_CORE" router-v1 diagnostics/runtime "$LIB" get-status >"$WORK_DIR/status.json"; }
 health() { # health <prokop object> [events]
   printf '{"ui":{"service":{"prokop":%s,"sing_box":{"running":0}}},"guard":false,"package_pending":false,"events":%s}\n' \
     "$1" "${2:-[]}" >"$WORK_DIR/fixture.json"
-  ucode -L "$LIB" "$LIB/diagnostics/health.uc" fixture "$WORK_DIR/fixture.json" >"$WORK_DIR/health.json"
+  "$PROKOP_RUST_CORE" router-v1 diagnostics/health "$LIB" fixture "$WORK_DIR/fixture.json" >"$WORK_DIR/health.json"
 }
 health_field() {
-  ucode -e 'let v = json(require("fs").readfile(ARGV[0])); for (let k in split(ARGV[1], ".")) v = v[k]; print(v, "\n");' \
+  node -e '
+let v = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+for (let k of process.argv[2].split(".")) v = v[k];
+process.stdout.write([v, "\n"].join(""));
+' -- \
     "$WORK_DIR/health.json" "$1"
 }
 
@@ -163,7 +171,7 @@ rm -f "$STOP_MARKER" "$START_RECORD"
 
 # 2c. Prokop's own stop for a component change (or a package upgrade that a
 #     component action runs) while that component action is still at work:
-#     its start is still to come (components/action.uc restarts Prokop when
+#     its start is still to come (components/action restarts Prokop when
 #     the change ends). The UI state says so ("restarting"), not a failure
 #     and not a plain stop; health calls it transitioning. Once the action
 #     ended without the start, it is a failure again. The user's stop during
@@ -227,7 +235,7 @@ health '{"running":0,"stopped_by_user":1}' '[{"kind":"reload","status":"failure"
 health '{"running":0,"stopped_by_user":1}' '[{"kind":"restore","status":"not_started","timestamp":42}]'
 [ "$(health_field recovery.last_event.status)" = not_started ] || fail "a not-started restore is not kept: $(cat "$WORK_DIR/health.json")"
 [ "$(health_field overall)" = stopped ] || fail "a not-started restore made health an error"
-ucode -L "$LIB" "$LIB/diagnostics/health.uc" record restore not_started || fail "a not-started restore cannot be recorded"
+"$PROKOP_RUST_CORE" router-v1 diagnostics/health "$LIB" record restore not_started || fail "a not-started restore cannot be recorded"
 grep -Eq '"status": *"not_started"' "$PROKOP_HISTORY_FILE" || fail "a not-started restore is not in the history"
 
 printf 'stopped by user state checks passed\n'

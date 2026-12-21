@@ -18,13 +18,13 @@ set -euo pipefail
 # one. Without a dnsmasq section there is nothing to forward: nothing is
 # written and nothing fails.
 #
-# Part 1 runs the real dns/apply.uc on the UCI fixture; part 2 on a dhcp file
+# Part 1 runs the real dns/apply on the UCI fixture; part 2 on a dhcp file
 # through the OpenWrt uci CLI (skipped without one: the test shim takes no
 # @type[n] references).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-APPLY="$LIB/dns/apply.uc"
+LIB="$ROOT_DIR/rust/src/router"
+APPLY=dns/apply
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -57,7 +57,7 @@ dns_apply() {
   if [ -x "${PROKOP_RUST_CORE:-}" ] && [ -x "$WORK/foreign-hook" ]; then
     native_race "$@"
   else
-    ucode -L "$LIB" "$APPLY" "$@" || STATUS=$?
+    "$PROKOP_RUST_CORE" router-v1 "$APPLY" "$LIB" "$@" || STATUS=$?
   fi
 }
 restarted() { grep -Fxq restart "$WORK/dnsmasq.log"; }
@@ -279,7 +279,7 @@ overlay() {
       dd if=/dev/zero of="$etc/fill" bs=1k 2>/dev/null || true
     fi
     status=0
-    ucode -L "$LIB" "$APPLY" "$@" || status=$?
+    "$PROKOP_RUST_CORE" router-v1 "$APPLY" "$LIB" "$@" || status=$?
     cp "$etc/dhcp" "$WORK/dhcp.after"
     exit "$status"
   ' sh "$WORK/etc" "$kind" "$mode" force >/dev/null 2>&1 && STATUS=0 || STATUS=$?
@@ -310,7 +310,7 @@ else
     unshare -rm sh -c '
       mount -t tmpfs -o size=16k tmpfs "$WORK/full-tmp" || exit 90
       dd if=/dev/zero of="$WORK/full-tmp/fill" bs=1k 2>/dev/null
-      TMPDIR="$WORK/full-tmp" ucode -L "$LIB" "$APPLY" "$1" force
+      TMPDIR="$WORK/full-tmp" "$PROKOP_RUST_CORE" router-v1 "$APPLY" "$LIB" "$1" force
     ' sh "$1" >/dev/null 2>&1 && STATUS=0 || STATUS=$?
     [ "$STATUS" != 90 ] || fail "could not mount the test filesystem"
   }

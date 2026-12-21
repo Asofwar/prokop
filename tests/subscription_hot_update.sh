@@ -3,7 +3,7 @@ set -eo pipefail
 
 # Issue #11: with settings.subscription_hot_update on and sing-box-extended
 # 2.7.3 or newer, the servers of subscription rules sit in provider files
-# that the running core reloads in place (singbox/providers.uc).
+# that the running core reloads in place (singbox/providers).
 #
 # 1. The generator names a rule's servers "<rule>/<name>" with the option on
 #    and a supporting core, and as before otherwise.
@@ -20,9 +20,9 @@ set -eo pipefail
 # "core" last loaded, and loads the current one only when told to.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-GENERATOR="$PROKOP_LIB/singbox/generator.uc"
-PROVIDERS="$PROKOP_LIB/singbox/providers.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+GENERATOR=singbox/generator
+PROVIDERS=singbox/providers
 WORK_DIR="$(mktemp -d)"
 EXTENDED="1.14.6-extended-2.7.4"
 
@@ -55,14 +55,21 @@ if [ ! -f "$loaded" ] || { [ -e "$CORE_TAKES" ] && ! cmp -s "$file" "$loaded"; }
   cp "$file" "$loaded"
   date +%s%N >"$loaded.at"
 fi
-ucode -e '
+node -e '
 let fs = require("fs");
-let rule = ARGV[0];
-let doc = json(fs.readfile(ARGV[1]));
-print(sprintf("%J", { type: "Proxy", vehicleType: "Local", name: rule,
-    proxies: map(doc.outbounds, o => ({ name: rule + "/" + o.tag, type: o.type })),
-    updatedAt: trim(fs.readfile(ARGV[1] + ".at")) }));
-' "$rule" "$loaded"
+let rule = process.argv[1];
+let doc = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+process.stdout.write([JSON.stringify({
+  type: "Proxy",
+  vehicleType: "Local",
+  name: rule,
+  proxies: doc.outbounds.map(o => ({
+    name: rule + "/" + o.tag,
+    type: o.type
+  })),
+  updatedAt: fs.readFileSync(process.argv[2] + ".at", "utf8").trim()
+})].join(""));
+' -- "$rule" "$loaded"
 SH
 chmod +x "$WORK_DIR/bin/"*
 
@@ -105,12 +112,14 @@ JSON
 }
 generate() {
   # $1: fixture, $2: output, $3: sing-box version
-  ucode -L "$PROKOP_LIB" "$GENERATOR" generate-config-fixture "$1" "$2" 127.0.0.1 0 1 "" "$3" >"$WORK_DIR/generate.log" 2>&1 ||
+  "$PROKOP_RUST_CORE" router-v1 "$GENERATOR" "$PROKOP_LIB" generate-config-fixture "$1" "$2" 127.0.0.1 0 1 "" "$3" >"$WORK_DIR/generate.log" 2>&1 ||
     fail "generation failed: $(cat "$WORK_DIR/generate.log")"
 }
 tags() {
-  ucode -e 'let c = json(require("fs").readfile(ARGV[0]));
-    print(join(",", map(filter(c.outbounds, o => index(["vless", "trojan"], o.type) >= 0), o => o.tag)), "\n");' "$1"
+  node -e '
+let c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+process.stdout.write([c.outbounds.filter(o => ["vless", "trojan"].indexOf(o.type) >= 0).map(o => o.tag).join(","), "\n"].join(""));
+' -- "$1"
 }
 
 fixture 1 "" >"$WORK_DIR/on.json"
@@ -131,39 +140,46 @@ generate "$WORK_DIR/on.json" "$WORK_DIR/upstream-config.json" "1.12.12"
 
 # --- 2. The conversion ---------------------------------------------------------
 
-convert() { ucode -L "$PROKOP_LIB" "$PROVIDERS" convert-fixture "$1" "${2:-vpn}"; }
+convert() { "$PROKOP_RUST_CORE" router-v1 "$PROVIDERS" "$PROKOP_LIB" convert-fixture "$1" "${2:-vpn}"; }
 
 generate "$WORK_DIR/filtered.json" "$WORK_DIR/filtered-config.json" "$EXTENDED"
 convert "$WORK_DIR/on-config.json" >"$WORK_DIR/on-converted.json"
 convert "$WORK_DIR/filtered-config.json" >"$WORK_DIR/filtered-converted.json"
-ucode -e '
+node -e '
 let fs = require("fs");
-function load(p) { return json(fs.readfile(p)); }
-function assert(c, m) { if (!c) die(m + "\n"); }
-function group(config, tag) { for (let o in config.outbounds) if (o.tag == tag) return o; return null; }
-
-let all = load(ARGV[0]);
+function load(p) {
+  return JSON.parse(fs.readFileSync(p, "utf8"));
+}
+function assert(c, m) {
+  if (!c) throw new Error(m + "\n");
+}
+function group(config, tag) {
+  for (let o of config.outbounds) if (o.tag == tag) return o;
+  return null;
+}
+let all = load(process.argv[1]);
 assert(all.converted === true, "a plain subscription rule was not converted: " + all.reason);
 let c = all.config;
-assert(length(filter(c.outbounds, o => index(o.tag, "vpn/") == 0)) == 0, "servers stayed in the configuration");
-assert(sprintf("%J", c.providers) == sprintf("%J", [ { type: "local", tag: "vpn", path: ARGV[2] + "/vpn.json" } ]),
-    "provider definition: " + sprintf("%J", c.providers));
-assert(sprintf("%J", map(all.providers.vpn, o => o.tag)) == sprintf("%J", [ "Riga 1", "Riga (2)", "Oslo" ]),
-    "provider servers keep their order under their names within the rule");
+assert(c.outbounds.filter(o => o.tag.indexOf("vpn/") == 0).length == 0, "servers stayed in the configuration");
+assert(JSON.stringify(c.providers) == JSON.stringify([{
+  type: "local",
+  tag: "vpn",
+  path: process.argv[3] + "/vpn.json"
+}]), "provider definition: " + JSON.stringify(c.providers));
+assert(JSON.stringify(all.providers.vpn.map(o => o.tag)) == JSON.stringify(["Riga 1", "Riga (2)", "Oslo"]), "provider servers keep their order under their names within the rule");
 let selector = group(c, "vpn-out");
 assert(selector.include == null, "a selector of every server needs no include regex");
-assert(sprintf("%J", selector.providers) == sprintf("%J", [ "vpn" ]) && length(selector.outbounds) == 0, "selector by provider");
+assert(JSON.stringify(selector.providers) == JSON.stringify(["vpn"]) && selector.outbounds.length == 0, "selector by provider");
 assert(selector.default == null, "the default that is the first server is the first member without it");
-
-let narrowed = load(ARGV[1]);
+let narrowed = load(process.argv[2]);
 assert(narrowed.converted === true, "a filtered URLTest rule was not converted: " + narrowed.reason);
 let urltest = group(narrowed.config, "vpn-urltest-out");
 assert(urltest.include == "^(?:vpn/Riga 1|vpn/Riga \\(2\\))$", "exact, escaped include regex: " + urltest.include);
-assert(length(urltest.outbounds) == 0, "urltest members come from the provider");
+assert(urltest.outbounds.length == 0, "urltest members come from the provider");
 let main = group(narrowed.config, "vpn-out");
 assert(main.default == "vpn-urltest-out", "a default that is no server stays");
-assert(sprintf("%J", main.outbounds) == sprintf("%J", [ "vpn-urltest-out" ]), "own members stay explicit");
-' "$WORK_DIR/on-converted.json" "$WORK_DIR/filtered-converted.json" "$PROKOP_SING_BOX_PROVIDER_DIR" ||
+assert(JSON.stringify(main.outbounds) == JSON.stringify(["vpn-urltest-out"]), "own members stay explicit");
+' -- "$WORK_DIR/on-converted.json" "$WORK_DIR/filtered-converted.json" "$PROKOP_SING_BOX_PROVIDER_DIR" ||
   fail "conversion of generated configurations"
 
 # Configurations the conversion must refuse.
@@ -171,7 +187,10 @@ refused() {
   # $1: description; $2: configuration JSON
   printf '%s\n' "$2" >"$WORK_DIR/case.json"
   convert "$WORK_DIR/case.json" >"$WORK_DIR/case-result.json"
-  ucode -e 'let r = json(require("fs").readfile(ARGV[0])); exit(r.converted === false && r.reason != "" ? 0 : 1);' \
+  node -e '
+let r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+process.exit(r.converted === false && r.reason != "" ? 0 : 1);
+' -- \
     "$WORK_DIR/case-result.json" || fail "$1 was converted: $(cat "$WORK_DIR/case-result.json")"
 }
 A='{"type":"socks","tag":"vpn/a","server":"192.0.2.1","server_port":1080}'
@@ -203,10 +222,10 @@ refused "a configuration without servers of the rule" \
 } >"$WORK_DIR/uci.state"
 export PROKOP_UCI_STATE_FILE="$WORK_DIR/uci.state"
 
-prepare() { ucode -L "$PROKOP_LIB" "$PROVIDERS" prepare-runtime "$WORK_DIR/config.json" "$1"; }
+prepare() { "$PROKOP_RUST_CORE" router-v1 "$PROVIDERS" "$PROKOP_LIB" prepare-runtime "$WORK_DIR/config.json" "$1"; }
 cp "$WORK_DIR/on-config.json" "$WORK_DIR/config.json"
 
-[ "$(ucode -L "$PROKOP_LIB" "$PROVIDERS" conffile "$WORK_DIR/config.json")" = "$PROKOP_SING_BOX_RUNTIME_CONFIG" ] ||
+[ "$("$PROKOP_RUST_CORE" router-v1 "$PROVIDERS" "$PROKOP_LIB" conffile "$WORK_DIR/config.json")" = "$PROKOP_SING_BOX_RUNTIME_CONFIG" ] ||
   fail "sing-box does not run the derived configuration with the option on"
 
 prepare "1.14.3-extended-2.7.2" || fail "prepare-runtime failed for an older core"
@@ -230,7 +249,7 @@ prepare "$EXTENDED" || fail "prepare-runtime failed again"
 
 # --- 4. hot-apply --------------------------------------------------------------
 
-hot_apply() { ucode -L "$PROKOP_LIB" "$PROVIDERS" hot-apply "$1" "$EXTENDED"; }
+hot_apply() { "$PROKOP_RUST_CORE" router-v1 "$PROVIDERS" "$PROKOP_LIB" hot-apply "$1" "$EXTENDED"; }
 provider_hash() { md5sum "$PROKOP_SING_BOX_PROVIDER_DIR/vpn.json" | cut -d' ' -f1; }
 runtime_hash() { md5sum "$PROKOP_SING_BOX_RUNTIME_CONFIG" | cut -d' ' -f1; }
 # The core loads the file sing-box started with.
@@ -291,7 +310,7 @@ status=0; hot_apply "$WORK_DIR/stage.json" || status=$?
 sed -i "s|^sing-box.main.conffile=.*|sing-box.main.conffile=$PROKOP_SING_BOX_RUNTIME_CONFIG|; s|^prokop.settings.subscription_hot_update=.*|prokop.settings.subscription_hot_update=0|" "$WORK_DIR/uci.state"
 status=0; hot_apply "$WORK_DIR/stage.json" || status=$?
 [ "$status" = 3 ] || fail "an update was applied in place with the option off (status $status)"
-[ "$(ucode -L "$PROKOP_LIB" "$PROVIDERS" conffile "$WORK_DIR/config.json")" = "$WORK_DIR/config.json" ] ||
+[ "$("$PROKOP_RUST_CORE" router-v1 "$PROVIDERS" "$PROKOP_LIB" conffile "$WORK_DIR/config.json")" = "$WORK_DIR/config.json" ] ||
   fail "sing-box does not run config.json with the option off"
 
 printf 'subscription_hot_update: PASS\n'

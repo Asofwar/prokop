@@ -231,7 +231,7 @@ pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
         "support-report" => return report::masked(router),
         "support-report-unredacted" => return report::support(router),
         _ => {
-            eprintln!("Usage: diagnostics/runtime.uc <operation> ...");
+            eprintln!("Usage: diagnostics/runtime <operation> ...");
             return Ok(1);
         }
     };

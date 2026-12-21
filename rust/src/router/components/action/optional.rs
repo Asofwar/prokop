@@ -101,7 +101,7 @@ impl Action<'_> {
     }
     pub(super) fn install_optional(&mut self) -> Outcome {
         let label = self.label().to_owned();
-        let releases = read("/etc/openwrt_release");
+        let releases = arch::system_release();
         let arches = self.arches(&releases);
         if arches.is_empty() {
             return Err("Failed to detect package architecture".into());

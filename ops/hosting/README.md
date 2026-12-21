@@ -1,108 +1,60 @@
-# Канал релизов Prokop на GitHub Pages
+# Статический канал Prokop 3.x
 
-Установщик и встроенное обновление форка читают статический канал
-`https://asofwar.github.io/prokop`. Его целиком собирает
-`ops/pages/build-site.py` из GitHub Releases репозитория `Asofwar/prokop`,
-а публикует workflow `.github/workflows/pages.yml`.
+[Build packages](../../.github/workflows/build.yml) формирует стабильный комплект после проверок Rust, сценариев роутера и LuCI. Версия обязана совпадать с `RELEASE_VERSION`. Публикация возможна для стабильного тега или при ручном запуске на `main` с включённым `publish_release`. Для ветки `prokop-3.0-rust` и тестовых тегов действует отдельный [Rust core](../../.github/workflows/rust-core.yml). Его артефакты не публикуются в стабильный канал.
 
-## Как появляется релиз
+## Файлы одного выпуска
 
-1. Тег `X.Y.Z` (строго три числа) запускает workflow **Build packages**: тесты,
-   сборка пакетов `ipk`/`apk`, GitHub Release с шестью пакетами, `install.sh`
-   из того же коммита и архивом `prokop-timeweb-X.Y.Z.tar.gz`.
-2. После успешного завершения **Build packages** запускается
-   **Publish release channel** (`pages.yml`, событие `workflow_run`). Он
-   скачивает пакеты последних 8 стабильных релизов, сверяет их с SHA-256,
-   который GitHub указывает для каждого файла, и заново раскладывает весь сайт.
-3. Если пакета не хватает или контрольная сумма не совпала в самом новом
-   релизе, сборка падает и на Pages остаётся предыдущая версия сайта:
-   частичный канал не публикуется. Такой же дефект в более старом релизе
-   только исключает этот релиз из канала (с предупреждением в логе), а его
-   место занимает следующий полный релиз.
+В каталоге `releases/<версия>/` размещаются восемь файлов.
 
-Канал можно пересобрать вручную: **Actions → Publish release channel → Run
-workflow** (только с ветки по умолчанию — так требует окружение
-`github-pages`).
+| Количество | Имя |
+|---|---|
+| 4 | `prokop-<версия>-<архитектура>-<ipk или apk>.tar.gz` |
+| 2 | `prokop-core-<версия>-<архитектура>` |
+| 1 | `install.sh` с контрольными суммами обоих бинарников |
+| 1 | `SHA256SUMS` для остальных семи файлов |
 
-## Прежний адрес канала
+Архитектуры имеют имена `x86_64` и `aarch64_cortex-a53`. Пакетный архив содержит четыре пакета и второй манифест SHA-256. В корне канала лежат `install.sh` из последней стабильной версии, `LATEST`, `updates/latest.json` и `updates/releases.json` с полем `format` равным 3. Файлы старых выпусков, перечисленных в каталоге, должны оставаться по прежним URL.
 
-До переименования репозиторий назывался `Asofwar/forkop`, а канал отвечал на
-`https://asofwar.github.io/forkop`. GitHub перенаправляет на новое имя ссылки
-на репозиторий, `git` и API, но не адреса Pages проектов, поэтому прежний
-адрес канала после переименования не работает. Роутеры с Forkop переходят на
-Prokop командой установки с новым адресом (см. «Переход с Forkop на Prokop» в
-`docs/fork-distribution.md`). Не создавайте новый репозиторий `forkop` в том
-же аккаунте: перенаправления со старого имени перестанут работать.
+## GitHub Pages
 
-## Структура канала
+[Сборщик](../pages/build-site.py) получает стабильные выпуски 3.x из GitHub Releases, проверяет размеры, контрольные суммы GitHub, внешний манифест и собирает сайт заново. Внутренние манифесты при установке проверяет ядро Rust. По умолчанию включаются до восьми полных выпусков. Ошибка загрузки или неполный последний выпуск останавливают публикацию. Если у более старой версии неполный или испорченный комплект, сборщик выводит предупреждение и пропускает её.
 
-```text
-https://asofwar.github.io/prokop/
-├── index.html               страница с командой установки
-├── install.sh               установщик из самого нового релиза
-├── LATEST                   номер самой новой версии
-├── updates/
-│   ├── latest.json          метаданные самой новой версии (sha256 пакетов)
-│   └── releases.json        каталог версий для выбора и отката в LuCI
-└── releases/
-    └── X.Y.Z/
-        ├── prokop_X.Y.Z.ipk
-        ├── luci-app-prokop_X.Y.Z.ipk
-        ├── luci-i18n-prokop-ru_X.Y.Z.ipk
-        ├── prokop_X.Y.Z.apk
-        ├── luci-app-prokop_X.Y.Z.apk
-        ├── luci-i18n-prokop-ru_X.Y.Z.apk
-        └── SHA256SUMS
+Для локальной подготовки после появления стабильной 3.x выполните из корня репозитория в Linux с Python 3.11+ и uv следующие команды. Они создают новый каталог без отправки файлов на сервер.
+
+```bash
+set -euo pipefail
+out=$(mktemp -d)
+uv run --no-project python ops/pages/build-site.py \
+    --repository Asofwar/prokop --base-url https://asofwar.github.io/prokop \
+    --output "$out/site" --limit 8
+version=$(cat "$out/site/LATEST")
+(cd "$out/site/releases/$version" && sha256sum -c SHA256SUMS)
+cmp "$out/site/install.sh" "$out/site/releases/$version/install.sh"
+jq -e '.format == 3 and (.releases | length > 0)' "$out/site/updates/releases.json"
 ```
 
-`latest.json` и `releases.json` имеют ровно тот формат, который пишут
-`prepare-release.sh` и `build-release-catalog.py`; ссылки на пакеты в них
-абсолютные и ведут внутрь `releases/X.Y.Z/`. В каталоге перечислены только
-версии, которые действительно лежат на сайте, поэтому откатиться можно на
-любую из последних 8.
+## Собственный сервер
 
-## Проверка после публикации
+[prepare-release.sh](prepare-release.sh) использует общий [генератор каталога](build-release-catalog.py). Укажите конечный HTTPS-адрес без завершающего слеша и новый выходной каталог. Для проверки отдельной версии без подключения к GitHub предусмотрен `PROKOP_RELEASE_CATALOG_OFFLINE=1`.
 
-- `https://asofwar.github.io/prokop/install.sh`
-- `https://asofwar.github.io/prokop/updates/latest.json`
-- `https://asofwar.github.io/prokop/updates/releases.json`
-- `https://asofwar.github.io/prokop/releases/X.Y.Z/SHA256SUMS`
-
-## Локальная сборка сайта
-
-```sh
-GITHUB_TOKEN=... python3 ops/pages/build-site.py --output /tmp/prokop-site
+```bash
+set -euo pipefail
+version=$(cat RELEASE_VERSION)
+out=$(mktemp -d)
+PROKOP_RELEASE_BASE_URL=https://example.org/prokop \
+PROKOP_RELEASE_CATALOG_OFFLINE=1 \
+    bash ops/hosting/prepare-release.sh "$version" \
+    "$PWD/rust/target/openwrt-$version/bundles" "$out"
+(cd "$out/prokop/releases/$version" && sha256sum -c SHA256SUMS)
+tar -tzf "$out/prokop-timeweb-$version.tar.gz"
 ```
 
-Параметры по умолчанию: репозиторий `Asofwar/prokop`
-(`--repository` или `PROKOP_RELEASE_REPO`), адрес канала
-`https://asofwar.github.io/prokop` (`--base-url` или
-`PROKOP_RELEASE_BASE_URL`), 8 последних релизов (`--limit`). Для проверки без
-сети есть `--releases-json FILE` и `--assets-dir DIR` (файлы
-`DIR/X.Y.Z/<имя>`), см. `tests/fork_pages_site.sh`.
+Архив содержит каталог `prokop/` с текущим выпуском. Загружайте пакеты прежде, чем менять указатели последней версии и каталог. Для индекса предыдущих версий сохраните их на сервере, отключите автономный режим и укажите `PROKOP_RELEASE_REPO`. Развёртывание сайта и [зеркало зависимостей](../mirror/README.md) настраиваются независимо.
 
-## Другой статический хостинг
+Проверки на локальных тестовых данных доступны без публикации.
 
-Тот же канал можно выложить на любой статический хостинг. Каждый релиз
-содержит архив `prokop-timeweb-X.Y.Z.tar.gz` (артефакт сборки
-`timeweb-files-X.Y.Z`), подготовленный `prepare-release.sh`; в CI он собирается
-для адреса `https://asofwar.github.io/prokop`. Для своего адреса подготовьте
-архив локально и распакуйте его в корень сайта так, чтобы получился каталог
-`prokop/`:
-
-```sh
-PROKOP_RELEASE_BASE_URL=https://example.com/prokop \
-  ./ops/hosting/prepare-release.sh X.Y.Z filtered-bin/release filtered-bin/hosting
+```bash
+bash tests/hosting_release_bundle.sh
+bash tests/fork_pages_site.sh
+bash tests/fork_pages_workflow.sh
 ```
-
-Каждый новый архив заменяет `install.sh`, `LATEST` и `updates/*.json`; старые
-каталоги `releases/` оставляйте — на них ссылается каталог для отката.
-Установщику адрес передаётся переменной окружения:
-
-```sh
-wget -qO- https://example.com/prokop/install.sh | PROKOP_RELEASE_BASE_URL=https://example.com/prokop sh
-```
-
-Встроенное обновление на роутере читает адрес по умолчанию
-`PROKOP_RELEASE_BASE_URL` из `prokop/files/usr/lib/core/constants.uc`; чтобы
-оно следовало за другим хостингом, этот адрес меняется в собранных пакетах.

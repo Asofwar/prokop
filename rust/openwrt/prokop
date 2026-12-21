@@ -1,2 +1,0 @@
-#!/bin/sh
-exec /usr/libexec/prokop-core cli "$@"

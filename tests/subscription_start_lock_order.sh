@@ -2,18 +2,18 @@
 set -euo pipefail
 
 # Lock order between reload.lock and subscription-update.lock (UC-054).
-# A start holds reload.lock (service/initd.uc) for the whole `prokop start`,
+# A start holds reload.lock (service/initd) for the whole `prokop start`,
 # and start_main takes subscription-update.lock inside it. A forced
-# subscription update (components/updates.uc) must take the two locks in the
+# subscription update (components/updates) must take the two locks in the
 # same order: otherwise an update that arrives while a start holds reload.lock
 # takes subscription-update.lock, waits for reload.lock, and the start waits
 # for subscription-update.lock in turn, both for up to 300 s.
 #
-# The start is the real init.d start_service and service/initd.uc; its
-# backend stands in for lifecycle.uc start_main and takes
-# subscription-update.lock through the real service/state.uc, as start_main
+# The start is the real init.d start_service and service/initd; its
+# backend stands in for lifecycle start_main and takes
+# subscription-update.lock through the real service/state, as start_main
 # does. The update is the real subscription update with a stubbed cache
-# request; its locks go through the real service/state.uc as well. Each actor
+# request; its locks go through the real service/state as well. Each actor
 # runs in its own process group under a deadline, so a deadlock fails the
 # test within seconds instead of hanging it. Both orders are checked: the
 # update arriving while the start holds reload.lock, and the start arriving
@@ -22,7 +22,7 @@ set -euo pipefail
 # (fd 1000 open), whose worker holds reload.lock itself (UC-010).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REAL_LIB="$ROOT_DIR/prokop/files/usr/lib"
+REAL_LIB="$ROOT_DIR/rust/src/router"
 REAL_INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
@@ -72,13 +72,13 @@ export A_OWNER_FILE="$WORK_DIR/a.owner"
 printf '#!/bin/sh\nexit 0\n' >"$WORK_DIR/bin/logger"
 printf '#!/bin/sh\nexit 0\n' >"$WORK_DIR/bin/no-init"
 
-# The start's backend: `prokop start` under the reload.lock that initd.uc
-# holds. Like lifecycle.uc start_main it waits for subscription-update.lock
+# The start's backend: `prokop start` under the reload.lock that initd
+# holds. Like lifecycle start_main it waits for subscription-update.lock
 # (300 s) with its own live pid as the owner.
 cat >"$WORK_DIR/bin/prokop" <<'SH'
 #!/bin/sh
 ev() { printf '%s\n' "$1" >>"$EVENTS"; }
-state() { ucode -L "$REAL_LIB" "$REAL_LIB/service/state.uc" "$@"; }
+state() { "$PROKOP_RUST_CORE" router-v1 service/state "$REAL_LIB" "$@"; }
 case "$1" in
   start)
     state runtime-dir-lock-owner "$RELOAD_LOCK" >"$A_OWNER_FILE"
@@ -121,8 +121,8 @@ fi
 initscript="$REAL_INITD"
 # shellcheck disable=SC1090
 . "$REAL_INITD"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 PROKOP_LIB="$TEST_LIB"
-PROKOP_INITD_UC="$TEST_LIB/service/initd.uc"
 case "$action" in
   start) start_service "$@" ;;
   reload) reload_service "$@" ;;
@@ -130,47 +130,8 @@ case "$action" in
 esac
 SH
 
-# The update's lock calls go to the real service/state.uc; each call is
+# The update's lock calls go to the real service/state; each call is
 # recorded around it so the test can see who held which lock when.
-cat >"$WORK_DIR/fake-lib/service/state.uc" <<'UC'
-let fs = require("fs");
-function q(value) { return "'" + replace("" + value, /'/g, "'\\''") + "'"; }
-function ev(line) { system("printf '%s\\n' " + q(line) + " >> " + q(getenv("EVENTS"))); }
-let mode = "" + (ARGV[0] ?? "");
-let lock = "" + (ARGV[1] ?? "");
-let name = lock == getenv("RELOAD_LOCK") ? "reload" : lock == getenv("SUB_LOCK") ? "sub" : lock;
-let tracked = index(mode, "runtime-dir-lock") >= 0;
-let command = "ucode -L " + q(getenv("REAL_LIB")) + " " + q(getenv("REAL_LIB") + "/service/state.uc");
-for (let arg in ARGV)
-    command += " " + q(arg);
-if (tracked)
-    ev("B call " + mode + " " + name);
-let status = system(command);
-if (tracked && index(mode, "acquire") == 0)
-    ev("B " + mode + " " + name + " rc=" + status);
-exit(status);
-UC
-
-# The cache request holds the update inside its locked region until B_GATE
-# exists, then reports an unchanged cache so no runtime transition follows.
-cat >"$WORK_DIR/fake-lib/subscription/cache.uc" <<'UC'
-let fs = require("fs");
-function q(value) { return "'" + replace("" + value, /'/g, "'\\''") + "'"; }
-function ev(line) { system("printf '%s\\n' " + q(line) + " >> " + q(getenv("EVENTS"))); }
-let mode = "" + (ARGV[0] ?? "");
-if (mode == "ensure-runtime-dirs")
-    exit(0);
-if (mode == "update-request") {
-    ev("B update begin");
-    let gate = getenv("B_GATE") || "";
-    for (let n = 0; gate != "" && fs.stat(gate) == null && n < 600; n++)
-        system("sleep 0.05");
-    ev("B update end");
-    print("0 0 1 0\n");
-    exit(0);
-}
-exit(64);
-UC
 chmod +x "$WORK_DIR/bin/prokop" "$WORK_DIR/bin/logger" "$WORK_DIR/bin/no-init" "$WORK_DIR/rc"
 
 A_PID=""
@@ -207,8 +168,8 @@ start_done() {
 }
 
 launch_update() {
-  start_actor env PROKOP_LIB="$WORK_DIR/fake-lib" B_GATE="${B_GATE:-}" \
-    ucode -L "$REAL_LIB" "$REAL_LIB/components/updates.uc" subscription-update >"$WORK_DIR/b.out" 2>&1
+  start_actor env PROKOP_TEST_DRIVER="$ROOT_DIR/tests/helpers/subscription_lock_peer.sh" B_GATE="${B_GATE:-}" \
+    "$PROKOP_RUST_CORE" router-v1 components/updates "$REAL_LIB" subscription-update >"$WORK_DIR/b.out" 2>&1
   B_PID="$LAST_ACTOR"
 }
 

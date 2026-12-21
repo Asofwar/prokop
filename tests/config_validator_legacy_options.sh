@@ -12,11 +12,11 @@ set -euo pipefail
 # - local_domain_lists, local_subnet_lists, subnet, subnet_text: the generator
 #   refuses the rule ("unsupported matcher"); the validator refuses it too.
 # - Text mode (<key>_text_mode, conditions_text_mode): domains are read from
-#   the *_text options and the lists are ignored, as routing/rule_conditions.uc
+#   the *_text options and the lists are ignored, as routing/rule_conditions
 #   reads them for the generator.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 
@@ -43,12 +43,12 @@ rule() {
 
 generator_accepts() {
   mkdir -p "$WORK/$1.out.section-cache"
-  TMP_SUBSCRIPTION_FOLDER="$WORK/subs" ucode -L "$LIB" "$LIB/singbox/generator.uc" \
+  TMP_SUBSCRIPTION_FOLDER="$WORK/subs" "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" \
     generate-config-fixture "$WORK/$1.json" "$WORK/$1.out" 127.0.0.1 0 >/dev/null 2>"$WORK/$1.gen"
 }
 
 validator_accepts() {
-  PROKOP_LIB="$LIB" ucode -L "$LIB" "$LIB/config/validator.uc" \
+  PROKOP_LIB="$LIB" "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" \
     validate-runtime-fixture "$WORK/$1.json" '{}' >"$WORK/$1.val" 2>&1
 }
 

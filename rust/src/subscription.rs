@@ -184,7 +184,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn numbers_follow_ucode_runtime_precision() {
+    fn numbers_follow_wire_precision() {
         for (v, expected) in [
             (0.1, "0.1"),
             (-0.0, "-0.0"),

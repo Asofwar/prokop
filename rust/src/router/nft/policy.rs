@@ -38,7 +38,7 @@ pub(in crate::router) fn condition(raw: &Value, key: &str, kind: &str) -> String
     ])
 }
 
-pub(super) struct Rule<'a> {
+pub(in crate::router) struct Rule<'a> {
     pub raw: &'a Value,
     pub data: &'a Value,
     pub prefix: String,

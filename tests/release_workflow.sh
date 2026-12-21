@@ -12,7 +12,7 @@ fi
 grep -Fq 'uses: softprops/action-gh-release@v2.4.0' "$workflow"
 grep -Fq './ops/hosting/prepare-release.sh "$VERSION"' "$workflow"
 grep -Fq 'name: timeweb-files-${{ needs.preparation.outputs.version }}' "$workflow"
-grep -Fq './filtered-bin/release/*.*' "$workflow"
+grep -Fq './filtered-bin/release/*' "$workflow"
 grep -Fq './filtered-bin/hosting/*.tar.gz' "$workflow"
 grep -Fq 'elif [ -f "docs/releases/$VERSION.md" ]; then' "$workflow"
 grep -Fq 'RAW_RELEASE_NOTES="$(cat "docs/releases/$VERSION.md")"' "$workflow"
@@ -23,8 +23,10 @@ grep -Fq 'PROKOP_RELEASE_REPO: ${{ github.repository }}' "$workflow"
 grep -Fq 'GITHUB_TOKEN: ${{ github.token }}' "$workflow"
 # Every release carries the installer of its own commit, which the GitHub
 # Releases one-liner and the Pages channel serve.
-grep -Fq 'ref: ${{ needs.preparation.outputs.commitish }}' "$workflow"
-grep -Fxq '            ./install.sh' "$workflow"
+grep -Fq 'target_commitish: ${{ needs.preparation.outputs.commitish }}' "$workflow"
+grep -Fq 'mv filtered-bin/set/bundles filtered-bin/release' "$workflow"
+grep -Fq 'name: prokop-core-linux-musl' "$workflow"
+! grep -Fxq '            ./install.sh' "$workflow" || exit 1
 grep -Fq 'fail_on_unmatched_files: true' "$workflow"
 # Pages deploys only from the default branch; tag runs must not try.
 if grep -Fq -e 'deploy-pages' -e 'github-pages' "$workflow"; then
@@ -50,15 +52,14 @@ if grep -Fq 'contents: write' "$preview" ||
 fi
 grep -Fq 'bash rust/package.sh "$GITHUB_REF_NAME"' "$preview"
 grep -Fq 'uses: ./.github/workflows/frontend-ci.yml' "$preview"
-grep -Fq 'check_rust: true' "$preview"
+grep -Fq 'uses: ./.github/workflows/backend-ci.yml' "$preview"
 
 # Reject mismatched tags before reading any binary or downloading an SDK.
 rc=0
 bash "$root/rust/package.sh" 0.0.0-dev.0 >/dev/null 2>&1 || rc=$?
 [[ $rc == 2 ]] || { echo "wrong preview tag accepted or checked too late" >&2; exit 1; }
-if bash "$root/build.sh" --check-version 3.0.0-dev.3 >/dev/null 2>&1; then
-  echo "the stable version validator accepted a development build" >&2
-  exit 1
-fi
+# build.sh supports both release channels. Only stable tags can publish.
+grep -Fq '^3\.[0-9]+\.[0-9]+$' "$workflow"
+grep -Fq '$(cat RELEASE_VERSION)' "$workflow"
 
 printf 'release workflow checks passed\n'

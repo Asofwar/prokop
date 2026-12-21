@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Package hooks and the policy routing table after a migration from the
-# product before the rename (core/legacy_forkop.uc). Its "105 forkop"
+# product before the rename (core/legacy_forkop). Its "105 forkop"
 # rt_tables entry names the table id Prokop uses, so `ip rule` would show
 # Prokop's rule under the old name and Prokop would never find it: it goes
 # once the old package is gone, and Prokop's entry comes first while it is
@@ -11,9 +11,9 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-PACKAGE_UC="$LIB/service/package.uc"
-NFT_UC="$LIB/nft/apply.uc"
+LIB="$ROOT_DIR/rust/src/router"
+PACKAGE_MODULE=service/package
+NFT_MODULE=nft/apply
 WORK_DIR="$(mktemp -d)"
 LEGACY_ROOT="$WORK_DIR/legacy-root"
 
@@ -77,7 +77,7 @@ rt_tables() {
 }
 
 route_rule() {
-  ucode -L "$LIB" "$NFT_UC" ensure-tproxy-route-rule prokop 0x00100000 "$RT_TABLES" >/dev/null 2>&1
+  "$PROKOP_RUST_CORE" router-v1 "$NFT_MODULE" "$LIB" ensure-tproxy-route-rule prokop 0x00100000 "$RT_TABLES" >/dev/null 2>&1
 }
 
 # 1. A Prokop start next to the stopped, still installed old package: Prokop's
@@ -111,12 +111,12 @@ route_rule || fail "route rule setup over both entries failed"
 # 3. Prokop's removal strips the old entry only once the old package is gone.
 legacy_installed
 rt_tables '105 prokop' '105 forkop'
-PROKOP_PACKAGE_TEST_MODE=1 ucode -L "$LIB" "$PACKAGE_UC" prerm remove || fail "prerm next to the old package failed"
+PROKOP_PACKAGE_TEST_MODE=1 "$PROKOP_RUST_CORE" router-v1 "$PACKAGE_MODULE" "$LIB" prerm remove || fail "prerm next to the old package failed"
 grep -Fxq '105 forkop' "$RT_TABLES" || fail "a rolled-back migration must keep the old package's entry"
 if grep -Fq '105 prokop' "$RT_TABLES"; then fail "prerm must remove Prokop's entry"; fi
 legacy_removed
 rt_tables '105 prokop' '105 forkop'
-PROKOP_PACKAGE_TEST_MODE=1 ucode -L "$LIB" "$PACKAGE_UC" prerm remove || fail "prerm failed"
+PROKOP_PACKAGE_TEST_MODE=1 "$PROKOP_RUST_CORE" router-v1 "$PACKAGE_MODULE" "$LIB" prerm remove || fail "prerm failed"
 if grep -q '^105 ' "$RT_TABLES"; then fail "prerm must strip the leftover old entry"; fi
 grep -Fxq '200 custom' "$RT_TABLES" || fail "prerm must keep unrelated entries"
 
@@ -137,10 +137,10 @@ prerm_sing_box() {
   printf 'prokop.settings=settings\nprokop.settings.dont_touch_dhcp=1\n' >"$PROKOP_UCI_STATE_FILE"
   rt_tables
   PROKOP_INIT="$WORK_DIR/missing-init" PROKOP_BIN="$WORK_DIR/missing-bin" \
-  PROKOP_KILLSWITCH_UC="$WORK_DIR/missing-killswitch.uc" PROKOP_DNS_APPLY_UC="$WORK_DIR/missing-dns.uc" \
+  PROKOP_KILLSWITCH_MODULE="$WORK_DIR/missing-killswitch" PROKOP_DNS_APPLY_MODULE="$WORK_DIR/missing-dns" \
   PROKOP_SING_BOX_INIT="$WORK_DIR/sb/init" PROKOP_SING_BOX_BIN="$WORK_DIR/sb/sing-box" \
   PROKOP_SING_BOX_CRONET="$WORK_DIR/sb/libcronet.so" \
-    ucode -L "$LIB" "$PACKAGE_UC" prerm "${1:-remove}" || fail "prerm with a managed sing-box failed"
+    "$PROKOP_RUST_CORE" router-v1 "$PACKAGE_MODULE" "$LIB" prerm "${1:-remove}" || fail "prerm with a managed sing-box failed"
 }
 legacy_installed
 managed_sing_box 'Forkop managed sing-box service for binary variants'
@@ -173,7 +173,7 @@ guard_leftovers() {
   : >"$WORK_DIR/commands.log"
 }
 legacy_cleanup() {
-  PROKOP_LEGACY_GUARD_ROOT="$WORK_DIR/guard" ucode -L "$LIB" "$PACKAGE_UC" legacy-cleanup || fail "legacy cleanup failed"
+  PROKOP_LEGACY_GUARD_ROOT="$WORK_DIR/guard" "$PROKOP_RUST_CORE" router-v1 "$PACKAGE_MODULE" "$LIB" legacy-cleanup || fail "legacy cleanup failed"
 }
 legacy_installed
 guard_leftovers
@@ -189,6 +189,6 @@ legacy_cleanup
   fail "the guard leftovers must be cleaned once the old package is gone"
 grep -Fq 'ubus call service delete { "name": "forkop-guard" }' "$WORK_DIR/commands.log" || fail "the guard service must be deleted"
 if grep -q 'forkop' "$RT_TABLES"; then fail "the old entry must go once its package is gone"; fi
-grep -Fq 'legacy_cleanup();' "$PACKAGE_UC" || fail "postinst must run the legacy cleanup"
+grep -Fq 'self.legacy_cleanup();' "$LIB/package/restore.rs" || fail "postinst must run the legacy cleanup"
 
 printf 'prokop_from_forkop_runtime_package: PASS\n'

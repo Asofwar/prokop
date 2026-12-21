@@ -17,13 +17,13 @@ set -euo pipefail
 #    replayed under the lock as final, and the forced update failed although
 #    the proxy was back up by then.
 #
-# The update is the real components/updates.uc with the real
-# subscription/cache.uc and service/state.uc. sing-box is a copied sleep
+# The update is the real components/updates with the real
+# subscription/cache and service/state. sing-box is a copied sleep
 # that a ubus stand-in reports as the running service; curl is a
 # stand-in that records its proxy and who holds reload.lock.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -77,7 +77,7 @@ SH
 # $PROXY_FAILING exists (sing-box is being restarted).
 cat >"$WORK_DIR/bin/curl" <<'SH'
 #!/bin/sh
-owner="$(ucode -L "$TEST_LIB" "$TEST_LIB/service/state.uc" runtime-dir-lock-owner "$RELOAD_LOCK" 2>/dev/null || true)"
+owner="$("$PROKOP_RUST_CORE" router-v1 service/state "$TEST_LIB" runtime-dir-lock-owner "$RELOAD_LOCK" 2>/dev/null || true)"
 if [ -z "$owner" ]; then held=free; elif [ "$owner" = "$HOLDER_PID" ]; then held=holder; else held=update; fi
 output=""
 headers=""
@@ -107,7 +107,7 @@ printf '#!/bin/sh\nexit 0\n' >"$WORK_DIR/bin/logger"
 printf '#!/bin/sh\nexit 1\n' >"$WORK_DIR/bin/nft"
 chmod +x "$WORK_DIR/bin/"*
 
-state() { ucode -L "$LIB" "$LIB/service/state.uc" "$@"; }
+state() { "$PROKOP_RUST_CORE" router-v1 service/state "$LIB" "$@"; }
 cached_host() { grep -o '@[a-z0-9]*\.example\.com' "$SUBS/alpha-subscription-1.json" 2>/dev/null | head -n 1 || true; }
 
 # start_case: a forced update of rule alpha, whose source downloads through
@@ -149,7 +149,7 @@ UCI
     PROKOP_HISTORY_FILE="$WORK_DIR/history.jsonl" \
     SB_VARIANT_STATE_FILE="$WORK_DIR/sing-box-variant" \
     SB_VERSION_STATE_FILE="$WORK_DIR/sing-box-version" \
-    ucode -L "$LIB" "$LIB/components/updates.uc" subscription-update alpha >"$WORK_DIR/update.log" 2>&1 &
+    "$PROKOP_RUST_CORE" router-v1 components/updates "$LIB" subscription-update alpha >"$WORK_DIR/update.log" 2>&1 &
   UPDATE=$!
   pids+=("$UPDATE")
 }

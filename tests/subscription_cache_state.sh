@@ -2,8 +2,8 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CACHE_UC="$ROOT_DIR/prokop/files/usr/lib/subscription/cache.uc"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+CACHE_MODULE=subscription/cache
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -16,8 +16,6 @@ fail() {
   exit 1
 }
 
-# shellcheck source=tests/helpers/source_checks.sh
-source "$ROOT_DIR/tests/helpers/source_checks.sh"
 
 assert_eq() {
   local expected="$1"
@@ -27,28 +25,28 @@ assert_eq() {
   [ "$actual" = "$expected" ] || fail "$label: expected '$expected', got '$actual'"
 }
 
-cache_ucode() {
-  ucode -L "$PROKOP_LIB" "$CACHE_UC" "$@"
+cache_worker() {
+  "$PROKOP_RUST_CORE" router-v1 "$CACHE_MODULE" "$PROKOP_LIB" "$@"
 }
 
 assert_eq "first second" \
-  "$(cache_ucode append-state-list-once "first" second)" \
+  "$(cache_worker append-state-list-once "first" second)" \
   "append new state item"
 assert_eq "first second" \
-  "$(cache_ucode append-state-list-once "first second" second)" \
+  "$(cache_worker append-state-list-once "first second" second)" \
   "do not append duplicate state item"
 assert_eq "first second" \
-  "$(cache_ucode append-state-list-once " first second " "")" \
+  "$(cache_worker append-state-list-once " first second " "")" \
   "empty state item keeps normalized list"
 
-cache_ucode state-list-contains "first second" second >/dev/null ||
+cache_worker state-list-contains "first second" second >/dev/null ||
   fail "state list should contain second"
-if cache_ucode state-list-contains "first second" third >/dev/null 2>&1; then
+if cache_worker state-list-contains "first second" third >/dev/null 2>&1; then
   fail "state list should not contain third"
 fi
 
-SUBSCRIPTION_RUNTIME_SH="$ROOT_DIR/prokop/files/usr/lib/subscription_runtime.sh"
-UPDATES_RUNTIME_SH="$ROOT_DIR/prokop/files/usr/lib/updates_runtime.sh"
+SUBSCRIPTION_RUNTIME_SH="$ROOT_DIR/subscription_runtime.sh"
+UPDATES_RUNTIME_SH="$ROOT_DIR/updates_runtime.sh"
 
 [ ! -e "$SUBSCRIPTION_RUNTIME_SH" ] ||
   fail "subscription_runtime.sh shell owner must be removed"
@@ -59,55 +57,16 @@ if grep -R -n "subscription_runtime.sh" "$ROOT_DIR/prokop/files" >/dev/null 2>&1
   fail "runtime files must not reference subscription_runtime.sh"
 fi
 
-subscription_runtime_shell_symbols='subscription_runtime_|prepare_subscription_caches_for_startup|prepare_subscription_caches_for_runtime_generation|run_deferred_subscription_bootstrap|stop_deferred_subscription_bootstrap_retry_worker'
-source_refute_shell "subscription_runtime shell symbols must not remain in runtime shell" \
-  -E "$subscription_runtime_shell_symbols" "$ROOT_DIR/prokop/files/usr/bin/prokop" "$ROOT_DIR/prokop/files/usr/lib"
-
-source_refute_shell "subscription metadata path helpers must be owned by subscription/cache.uc" \
-  -E 'get_subscription_metadata_path|get_outbound_metadata_path' "$ROOT_DIR/prokop/files/usr/bin/prokop" "$ROOT_DIR/prokop/files/usr/lib"
-
-if grep -n -E 'require\("uci"\)\.cursor|uci -q' "$CACHE_UC" >/dev/null 2>&1; then
-  fail "subscription/cache.uc must use core.uci instead of owning direct UCI cursor or CLI calls"
-fi
-
-source_refute_text "subscription cache replacement must keep the current file until atomic rename succeeds" \
-  -F 'unlink_path(target)' "$(source_function "$CACHE_UC" move_file)"
-if grep -Fq 'remove-legacy-server-country-cache' "$CACHE_UC"; then
-  fail "subscription/cache.uc must not expose the migrated legacy cache cleanup"
-fi
-
-grep -q 'mode == "ensure-runtime-dirs"' "$CACHE_UC" ||
-  fail "subscription/cache.uc must expose ensure-runtime-dirs owner mode"
-grep -q 'mode == "ensure-runtime-cache-format"' "$CACHE_UC" ||
-  fail "subscription/cache.uc must expose ensure-runtime-cache-format owner mode"
-grep -q 'mode == "prepare-caches"' "$CACHE_UC" ||
-  fail "subscription/cache.uc must expose prepare-caches owner mode"
-grep -q 'mode == "update-source"' "$CACHE_UC" ||
-  fail "subscription/cache.uc must expose update-source owner mode"
-grep -q 'mode == "update-request"' "$CACHE_UC" ||
-  fail "subscription/cache.uc must expose update-request owner mode"
-grep -q 'mode == "update-section"' "$CACHE_UC" ||
-  fail "subscription/cache.uc must expose update-section owner mode"
-grep -q 'mode == "section-is-subscription-proxy"' "$CACHE_UC" ||
-  fail "subscription/cache.uc must expose subscription proxy predicate mode"
-grep -q 'mode == "subscription-metadata-path"' "$CACHE_UC" ||
-  fail "subscription/cache.uc must expose subscription metadata path mode"
-grep -q 'mode == "outbound-metadata-path"' "$CACHE_UC" ||
-  fail "subscription/cache.uc must expose outbound metadata path mode"
-grep -q 'mode == "run-deferred-bootstrap"' "$CACHE_UC" ||
-  fail "subscription/cache.uc must expose deferred bootstrap owner mode"
-grep -q 'mode == "stop-deferred-bootstrap-worker"' "$CACHE_UC" ||
-  fail "subscription/cache.uc must expose deferred worker stop owner mode"
 assert_eq "proxy-subscription-2" \
-  "$(cache_ucode source-id proxy 2)" \
+  "$(cache_worker source-id proxy 2)" \
   "source id mode"
 assert_eq "/var/run/prokop/subscription-metadata/proxy.json" \
-  "$(cache_ucode subscription-metadata-path proxy)" \
+  "$(cache_worker subscription-metadata-path proxy)" \
   "subscription metadata path mode"
 assert_eq "/var/run/prokop/outbound-metadata/proxy.json" \
-  "$(cache_ucode outbound-metadata-path proxy)" \
+  "$(cache_worker outbound-metadata-path proxy)" \
   "outbound metadata path mode"
-if cache_ucode subscription-metadata-path '../bad' >/dev/null 2>&1; then
+if cache_worker subscription-metadata-path '../bad' >/dev/null 2>&1; then
   fail "subscription metadata path mode should reject unsafe section names"
 fi
 
@@ -123,13 +82,13 @@ cat >"$WORK_DIR/normalized-subscription.json" <<'JSON'
 }
 JSON
 assert_eq "2 proxy entries, 2 skipped entries" \
-  "$(cache_ucode subscription-import-stats "$WORK_DIR/normalized-subscription.json")" \
+  "$(cache_worker subscription-import-stats "$WORK_DIR/normalized-subscription.json")" \
   "subscription import stats"
 assert_eq "Subscription source 1 for rule 'proxy' imported: 2 proxy entries, 2 skipped entries" \
-  "$(cache_ucode subscription-source-summary proxy 1 "$WORK_DIR/normalized-subscription.json" imported)" \
+  "$(cache_worker subscription-source-summary proxy 1 "$WORK_DIR/normalized-subscription.json" imported)" \
   "subscription source imported summary"
 assert_eq "Subscription source 1 for rule 'proxy' is unchanged: 2 proxy entries, 2 skipped entries" \
-  "$(cache_ucode subscription-source-summary proxy 1 "$WORK_DIR/normalized-subscription.json" unchanged)" \
+  "$(cache_worker subscription-source-summary proxy 1 "$WORK_DIR/normalized-subscription.json" unchanged)" \
   "subscription source unchanged summary"
 
 runtime_env() {
@@ -150,7 +109,7 @@ runtime_env() {
     "$@"
 }
 
-runtime_env cache_ucode ensure-runtime-dirs
+runtime_env cache_worker ensure-runtime-dirs
 for dir in \
   "$WORK_DIR/runtime/tmp-sing-box" \
   "$WORK_DIR/runtime/tmp-sing-box/rulesets" \
@@ -186,7 +145,7 @@ cat >"$WORK_DIR/runtime/persistent/proxy-subscription-1.json" <<'JSON'
   ]
 }
 JSON
-runtime_env cache_ucode ensure-runtime-cache-format
+runtime_env cache_worker ensure-runtime-cache-format
 assert_eq "11" \
   "$(sed -n '1p' "$WORK_DIR/runtime/run/cache-format")" \
   "runtime cache format"
@@ -208,8 +167,8 @@ if (outbound.server !== '127.0.0.1' || outbound.share_link !== 'socks5://127.0.0
   process.exit(1);
 }
 NODE
-runtime_env cache_ucode run-deferred-bootstrap ""
-runtime_env cache_ucode stop-deferred-bootstrap-worker
+runtime_env cache_worker run-deferred-bootstrap ""
+runtime_env cache_worker stop-deferred-bootstrap-worker
 
 mkdir -p \
   "$WORK_DIR/tmp" \
@@ -257,22 +216,22 @@ cat >"$WORK_DIR/cache-maintenance.json" <<'JSON'
 JSON
 
 assert_eq $'sections\tproxy direct disabled\nsources\tproxy-subscription-1 proxy-subscription-2 disabled-subscription-1\nall\tproxy proxy-subscription-1 proxy-subscription-2 direct disabled disabled-subscription-1\nmissing\t1' \
-  "$(cache_ucode maintenance-plan-fixture "$WORK_DIR/cache-maintenance.json" "$WORK_DIR/sections")" \
+  "$(cache_worker maintenance-plan-fixture "$WORK_DIR/cache-maintenance.json" "$WORK_DIR/sections")" \
   "cache maintenance plan with missing proxy section cache"
 
 touch "$WORK_DIR/sections/proxy.json"
 assert_eq $'sections\tproxy direct disabled\nsources\tproxy-subscription-1 proxy-subscription-2 disabled-subscription-1\nall\tproxy proxy-subscription-1 proxy-subscription-2 direct disabled disabled-subscription-1\nmissing\t0' \
-  "$(cache_ucode maintenance-plan-fixture "$WORK_DIR/cache-maintenance.json" "$WORK_DIR/sections")" \
+  "$(cache_worker maintenance-plan-fixture "$WORK_DIR/cache-maintenance.json" "$WORK_DIR/sections")" \
   "cache maintenance plan with available proxy section cache"
 
-cache_ucode runtime-cache-needs-rebuild-fixture "$WORK_DIR/cache-maintenance.json" "$WORK_DIR/sections" >/dev/null &&
+cache_worker runtime-cache-needs-rebuild-fixture "$WORK_DIR/cache-maintenance.json" "$WORK_DIR/sections" >/dev/null &&
   fail "runtime cache should not need rebuild after proxy cache exists"
-cache_ucode prepared-runtime-cache-should-skip-fixture "$WORK_DIR/cache-maintenance.json" "$WORK_DIR/sections" runtime 1 >/dev/null ||
+cache_worker prepared-runtime-cache-should-skip-fixture "$WORK_DIR/cache-maintenance.json" "$WORK_DIR/sections" runtime 1 >/dev/null ||
   fail "prepared runtime cache should skip only when section cache exists"
 rm -f "$WORK_DIR/sections/proxy.json"
-cache_ucode runtime-cache-needs-rebuild-fixture "$WORK_DIR/cache-maintenance.json" "$WORK_DIR/sections" >/dev/null ||
+cache_worker runtime-cache-needs-rebuild-fixture "$WORK_DIR/cache-maintenance.json" "$WORK_DIR/sections" >/dev/null ||
   fail "runtime cache should need rebuild when proxy cache is missing"
-if cache_ucode prepared-runtime-cache-should-skip-fixture "$WORK_DIR/cache-maintenance.json" "$WORK_DIR/sections" runtime 1 >/dev/null 2>&1; then
+if cache_worker prepared-runtime-cache-should-skip-fixture "$WORK_DIR/cache-maintenance.json" "$WORK_DIR/sections" runtime 1 >/dev/null 2>&1; then
   fail "prepared runtime cache must not skip when section cache is missing"
 fi
 
@@ -314,7 +273,7 @@ assert_eq "$(
     "$WORK_DIR/links/proxy-subscription-1.json" \
     "$WORK_DIR/outbound/stale.json"
 )" \
-  "$(printf '%s\n' "$candidate_paths" | cache_ucode stale-cache-delete-paths-fixture \
+  "$(printf '%s\n' "$candidate_paths" | cache_worker stale-cache-delete-paths-fixture \
     "$WORK_DIR/cache-maintenance.json" \
     "$WORK_DIR/tmp" \
     "$WORK_DIR/persistent" \
@@ -350,12 +309,12 @@ JSON
 printf '%s' 'https://aes2215.vs2112.51343.ru/one.txt' >"$WORK_DIR/runtime-cache/proxy-subscription-1.url"
 printf '%s' 'sing-box/default' >"$WORK_DIR/runtime-cache/proxy-subscription-1.user_agent"
 
-cache_ucode section-current-usable-cache-fixture \
+cache_worker section-current-usable-cache-fixture \
   "$WORK_DIR/cache-current.json" proxy "$WORK_DIR/runtime-cache" "$WORK_DIR/persistent-cache" "sing-box/default" >/dev/null ||
   fail "runtime cache should be current and usable"
 
 printf '%s' 'stale-hwid' >"$WORK_DIR/runtime-cache/proxy-subscription-1.hwid"
-if cache_ucode section-current-usable-cache-fixture \
+if cache_worker section-current-usable-cache-fixture \
   "$WORK_DIR/cache-current.json" proxy "$WORK_DIR/runtime-cache" "$WORK_DIR/persistent-cache" "sing-box/default" >"$WORK_DIR/hwid.out" 2>"$WORK_DIR/hwid.err"; then
   fail "mismatched generated HWID cache should not be current"
 fi
@@ -365,7 +324,7 @@ fi
 rm -f "$WORK_DIR/runtime-cache/proxy-subscription-1.hwid"
 
 printf '%s' 'https://aes2215.vs2112.51343.ru/stale.txt' >"$WORK_DIR/runtime-cache/proxy-subscription-1.url"
-if cache_ucode section-current-usable-cache-fixture \
+if cache_worker section-current-usable-cache-fixture \
   "$WORK_DIR/cache-current.json" proxy "$WORK_DIR/runtime-cache" "$WORK_DIR/persistent-cache" "sing-box/default" >/dev/null 2>&1; then
   fail "stale runtime cache URL should not be current"
 fi
@@ -377,7 +336,7 @@ JSON
 printf '%s' 'https://aes2215.vs2112.51343.ru/two.txt' >"$WORK_DIR/persistent-cache/proxy-subscription-2.url"
 printf '%s' 'sing-box/default' >"$WORK_DIR/persistent-cache/proxy-subscription-2.user_agent"
 
-cache_ucode section-current-usable-cache-fixture \
+cache_worker section-current-usable-cache-fixture \
   "$WORK_DIR/cache-current.json" proxy "$WORK_DIR/runtime-cache" "$WORK_DIR/persistent-cache" "sing-box/default" >/dev/null ||
   fail "persistent cache should restore and satisfy current cache"
 test -s "$WORK_DIR/runtime-cache/proxy-subscription-2.json" ||
@@ -386,7 +345,7 @@ assert_eq 'https://aes2215.vs2112.51343.ru/two.txt' \
   "$(cat "$WORK_DIR/runtime-cache/proxy-subscription-2.url")" \
   "restored subscription URL"
 
-if cache_ucode section-current-usable-cache-fixture \
+if cache_worker section-current-usable-cache-fixture \
   "$WORK_DIR/cache-current.json" manual "$WORK_DIR/runtime-cache" "$WORK_DIR/persistent-cache" "sing-box/default" >/dev/null 2>&1; then
   fail "section without subscription URLs should not have usable subscription cache"
 fi
@@ -415,12 +374,9 @@ cat >"$WORK_DIR/link-subscriptions/proxy-subscription-1.json" <<'JSON'
 }
 JSON
 serialize_outbound_link() {
-  ucode -L "$PROKOP_LIB" -e '
-    let fs = require("fs");
-    let share_link = require("subscription.share_link");
-    let source = json(fs.readfile(ARGV[0]));
-    print(share_link.serialize_outbound_link(source.outbounds[int(ARGV[1])]), "\n");
-  ' "$1" "$2"
+  local entry
+  entry=$(jq -ec --argjson i "$2" '.outbounds[$i]' "$1")
+  printf %s "$entry" | "$PROKOP_RUST_CORE" serialize-v1 "$(printf %s "$entry" | wc -c)" | tail -1 | jq -er '.link'
 }
 
 encrypted_link="$(serialize_outbound_link "$WORK_DIR/link-subscriptions/proxy-subscription-1.json" 0)"
@@ -446,7 +402,7 @@ cat >"$WORK_DIR/persist-empty/empty.metadata.json" <<'JSON'
 {}
 JSON
 
-runtime_env cache_ucode persist-source-cache \
+runtime_env cache_worker persist-source-cache \
   proxy-subscription-1 \
   "$WORK_DIR/persist-runtime/proxy-subscription-1.json" \
   'https://example.com/one.txt' \
@@ -463,7 +419,7 @@ if (value.title !== "WolfPN") {
 }
 JS
 
-runtime_env cache_ucode persist-source-cache \
+runtime_env cache_worker persist-source-cache \
   proxy-subscription-1 \
   "$WORK_DIR/persist-runtime/proxy-subscription-1.json" \
   'https://example.com/changed.txt' \

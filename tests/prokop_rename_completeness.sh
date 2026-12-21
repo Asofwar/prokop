@@ -3,10 +3,8 @@
 # where the old name is the point:
 #   - names of upstream projects and of the upstream mirror protocol, which
 #     Prokop shares and must not rename (GLOBAL_PATTERNS below);
-#   - names a Forkop installation left on a router, kept in one place per
-#     language: prokop/files/usr/lib/core/legacy_forkop.uc (ucode, imported as
-#     core.legacy_forkop), fe-app-prokop/src/prokop/helpers/legacyStorage.ts
-#     (browser storage) and one "# Legacy Forkop names" block per shell script;
+#   - old router artifacts recognized during migration or removal in Rust,
+#     browser storage keys and a single legacy block per shell script;
 #   - the few file-specific cases in FILE_PATTERNS, each with its reason;
 #   - whole-line comments (#, //, /* and * continuation lines), which explain
 #     the legacy handling next to the code that does it. A trailing comment on
@@ -19,11 +17,10 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
-SCOPE=(prokop luci-app-prokop fe-app-prokop/src install.sh build.sh ops .github)
+SCOPE=(rust/src rust/openwrt prokop luci-app-prokop fe-app-prokop/src install.sh build.sh ops .github)
 
 # Whole files that exist to hold legacy names.
 LEGACY_MODULES=(
-  prokop/files/usr/lib/core/legacy_forkop.uc
   fe-app-prokop/src/prokop/helpers/legacyStorage.ts
   fe-app-prokop/src/prokop/helpers/tests/legacyStorage.test.ts
 )
@@ -47,23 +44,24 @@ migrating-from-forkop'
 
 # file<TAB>pattern: allowed only in that file.
 #   main.js: browser storage keys bundled from legacyStorage.ts.
-#   constants.uc: zapret runtime directory older Forkop builds used; Prokop
-#     still cleans it up (ZAPRET_LEGACY_RUNTIME_BASE_DIR).
-#   full-uninstall.sh: the marker line of zms/zmsA launchers Forkop wrote,
-#     which full removal deletes (legacy_forkop.ZAPRET_MANAGER_MARKER).
 #   ops READMEs: the old repository/channel name and the host-side names a
 #     mirror operator renames when upgrading a pre-rename mirror host.
 FILE_PATTERNS="$(cat <<'EOF'
 luci-app-prokop/htdocs/luci-static/resources/view/prokop/main.js	forkop\.(monitoring\.preferences|connectivity\.targets|diagnostic\.lastrun)
-prokop/files/usr/lib/core/constants.uc	/var/run/forkop/zapret-runtime
+rust/src/router/components/action/installer/import.rs	(^[ ]*forkop,|::forkop|"forkop")
+rust/src/router/killswitch/policy.rs	/usr/lib/forkop/killswitch/runtime\.uc"
+rust/src/router/killswitch/sync.rs	("product":"forkop"|while forkop is installed)
+rust/src/router/nft/route.rs	some\("forkop"\)
+rust/src/router/package/mod.rs	some\("forkop"\)
+rust/src/router/uninstall/cleanup.rs	"forkop"
+rust/src/router/uninstall/mod.rs	"forkop"
+rust/src/router/uninstall/runtime.rs	"forkop"
 ops/mirror/README.md	^\|.*
 ops/mirror/README.md	<mirror>/forkop/
 ops/mirror/README.md	upstream `forkop` names
 ops/mirror/README.md	from `forkop` to `prokop`
 ops/mirror/README.md	asofwar/forkop
 ops/mirror/README.md	renamed forkop
-prokop/files/usr/lib/components/action.uc	zapret_manager_forkop_marker
-prokop/files/usr/lib/full-uninstall.sh	forkop x\) zapret-manager launcher
 ops/hosting/README.md	asofwar\.github\.io/forkop
 ops/hosting/README.md	asofwar/forkop
 ops/hosting/README.md	репозиторий `forkop`
@@ -78,6 +76,29 @@ scan_file() {
   local file_patterns explicit_end=0
 
   file_patterns="$(printf '%s\n' "$FILE_PATTERNS" | awk -F '\t' -v rel="$rel" '$1 == rel { print $2 }')"
+  # Legacy paths stop at a quote or a known suffix. A new path under
+  # the previous configuration directory is still an error.
+  if [[ "$rel" == rust/src/router/* ]]; then
+    file_patterns+="$(cat <<'EOF'
+
+(etc/init.d|usr/bin|usr/lib|var/run)/forkop(-killswitch)?[" ]
+etc/forkop(-backups|/killswitch(/dnsmasq.servers)?)?"
+var/run/forkop/zapret-runtime
+(90-)?forkop-killswitch(\.nft)?"
+forkop(torrserverdirect|killswitch|autotune(probe|verify)|(table|configrestore)(dpiguard)?)
+forkop-torrserver-direct
+the running forkop
+forkop is still
+the forkop kill-switch
+forkop managed sing-box
+forkop x zapret-manager launcher
+(forkop_installed|forkop_version|__forkop_description|forkop_\{(name|key)\})
+dhcp\.forkop
+(luci-app-forkop(-admin)?|luci-i18n-forkop-ru)
+(forkop\.|forkop-|# forkop-)"
+EOF
+)"
+  fi
   grep -q '^[[:space:]]*# End of legacy Forkop names' "$root/$rel" && explicit_end=1
 
   GLOBAL="$GLOBAL_PATTERNS" LOCAL="$file_patterns" awk -v rel="$rel" -v explicit_end="$explicit_end" '
@@ -101,7 +122,6 @@ scan_file() {
       line = tolower($0)
       if (index(line, "forkop") == 0) next
       if ($0 ~ /^[ \t]*(\/\/|\/\*|\*([ \t]|$)|#([^!]|$))/) next
-      if (line ~ /legacy_forkop\./ || line ~ /core\.legacy_forkop/) next
       for (i = 1; i <= ng; i++) gsub(global_re[i], "", line)
       for (i = 1; i <= nl; i++) gsub(local_re[i], "", line)
       if (index(line, "forkop") > 0) printf "%s:%d: %s\n", rel, FNR, $0
@@ -154,12 +174,12 @@ LEGACY_FORKOP_INIT=/etc/init.d/forkop
 # Legacy Forkop names
 OTHER=/usr/bin/forkop
 EOF
-cat > "$WORK_DIR/self/module.uc" <<'EOF'
+cat > "$WORK_DIR/self/module.rs" <<'EOF'
 // Forkop kept its state under /etc/forkop.
 /* Forkop's
  * marker */
-let legacy_forkop = require("core.legacy_forkop");
-let path = legacy_forkop.CONFIG_PATH;
+use crate::legacy_forkop;
+let path = legacy_forkop::CONFIG_PATH;
 let wrong = "/etc/forkop/state";
 EOF
 
@@ -182,9 +202,9 @@ printf '%s\n' "$self_leak" | grep -q 'blocks, expected at most one' || {
   printf 'scanner accepted two legacy blocks in one file:\n%s\n' "$self_leak" >&2
   exit 1
 }
-self_module="$(scan_file "$WORK_DIR/self" module.uc)"
-[ "$self_module" = 'module.uc:6: let wrong = "/etc/forkop/state";' ] || {
-  printf 'scanner mishandled a core.legacy_forkop import:\n%s\n' "$self_module" >&2
+self_module="$(scan_file "$WORK_DIR/self" module.rs)"
+[ "$self_module" = 'module.rs:6: let wrong = "/etc/forkop/state";' ] || {
+  printf 'scanner mishandled a legacy_forkop import:\n%s\n' "$self_module" >&2
   exit 1
 }
 

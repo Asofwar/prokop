@@ -14,8 +14,8 @@ set -euo pipefail
 # configuration without the key share passes there too.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-GENERATOR="$LIB/singbox/generator.uc"
+LIB="$ROOT_DIR/rust/src/router"
+GENERATOR=singbox/generator
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -45,7 +45,7 @@ $P.native.0rtt.50-0-3333|no keys
 EOF
 }
 while IFS='|' read -r value expected; do
-  got="$(ucode -L "$LIB" "$GENERATOR" vless-encryption-error "$value")"
+  got="$("$PROKOP_RUST_CORE" router-v1 "$GENERATOR" "$LIB" vless-encryption-error "$value")"
   [ "$got" = "$expected" ] || fail "encryption value ${value:0:48}...: expected '$expected', got '$got'"
 done < <(corpus)
 
@@ -55,7 +55,7 @@ generate() {
   [ -n "$version" ] && [[ $version == *extended* ]] || extended=0
   mkdir -p "$WORK/subscriptions" "$WORK/persistent"
   TMP_SUBSCRIPTION_FOLDER="$WORK/subscriptions" PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK/persistent" \
-    ucode -L "$LIB" "$GENERATOR" generate-config-fixture \
+    "$PROKOP_RUST_CORE" router-v1 "$GENERATOR" "$LIB" generate-config-fixture \
     "$fixture" "$WORK/$name.json" 127.0.0.1 0 "$extended" '' "$version" 2>"$WORK/$name.stderr"
 }
 
@@ -94,7 +94,7 @@ for version in 1.14.1-extended-2.7.2 1.13.0-extended-2.0.0 ""; do
   if [ -z "$version" ]; then
     mkdir -p "$WORK/subscriptions" "$WORK/persistent"
     TMP_SUBSCRIPTION_FOLDER="$WORK/subscriptions" PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK/persistent" \
-      ucode -L "$LIB" "$GENERATOR" generate-config-fixture "$WORK/sub.json" "$WORK/$name.json" 127.0.0.1 0 1 2>"$WORK/$name.stderr" ||
+      "$PROKOP_RUST_CORE" router-v1 "$GENERATOR" "$LIB" generate-config-fixture "$WORK/sub.json" "$WORK/$name.json" 127.0.0.1 0 1 2>"$WORK/$name.stderr" ||
       fail "an extended core of unknown version did not build"
   else
     generate "$name" "$WORK/sub.json" "$version" || fail "extended $version did not build"
@@ -118,6 +118,19 @@ fi
 grep -Fq 'VLESS encryption requires sing-box-extended 2.0.0 or newer' "$WORK/manual-old.stderr" ||
   fail "the refused manual link does not say why: $(cat "$WORK/manual-old.stderr")"
 generate manual-new "$WORK/manual.json" 1.14.1-extended-2.7.2 || fail "extended 2.7.2 refused the manual link"
+
+# 2.7.4 recognizes short numeric padding before the first key, even when
+# the text also happens to be a syntactically valid base64url string.
+sed 's/\.native\.0rtt\./.native.0rtt.100-111-1111./' "$WORK/manual.json" >"$WORK/padded.json"
+if generate padded-old "$WORK/padded.json" 1.14.3-extended-2.7.3; then
+  fail "2.7.3 must reject ambiguous padding"
+fi
+generate padded-new "$WORK/padded.json" 1.14.6-extended-2.7.4 || fail "2.7.4 must recognize numeric padding"
+grep -Fq ".native.0rtt.100-111-1111.$K32" "$WORK/padded-new.json" || fail "the generator changed the supplied value"
+for suffix in '.100-111-1111' '100-111-1111.AAAA' '100-111-1111.' '100-111-1111.100-111-1111'; do
+  err=$("$PROKOP_RUST_CORE" router-v1 "$GENERATOR" "$LIB" vless-encryption-error "$P.native.0rtt.$suffix" 1.14.6-extended-2.7.4)
+  [ -n "$err" ] || fail "padding cannot replace a key"
+done
 
 # --- reality_mlkem ------------------------------------------------------------------
 reality_fixture() {
@@ -165,7 +178,10 @@ if [ -z "$SBX" ] || [ ! -x "$SBX" ]; then
   printf 'vless_encryption_reality_mlkem: OK (real sing-box-extended not checked: set PROKOP_TEST_SING_BOX_EXTENDED)\n'
   exit 0
 fi
-while IFS='|' read -r value expected; do
+actual_version=$("$SBX" version | awk 'NR == 1 { print $NF }')
+[[ $actual_version == *-extended-* ]] || fail "expected an extended binary, got $actual_version"
+while IFS='|' read -r value _; do
+  expected=$("$PROKOP_RUST_CORE" router-v1 "$GENERATOR" "$LIB" vless-encryption-error "$value" "$actual_version")
   printf '{"outbounds":[{"type":"vless","tag":"x","server":"127.0.0.1","server_port":443,"uuid":"00000000-0000-4000-8000-000000000030","encryption":"%s"}]}\n' \
     "$value" >"$WORK/enc-check.json"
   if "$SBX" check -c "$WORK/enc-check.json" >/dev/null 2>&1; then real=""; else real=refused; fi

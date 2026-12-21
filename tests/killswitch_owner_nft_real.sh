@@ -14,10 +14,10 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-KS_UC="$PROKOP_LIB/killswitch/runtime.uc"
-NFT_UC="$PROKOP_LIB/nft/apply.uc"
-DNS_UC="$PROKOP_LIB/dns/apply.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+KS_MODULE=killswitch/runtime
+NFT_MODULE=nft/apply
+DNS_MODULE=dns/apply
 LOADER_SOURCE="$ROOT_DIR/prokop/files/usr/share/nftables.d/ruleset-post/90-prokop-killswitch-loader.nft"
 KEEP_LIST="$ROOT_DIR/prokop/files/lib/upgrade/keep.d/prokop-killswitch"
 NAMESPACE=(unshare --user --map-root-user --net --mount)
@@ -134,7 +134,7 @@ uci_value() {
   awk -F= -v key="$2" '$1 == key { print substr($0, length($1) + 2) }' "$1"
 }
 
-ks() { ucode -L "$PROKOP_LIB" "$KS_UC" "$@"; }
+ks() { "$PROKOP_RUST_CORE" router-v1 "$KS_MODULE" "$PROKOP_LIB" "$@"; }
 ks_present() { nft list table inet ProkopKillswitch >/dev/null 2>&1; }
 
 # Installs the package's own file into a root: the loader, as built
@@ -172,7 +172,7 @@ fw4_boot() {
 write_uci 127.0.0.42
 # The live ProkopTable holds every set the render reads, declared exactly as
 # the render declares them.
-PATH="$WORK_DIR/stub:$PATH" ucode -L "$PROKOP_LIB" "$NFT_UC" killswitch-render ProkopTable ProkopKillswitch \
+PATH="$WORK_DIR/stub:$PATH" "$PROKOP_RUST_CORE" router-v1 "$NFT_MODULE" "$PROKOP_LIB" killswitch-render ProkopTable ProkopKillswitch \
   "$WORK_DIR/sets.nft" 198.18.0.0/15 fc00::/18 >/dev/null || fail "could not render the set layout"
 {
   printf 'add table inet ProkopTable\n'
@@ -237,7 +237,7 @@ ok "a reinstall brings the saved policy back"
 # ---- sysupgrade: Prokop stopped, protected names are blocked ------------------
 
 write_uci 1.1.1.1
-ucode -L "$PROKOP_LIB" "$DNS_UC" killswitch-refresh || fail "DNS refresh failed"
+"$PROKOP_RUST_CORE" router-v1 "$DNS_MODULE" "$PROKOP_LIB" killswitch-refresh || fail "DNS refresh failed"
 servers="$(uci_value "$PROKOP_UCI_STATE_FILE" 'dhcp.@dnsmasq[0].serversfile')"
 [ -n "$servers" ] || fail "dnsmasq must read the kill-switch servers file"
 grep -Fqx 'server=/example.com/' "$servers" || fail "a stopped Prokop must block protected names"

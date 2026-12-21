@@ -51,6 +51,20 @@ impl Action<'_> {
         if self.has(STATE) && self.ok(STATE, &["write-managed-upgrade-sing-box-marker", &marker()])
         {
             self.marked = true;
+            // During cold startup there is a short window between the real
+            // tproxy policy becoming active and get_status's minimum age.
+            // Only treat a proven, owned sing-box with a live policy as ours.
+            if !self.running {
+                self.running = self.ok(
+                    STATE,
+                    &[
+                        "prokop-running",
+                        &self.constants.s("RT_TABLE_NAME"),
+                        &self.constants.s("NFT_TABLE_NAME"),
+                        &self.constants.s("NFT_FAKEIP_MARK"),
+                    ],
+                );
+            }
             info("Recorded managed sing-box provenance for package upgrade");
         }
     }
@@ -61,20 +75,11 @@ impl Action<'_> {
         }
     }
     pub(super) fn start_wait(&self, op: &str, token: &str) -> bool {
-        if self.router.standalone()
-            || read(self.router.modules().join("service/initd.uc")).contains("\"start-and-wait\"")
-        {
-            let mut cmd = self.cmd(INITD, &["start-and-wait", op]);
-            if !token.is_empty() {
-                cmd.env("PROKOP_START_AFTER_STOP", token);
-            }
-            return silent(&mut cmd);
+        let mut cmd = self.cmd(INITD, &["start-and-wait", op]);
+        if !token.is_empty() {
+            cmd.env("PROKOP_START_AFTER_STOP", token);
         }
-        quiet(&service_init(), &[op])
-            && (0..45).any(|_| {
-                quiet("sleep", &["4"]);
-                self.running_now()
-            })
+        silent(&mut cmd)
     }
     fn stop_cmd(&self, cleanup: bool) -> Command {
         let mut cmd = command(&service_init(), &["stop"]);

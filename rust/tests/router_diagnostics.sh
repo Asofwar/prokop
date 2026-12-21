@@ -3,7 +3,7 @@
 # credentials. An invalid notification state must not consume an event.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-export PROKOP_RUST_CORE PROKOP_LIB="$PWD/prokop/files/usr/lib"
+export PROKOP_RUST_CORE PROKOP_LIB="/usr/lib/prokop"
 PROKOP_RUST_CORE=$(realpath "${1:-rust/target/release/prokop-core}")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -12,8 +12,8 @@ export PATH="$tmp/bin:$PATH" PROKOP_UCI_STATE_FILE="$tmp/state" PROKOP_RUNTIME_S
 export PROKOP_DHCP_LEASES_FILE="$tmp/leases" PROKOP_NOTIFY_NO_FLUSH=1
 export PROKOP_NOTIFY_PERSIST_FILE="$tmp/persist" PROKOP_CRONTAB_FILE="$tmp/crontab"
 export PROKOP_HISTORY_FILE="$tmp/history"
-alice() { ucode -L "$PROKOP_LIB" "$PROKOP_LIB/diagnostics/alice.uc" "$@"; }
-manager() { ucode -L "$PROKOP_LIB" "$PROKOP_LIB/notify/manager.uc" "$@"; }
+alice() { "$PROKOP_RUST_CORE" router-v1 diagnostics/alice "$PROKOP_LIB" "$@"; }
+manager() { "$PROKOP_RUST_CORE" router-v1 notify/manager "$PROKOP_LIB" "$@"; }
 cat >"$tmp/devices.json" <<'JSON'
 {
  "settings":{"alice_mode_enabled":"1","alice_ips":["192.0.2.0/24","198.51.100.0/25","198.51.100.128/25","2001:db8::/65"],
@@ -24,9 +24,7 @@ cat >"$tmp/devices.json" <<'JSON'
  "wireguard_peers":[{"public_key":"pub","description":"VPN"}]
 }
 JSON
-PROKOP_RUST_CORE=/disabled alice get-alice-devices-fixture "$tmp/devices.json" | jq -S . >"$tmp/reference"
 alice get-alice-devices-fixture "$tmp/devices.json" | jq -S . >"$tmp/current"
-diff -u "$tmp/reference" "$tmp/current"
 jq -e '[.devices[].status] == ["prokop","prokop","mixed"] and
   [.devices[].online] == [true,true,false] and .warnings == [] and .devices[0].name == "phone"' "$tmp/current" >/dev/null
 cat >"$tmp/state" <<'UCI'
@@ -56,7 +54,7 @@ jq -e '.devices | length == 1 and .[0].status == "prokop" and .[0].name == "Frie
 ! grep -Eq 'test-key|203\.0\.113\.42|:1603' "$tmp/peers" || exit 1
 
 # Simulate a target that cannot be atomically replaced, even by root.
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/diagnostics/health.uc" record reload failure
+"$PROKOP_RUST_CORE" router-v1 diagnostics/health "$PROKOP_LIB" record reload failure
 echo '{"overall":"ok"}' >"$tmp/health"
 export PROKOP_NOTIFY_HEALTH_FILE="$tmp/health"
 notify="$tmp/run/notify"
@@ -74,7 +72,7 @@ manager status | jq -e '.pending == 0 and .last.webhook.status == "ok"' >/dev/nu
 ports() {
     printf '%s\n' "udp 0 0 127.0.0.42:$1 0.0.0.0:*" "tcp 0 0 0.0.0.0:$2 0.0.0.0:* LISTEN" \
         'tcp6 0 0 [::1]:1602 :::* LISTEN' |
-        ucode -L "$PROKOP_LIB" "$PROKOP_LIB/diagnostics/runtime.uc" sing-box-standard-ports-listening-fixture
+        "$PROKOP_RUST_CORE" router-v1 diagnostics/runtime "$PROKOP_LIB" sing-box-standard-ports-listening-fixture
 }
 ports 53 1602
 if ports 5300 1602 || ports 53 16020; then
@@ -103,7 +101,7 @@ EOF
 if [[ -z "${PROKOP_TEST_SING_BOX:-}" ]]; then
     cat >"$tmp/bin/match" <<'SH'
 #!/bin/sh
-exec ucode -- "$PWD/tests/helpers/sing_box_rule_set_stub.uc" "$@"
+exec "$PROKOP_RUST_CORE" router-v1 tests/fixtures /usr/lib/prokop sing-box "$@"
 SH
     chmod +x "$tmp/bin/match"
 fi
@@ -116,9 +114,6 @@ trace unrelated.test | jq -e '.rule.section==null and .rule.reason=="no_rule_mat
 # Unsupported matchers must never get reported as a definitive route.
 printf '%s\n' '{"version":3,"rules":[{"domain_suffix":["example.org"],"port":[8443]}]}' >"$tmp/domains.json"
 trace www.example.org | jq -e '.rule.provenance=="unknown" and .rule.section==null' >/dev/null
-# Exercise the native profile registry directly, without a ucode fallback.
-probe_uc="$PROKOP_LIB/diagnostics/service_probe.uc"
-PROKOP_RUST_CORE=off ucode -L "$PROKOP_LIB" "$probe_uc" list | jq -S . >"$tmp/profiles-ref"
-"$PROKOP_RUST_CORE" router-v1 diagnostics/service_probe "$PROKOP_LIB" list | jq -S . >"$tmp/profiles"
-diff -u "$tmp/profiles-ref" "$tmp/profiles"
+"$PROKOP_RUST_CORE" router-v1 diagnostics/service_probe "$PROKOP_LIB" list |
+    jq -e '(.profiles | map(.id) | sort) == ["openai", "youtube"] and all(.profiles[]; (.label | length) > 0)' >/dev/null
 echo "router diagnostics: OK"

@@ -3,7 +3,7 @@
 #
 # Every other nft test replaces nft with a stub that accepts any syntax. Here
 # the production code renders its batches exactly as start/reload
-# (service/lifecycle.uc start_main: nft/apply.uc candidate batch plus list
+# (service/lifecycle start_main: nft/apply candidate batch plus list
 # data), the DPI transition and config restore guards, the cross-component
 # transition guard, TorrServer Direct and the autotune isolation table do.
 # nft checks (-c) and applies (-f) them in a private user+net(+mount)
@@ -13,8 +13,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-NFT_UC="$PROKOP_LIB/nft/apply.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+NFT_MODULE=nft/apply
 CHECK_JS="$ROOT_DIR/tests/helpers/nft_real_check.js"
 PACKETS="$ROOT_DIR/tests/helpers/nft_packets.py"
 NAMESPACE=(unshare --user --map-root-user --net --mount)
@@ -110,13 +110,13 @@ chmod 0755 "$WORK_DIR/bin/"*
 export PATH="$WORK_DIR/bin:$PATH"
 export PROKOP_TEST_IP_LOG="$WORK_DIR/ip.log" PROKOP_TEST_LOGGER_LOG="$WORK_DIR/logger.log"
 export PROKOP_RT_TABLES="$WORK_DIR/rt_tables" PROKOP_LIB
-# The subnet cache of nft/apply.uc stays in the test's directory, not in the
+# The subnet cache of nft/apply stays in the test's directory, not in the
 # host's /var/run/prokop.
 export PROKOP_NFT_SUBNET_CACHE_DIR="$WORK_DIR/nft-subnet-cache"
 
-nft_uc() { ucode -L "$PROKOP_LIB" "$NFT_UC" "$@"; }
+nft_uc() { "$PROKOP_RUST_CORE" router-v1 "$NFT_MODULE" "$PROKOP_LIB" "$@"; }
 check() { node "$CHECK_JS" "$@" || fail "ruleset check '$1' failed (${*:3})"; }
-constant() { ucode -L "$PROKOP_LIB" "$PROKOP_LIB/core/constants.uc" get "$1"; }
+constant() { "$PROKOP_RUST_CORE" router-v1 core/constants "$PROKOP_LIB" get "$1"; }
 hex_to_dec() { printf '%d' "$1"; }
 
 RT_TABLE="$(constant RT_TABLE_NAME)"
@@ -210,7 +210,7 @@ only_missing_features() {
   [ "$count" -gt 0 ]
 }
 
-# Validates a batch through the production entry point (nft/apply.uc
+# Validates a batch through the production entry point (nft/apply
 # nft-validate-candidate-batch, i.e. `nft -c -f`) and leaves in CHECKED the
 # batch the kernel can take.
 CHECKED=""
@@ -234,7 +234,7 @@ commit_batch() {
 
 # ---- start/reload candidate ---------------------------------------------------
 
-# Arguments of service/lifecycle.uc nft_rebuild_runtime() and
+# Arguments of service/lifecycle nft_rebuild_runtime() and
 # nft_populate_runtime_sets(), with executable provider binaries.
 rebuild_args=(
   "$RT_TABLE" "$TABLE" "$LOCALV4" "$COMMON" "$PORTS" "$IP_PORTS" "$INTERFACES"
@@ -249,7 +249,7 @@ populate_args=(
 )
 
 # One candidate transaction as start/reload records it: the runtime model,
-# the cached list data (components/updates.uc, same entry points), the
+# the cached list data (components/updates, same entry points), the
 # runtime sets. $3 names a function adding the list data, if any.
 candidate() {
   local state="$1" batch="$2" lists="${3:-}"
@@ -426,7 +426,7 @@ check verdicts "$json" "$TABLE" priority_rules prokop_rule_vpn_subnets "accept-m
 ok "bypass priority rules and ByeDPI: candidate checked and applied"
 
 # The DPI switch keeps an atomic rollback of the live table
-# (service/lifecycle.uc: delete + `nft list table` output, validated).
+# (service/lifecycle: delete + `nft list table` output, validated).
 {
   printf 'delete table inet %s\n' "$TABLE"
   nft list table inet "$TABLE"
@@ -546,7 +546,7 @@ nft_uc remove-dpi-transition-guard "$TABLE" || fail "remove-dpi-transition-guard
 [ "$(guard_state "$TABLE")" = absent ] || fail "the DPI transition guard was not removed"
 ok "DPI transition guard: applied as its own table, survives a candidate reload, removed"
 
-# -- config restore guard (config/snapshots.uc: ensure / remove) --
+# -- config restore guard (config/snapshots: ensure / remove) --
 restore_status=0
 nft_uc ensure-dpi-transition-guard ProkopConfigRestore || restore_status=$?
 nft -j list ruleset >"$WORK_DIR/restore-guard.json"
@@ -577,8 +577,8 @@ ok "transition guard: applied, refused twice, removed"
 
 # Without a private cgroup hierarchy (NOTE above) nft cannot resolve the path.
 if [ "$CGROUP_MOUNTED" = 1 ]; then
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/torrserver/direct.uc" batch /services/torrserver >"$WORK_DIR/torrserver.nft" ||
-    fail "torrserver/direct.uc did not render its batch"
+  "$PROKOP_RUST_CORE" router-v1 torrserver/direct "$PROKOP_LIB" batch /services/torrserver >"$WORK_DIR/torrserver.nft" ||
+    fail "torrserver/direct did not render its batch"
   check_batch "$WORK_DIR/torrserver.nft" "TorrServer Direct"
   commit_batch "$WORK_DIR/torrserver.json" "TorrServer Direct"
   torrserver_cgroup=-
@@ -592,10 +592,10 @@ if [ "$CGROUP_MOUNTED" = 1 ]; then
     fail "a TorrServer Direct re-apply did not replace the rule"
   if supported socket; then
     nft list chain inet ProkopTorrServerDirect output |
-      ucode -L "$PROKOP_LIB" "$PROKOP_LIB/torrserver/direct.uc" rule-output-active /services/torrserver ||
-      fail "torrserver/direct.uc does not recognise its rule as listed by nft"
+      "$PROKOP_RUST_CORE" router-v1 torrserver/direct "$PROKOP_LIB" rule-output-active /services/torrserver ||
+      fail "torrserver/direct does not recognise its rule as listed by nft"
   fi
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/torrserver/direct.uc" remove
+  "$PROKOP_RUST_CORE" router-v1 torrserver/direct "$PROKOP_LIB" remove
   nft -j list ruleset >"$WORK_DIR/torrserver-removed.json"
   check tables "$WORK_DIR/torrserver-removed.json" "$TABLE"
   ok "TorrServer Direct: batch checked, applied, re-applied, recognised and removed"
@@ -609,7 +609,7 @@ TARGET=93.184.216.34
 export PROKOP_AUTOTUNE_STATE_DIR="$WORK_DIR/autotune" PROKOP_AUTOTUNE_PROC_QUEUE="$WORK_DIR/nfnetlink_queue"
 export PROKOP_AUTOTUNE_PROC_NET="$WORK_DIR/proc_net" ZAPRET_NFQWS_BIN="$WORK_DIR/missing-nfqws"
 : >"$PROKOP_AUTOTUNE_PROC_QUEUE"
-isolation() { ucode -L "$PROKOP_LIB" "$PROKOP_LIB/autotune/isolation.uc" "$@"; }
+isolation() { "$PROKOP_RUST_CORE" router-v1 autotune/isolation "$PROKOP_LIB" "$@"; }
 PROBE_QUEUE="$(isolation model "$TARGET" | node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8")).queue))')"
 isolation_batch() {
   isolation model "$TARGET" "$@" |
@@ -625,10 +625,10 @@ probe_rule=probe=-
 supported queue && probe_rule="probe=queue:$PROBE_QUEUE"
 check isolation "$WORK_DIR/probe.json" ProkopAutotuneProbe "$(hex_to_dec "$OUTBOUND_MARK")" "$TABLE" "$probe_rule"
 
-# The bypass contract (autotune/contract.uc) on the ruleset the kernel holds.
+# The bypass contract (autotune/contract) on the ruleset the kernel holds.
 printf '{"ip_rules":%s,"options":{"target":"%s","probe_saddr":"203.0.113.10","reply_dev":"pppoe-wan","sets":{"%s":["br-lan"]},"sport_range":[61000,61063],"dport":443,"uids":[0,2147483647],"legacy_tables":[]}}\n' \
   "$(cat "$ROOT_DIR/tests/fixtures/autotune/iprule.json")" "$TARGET" "$INTERFACES" >"$WORK_DIR/contract-context.json"
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/autotune/contract.uc" evaluate "$WORK_DIR/probe.json" "$WORK_DIR/contract-context.json" \
+"$PROKOP_RUST_CORE" router-v1 autotune/contract "$PROKOP_LIB" evaluate "$WORK_DIR/probe.json" "$WORK_DIR/contract-context.json" \
   >"$WORK_DIR/contract.json" || fail "the bypass contract rejects the real ruleset: $(cat "$WORK_DIR/contract.json")"
 ok "autotune isolation table: checked, applied, probe chains before production, bypass contract holds"
 
@@ -727,7 +727,7 @@ check isolation "$WORK_DIR/tune-rules.json" ProkopAutotuneProbe "$(hex_to_dec "$
 nft delete table inet ProkopAutotuneProbe
 ok "autotune tuning table with a SYN-ACK rule per slice: checked and applied"
 
-# Stop removes the table (service/lifecycle.uc stop).
+# Stop removes the table (service/lifecycle stop).
 nft delete table inet "$TABLE"
 [ -z "$(nft list ruleset)" ] || fail "state is left behind after stop"
 printf 'real nft batch checks passed\n'

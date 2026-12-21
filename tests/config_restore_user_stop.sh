@@ -2,8 +2,8 @@
 set -eu
 
 # A snapshot restore and an autotune apply while Prokop is stopped by the
-# user (UC-056, D-15(a)), against the real init.d script, service/initd.uc
-# reload-service and config/snapshots.uc.
+# user (UC-056, D-15(a)), against the real init.d script, service/initd
+# reload-service and config/snapshots.
 #
 # Before: the restore's reload of an explicitly stopped runtime started the
 # whole runtime again. Once reloads leave such a runtime alone, init.d gave
@@ -26,9 +26,8 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT/tests/helpers/owned_processes.sh"
-LIB="$ROOT/prokop/files/usr/lib"
-SCRIPT="$LIB/config/snapshots.uc"
-REAL_UCODE="$(command -v ucode)"
+LIB="$ROOT/rust/src/router"
+SCRIPT=config/snapshots
 WORK="$(mktemp -d)"
 # Owns reload.lock for a stop that is under way (case 9).
 sleep 300 &
@@ -40,7 +39,7 @@ fail() {
   exit 1
 }
 
-export STATE="$WORK/state" REAL_UCODE TEST_LIB="$LIB" REAL_INITD="$ROOT/prokop/files/etc/init.d/prokop"
+export STATE="$WORK/state" PROKOP_RUST_CORE TEST_LIB="$LIB" REAL_INITD="$ROOT/prokop/files/etc/init.d/prokop"
 export PROKOP_LIB="$LIB" PROKOP_BIN="$WORK/bin/prokop"
 export PROKOP_CONFIG_FILE="$WORK/prokop"
 export PROKOP_SNAPSHOT_DIR="$WORK/snapshots" PROKOP_SNAPSHOT_HASH_DIR="$WORK/hash"
@@ -58,16 +57,17 @@ START_RECORD="$PROKOP_RUNTIME_STATE_DIR/start.explicit"
 mkdir -p "$WORK/bin" "$WORK/run/prokop" "$STATE"
 echo absent > "$STATE/guard"
 echo up > "$STATE/runtime"
-# Prokop runs after an explicit start (service/initd.uc records it).
+# Prokop runs after an explicit start (service/initd records it).
 : > "$START_RECORD"
 
-# ucode: the restore guard, the validator (a configuration marked "invalid"
-# fails it), health and the UI are modelled; snapshots.uc, initd.uc and
+# Rust: the restore guard, the validator (a configuration marked "invalid"
+# fails it), health and the UI are modelled; snapshots, initd and
 # process identity are the real code.
-cat > "$WORK/bin/ucode" <<'STUB'
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat > "$WORK/bin/peer" <<'STUB'
 #!/bin/sh
-case "${3:-}" in
-  */nft/apply.uc)
+case "${2:-}" in
+  nft/apply)
     echo "$4:$(cat "$STATE/guard")" >> "$STATE/events"
     case "$4" in
       ensure-dpi-transition-guard) echo valid > "$STATE/guard" ;;
@@ -75,22 +75,22 @@ case "${3:-}" in
       dpi-transition-guard-state) cat "$STATE/guard" ;;
     esac
     exit 0 ;;
-  */config/validator.uc)
+  config/validator)
     echo validate >> "$STATE/events"
     # A stop that begins after the restore's busy check: it records its
     # request and takes reload.lock while the runtime is still up.
     if [ -e "$STATE/stop-takes-lock" ]; then
       rm -f "$STATE/stop-takes-lock"
       echo stop > "$STOP_MARKER"
-      "$REAL_UCODE" -L "$TEST_LIB" "$TEST_LIB/service/state.uc" acquire-runtime-dir-lock \
+      "$PROKOP_RUST_CORE" router-v1 "service/state" "$TEST_LIB" acquire-runtime-dir-lock \
         "$PROKOP_RELOAD_LOCK_DIR" "$STOP_HOLDER" || exit 99
     fi
     ! grep -q "marker 'invalid'" "$PROKOP_CONFIG_FILE"
     exit $? ;;
-  */diagnostics/health.uc) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
-  */service/ui.uc|*/dns/apply.uc) exit 0 ;;
+  diagnostics/health) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
+  service/ui|dns/apply) exit 0 ;;
 esac
-exec "$REAL_UCODE" "$@"
+exec "$PROKOP_RUST_CORE" "$@"
 STUB
 # prokop: get_status reports the modelled runtime. A reload records which
 # configuration it loaded and repairs a runtime that is down (as the
@@ -122,19 +122,19 @@ action="$1"; shift
 initscript="$REAL_INITD"
 . "$REAL_INITD"
 PROKOP_LIB="$TEST_LIB"
-PROKOP_INITD_UC="$TEST_LIB/service/initd.uc"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 [ "$action" = reload ] || exit 1
 echo "init.d-reload:${1:-}" >> "$STATE/events"
 reload_service "$@"
 STUB
-chmod +x "$WORK/bin/ucode" "$WORK/bin/prokop" "$WORK/init.d"
+chmod +x "$WORK/bin/peer" "$WORK/bin/prokop" "$WORK/init.d"
 # Nothing here may reach the host's syslog.
 printf '#!/bin/sh\nexit 0\n' > "$WORK/bin/logger"
 chmod +x "$WORK/bin/logger"
 
 config() { printf "config settings 'settings'\n option dns_server '1.1.1.1'\n option marker '%s'\n" "$1" > "$PROKOP_CONFIG_FILE"; }
 field() { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=r[process.argv[2]];console.log(v===undefined?"":v)' "$1" "$2"; }
-snap() { PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" "$@"; }
+snap() { PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" "$@"; }
 snap_id() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))'; }
 lkg() { cat "$PROKOP_SNAPSHOT_DIR/last-known-working" 2>/dev/null || true; }
 snaps() { find "$PROKOP_SNAPSHOT_DIR" -maxdepth 1 -name '*.json' | wc -l; }
@@ -266,7 +266,7 @@ events | grep -q "^runtime-reload:config-restore:marker 'good'$" || fail "restor
 #    reload nor its rollback ends "queued" with the restore guard kept past
 #    the next start. The restore is kept for that start, as in case 1.
 stop_finishes() {
-  "$REAL_UCODE" -L "$LIB" "$LIB/service/state.uc" release-runtime-dir-lock "$PROKOP_RELOAD_LOCK_DIR" "$STOP_HOLDER"
+  "$PROKOP_RUST_CORE" router-v1 "service/state" "$LIB" release-runtime-dir-lock "$PROKOP_RELOAD_LOCK_DIR" "$STOP_HOLDER"
   echo down > "$STATE/runtime"
   rm -f "$PROKOP_PENDING_RELOAD_FILE"
 }

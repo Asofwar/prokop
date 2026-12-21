@@ -1,37 +1,32 @@
 # Optional dependency mirror
 
-Prokop does not need a mirror. Releases come from the fork's own channel
-(`https://asofwar.github.io/prokop`, falling back to the GitHub releases of
-`Asofwar/prokop`), and without a mirror every router uses the official OpenWrt
-feeds and the original list, rule-set, sing-box-extended and Zapret-Manager
-sources. The scripts here let the fork owner (or anyone) run a self-hosted
+Prokop 3.x uses GitHub Releases for `Asofwar/prokop` by default. An explicit
+HTTPS release channel can supply its own version 3 catalog. With the default
+settings, a router uses the official OpenWrt feeds and the original list,
+rule-set, sing-box-extended and Zapret-Manager sources. The scripts here let the fork owner (or anyone) run a self-hosted
 accelerator for those dependencies, for networks where the original hosts are
 slow or unreachable.
 
-A router uses a mirror only after an explicit opt-in:
+To opt in during installation, pass `--mirror https://mirror.example.org` to
+the verified Prokop installer. To update an existing installation, run the
+following commands on the router.
 
 ```sh
-wget -qO- https://asofwar.github.io/prokop/install.sh | sh -s -- --mirror https://mirror.example.org
-# or, on an installed router:
-uci set prokop.settings.mirror_base_url=https://mirror.example.org && uci commit prokop
-/usr/share/prokop/mirror-migration.sh
+uci set prokop.settings.mirror_base_url=https://mirror.example.org
+uci commit prokop
+/usr/libexec/prokop-core router-v1 service/feeds /usr/lib/prokop reconcile
 ```
 
-`router-bootstrap.sh MIRROR_URL` is a wrapper around the first command. There
-is no default mirror: an empty `mirror_base_url` means "disabled", and the
-installer and packages never substitute a host. The legacy upstream mirrors
+`router-bootstrap.sh MIRROR_URL` obtains the stable installer over HTTPS and
+passes the chosen dependency mirror. For previews, use the binary from the
+matching bundle. An empty `mirror_base_url` disables the mirror.
+The legacy upstream mirrors
 (`mirror.infotechtg.ru`, `mirror.51343.ru`) are recognised only to clean them
 out of existing configurations and package feeds.
 
-The router does not trust anything signed by a mirror. Neither the installer
-nor the packages download `<mirror>/forkop/forkop-apk.pem` into
-`/etc/apk/keys` or write `/etc/apk/repositories.d/forkop.list`, and both remove
-`/etc/apk/keys/forkop-mirror.pem` and that feed when they find them: apk trusts
-every key in `/etc/apk/keys` for every repository, and a mirror's Prokop feed
-would replace the fork's packages with whatever the mirror builds. A mirror
-only ever serves OpenWrt packages, lists and third-party components; Prokop
-packages always come from the release channel, verified against its SHA-256
-metadata.
+The installer never adds the mirror's signing key or package feed to the
+router. The Rust backend removes obsolete repository entries and keys during
+migration. Setting a dependency mirror leaves the Prokop release source alone.
 
 ## URL layout keeps the upstream `forkop` names
 
@@ -122,17 +117,25 @@ successful synchronization first.
 
 ## Prokop release copies
 
-`sync-prokop.sh` and `sync-prokop-release.py` copy the latest stable release of
-`PROKOP_GITHUB_REPOSITORY` (default `Asofwar/prokop`); the latter verifies the
-declared size and SHA-256 digest of every asset and calls
-`publish-prokop-feed.sh` to build a signed APK repository under
-`/forkop/mirror/current/`. `update-prokop-from-git.sh` rebuilds a tag from Git
-and refuses sources that do not follow releases of that repository. These
-copies are for browsing or manual use only: Prokop routers never add that feed
-or its key (see above), and the release channel is not served from a mirror.
-Run the release service with `prokop-release-sync.service` after placing the
-OpenWrt host `apk` tool at the configured path; it does not build packages on
-the mirror host.
+`sync-prokop-release.py` checks asset sizes and SHA-256 digests of the latest
+stable 3.x release from `PROKOP_GITHUB_REPOSITORY` (default `Asofwar/prokop`).
+`publish-prokop-feed.sh` validates the release files and creates the static
+catalog and a signed APK index per architecture. Each directory under
+`<mirror>/forkop/mirror/current/<arch>/` contains just one matching core plus
+the common packages. The two targets are `x86_64` and `aarch64_cortex-a53`.
+Use `sync-prokop.sh` for a static copy without generating signed feeds.
+`update-prokop-from-git.sh` rebuilds both musl targets from a stable source
+tag. A local rebuild can have different package checksums.
+
+Keep [build-release-catalog.py](../hosting/build-release-catalog.py) in its
+repository location or install it as `/usr/local/lib/prokop/build-release-catalog.py`.
+Both the sync program and publisher accept its absolute path via
+`PROKOP_CATALOG_TOOL`. Use Python 3.11 or later. The signed variant also
+needs the OpenWrt host `apk` binary, OpenSSL and a persistent private key
+outside the public directory. Set `APK_BIN`, `PROKOP_APK_PRIVATE_KEY`,
+`PROKOP_PUBLISH_COMMAND` and `MIRROR_ROOT` on the mirror host before
+starting `prokop-release-sync.service`. A static release copy is independent
+of a router's opt-in to dependency mirroring.
 
 ## Zapret-Manager cache (home mirror)
 
@@ -168,10 +171,8 @@ projects. Rollback: restore that Caddyfile, restart only
 
 ## Releases
 
-Releases are not published through a mirror. Release branches `codex/release-*`
-build downloadable candidate artifacts without publishing; a strict `X.Y.Z` tag
-builds and publishes a GitHub release, and the Pages workflow republishes the
-channel (see `ops/hosting/README.md`). Tag publication is gated by backend and
-frontend tests. A real OpenWrt router smoke test (upgrade, arbitrary HTTPS
-subscription, URLTest/Priority, latency, reload and reboot recovery) is still
-required before tagging a stable release.
+The [stable channel](../hosting/README.md) only includes stable 3.x tags.
+Preview builds on `prokop-3.0-rust` and development tags produce downloadable
+artifacts through the read-only Rust workflow. Before tagging a stable release,
+check upgrade, HTTPS subscriptions, URLTest, Priority, latency, reload and
+reboot recovery on a real OpenWrt router.

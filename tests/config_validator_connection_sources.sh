@@ -17,7 +17,7 @@ set -euo pipefail
 #   and that was switched off, still starts.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK:?}"' EXIT HUP INT TERM
 
@@ -44,12 +44,12 @@ rule() {
 # generator_accepts <fixture> [deferred sections]
 generator_accepts() {
   mkdir -p "$WORK/$1.out.section-cache"
-  TMP_SUBSCRIPTION_FOLDER="$WORK/subs" ucode -L "$LIB" "$LIB/singbox/generator.uc" \
+  TMP_SUBSCRIPTION_FOLDER="$WORK/subs" "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" \
     generate-config-fixture "$WORK/$1.json" "$WORK/$1.out" 127.0.0.1 0 1 "${2:-}" >/dev/null 2>"$WORK/$1.gen"
 }
 
 validator_accepts() {
-  PROKOP_LIB="$LIB" ucode -L "$LIB" "$LIB/config/validator.uc" \
+  PROKOP_LIB="$LIB" "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" \
     validate-runtime-fixture "$WORK/$1.json" '{}' >"$WORK/$1.val" 2>&1
 }
 

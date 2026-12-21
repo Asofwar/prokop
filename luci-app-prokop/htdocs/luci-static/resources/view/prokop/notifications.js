@@ -7,7 +7,7 @@
 "require view.prokop.settings as settings";
 
 // The Notifications tab of Settings: Telegram and a webhook (backend
-// notify/manager.uc, options notify_* of the settings section). The bot
+// notify/manager, options notify_* of the settings section). The bot
 // token and the webhook URL are secrets: the page never shows them, an
 // empty field keeps what is saved, and only the delete box removes it.
 // Turning notifications off keeps every setting of the tab for when they
@@ -17,7 +17,7 @@
 const UCI_PACKAGE = main.PROKOP_UCI_PACKAGE;
 const PROKOP_BIN = "/usr/bin/prokop";
 
-// The same checks as notify/config.uc: a value the backend would not take
+// The same checks as notify/config: a value the backend would not take
 // is refused here.
 const TELEGRAM_TOKEN = /^[0-9]{5,16}:[A-Za-z0-9_-]{30,64}$/;
 const TELEGRAM_CHAT = /^(-?[0-9]{1,20}|@[A-Za-z0-9_]{5,64})$/;

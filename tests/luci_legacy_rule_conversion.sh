@@ -19,13 +19,9 @@ set -euo pipefail
 # - A read-only role sees only that legacy settings exist.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-node - "$ROOT_DIR/tests/helpers" "$ROOT_DIR/prokop/files/usr/lib" <<'NODE'
+node - "$ROOT_DIR/tests/helpers" <<'NODE'
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
-const [helpers, LIB] = process.argv.slice(2);
+const [helpers] = process.argv.slice(2);
 const { createEnvironment } = require(`${helpers}/luci_form_harness.js`);
 const backend = require(`${helpers}/uci_backend.js`);
 
@@ -86,8 +82,8 @@ const convertible = {
       domain_resolver_dns_server: '1.1.1.1' } }) }) },
   legacy_interface_option: { rule: rule({ action: 'connection', ...routed, domain: 'example.com',
     interface: 'awg0' }) },
-  // config/connections.uc bool_value(): a JSON false or 0 in interface_settings
-  // reads as unset (ucode compares both equal to ""), so the rule option
+  // config/connections bool_value(): a JSON false or 0 in interface_settings
+  // reads as unset (both values mean an empty option), so the rule option
   // applies; a list as the rule option is never true.
   interface_settings_false: { rule: rule({ action: 'connection', ...routed, domain: 'example.com',
     interfaces: ['awg0', 'wg1'], domain_resolver_enabled: '1', domain_resolver_dns_server: '9.9.9.9',
@@ -131,60 +127,13 @@ const blocked = {
   invalid_domain: [{ rule: rule({ action: 'block', domain: ['bad_domain!'] }) }, /bad_domain!/],
 };
 
-// The firewall's view (nft/apply.uc section_rule_condition_csv(),
-// section_rule_ports_csv()): which sets it fills for every rule. Destination
-// IP and port sets exist only for the actions that capture or bypass traffic
-// (section_priority_action()); device sources also feed source-aware DNS.
-const NFT_SCRIPT = `
-let common = require("core.common");
-let rule_config = require("config.rule");
-let data = json(require("fs").readfile(ARGV[0]));
-function combined_text(s) {
-    if (type(s.domain) != "array") {
-        let value = common.option(s, "domain", "");
-        if (value != "")
-            return value;
-    }
-    return common.option(s, "domain_suffix_text", "");
-}
-function csv(s, key, kind) {
-    return rule_config.rule_condition_csv_value(key, kind, common.option(s, key + "_text_mode", "0"),
-        common.option(s, "conditions_text_mode", "0"), common.option(s, key + "_text", ""),
-        common.option(s, key, ""), combined_text(s), common.option(s, "domain_suffix", ""));
-}
-function set(value) {
-    let result = {};
-    for (let item in split(value, ","))
-        if (item != "")
-            result[item] = true;
-    return sort(keys(result));
-}
-const PRIORITY_ACTIONS = [ "connection", "proxy", "outbound", "vpn", "block", "zapret", "zapret2", "byedpi", "bypass" ];
-let out = {};
-for (let s in (data.section || [])) {
-    let priority = index(PRIORITY_ACTIONS, common.option(s, "action", "")) >= 0;
-    out[s[".name"]] = {
-        domains: csv(s, "domain", "domains") != "" || csv(s, "domain_suffix", "domains") != "" ||
-            csv(s, "domain_keyword", "generic") != "" || csv(s, "domain_regex", "generic") != "",
-        ip_cidr: priority ? set(csv(s, "ip_cidr", "subnets")) : null,
-        source_ip_cidr: set(csv(s, "source_ip_cidr", "subnets")),
-        excluded_source_ip_cidr: set(csv(s, "excluded_source_ip_cidr", "subnets")),
-        ports: priority ? set(rule_config.rule_ports_csv_value(common.option(s, "ports", ""),
-            common.option(s, "ports_text", ""))) : null
-    };
-}
-print(sprintf("%J\\n", out));
-`;
+// Read the Rust nft rule, ignoring duplicate items and their order.
 function firewallConditions(data) {
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'prokop-legacy-nft-'));
-  try {
-    fs.writeFileSync(path.join(work, 'fixture.json'), JSON.stringify(backend.fixtureFromUci(data)));
-    fs.writeFileSync(path.join(work, 'nft.uc'), NFT_SCRIPT);
-    return JSON.parse(execFileSync('ucode', ['-L', LIB, path.join(work, 'nft.uc'),
-      path.join(work, 'fixture.json')]).toString());
-  } finally {
-    fs.rmSync(work, { recursive: true, force: true });
-  }
+  const rules = backend.effectiveConditions(data, "firewall");
+  for (const fields of Object.values(rules))
+    for (const [key, values] of Object.entries(fields))
+      if (Array.isArray(values)) fields[key] = [...new Set(values)].sort();
+  return rules;
 }
 
 const buttons = (node) => node.querySelectorAll('button');

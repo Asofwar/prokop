@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-# Retention limits and "Clear" of the History page (config/retention.uc,
-# config/snapshots.uc retention|clear, diagnostics/health.uc clear|prune).
+# Retention limits and "Clear" of the History page (config/retention,
+# config/snapshots retention|clear, diagnostics/health clear|prune).
 # The limits are validated and stored outside the UCI configuration; a
 # lowered limit shrinks the journal and the snapshot store at once. Neither
 # retention nor "Clear" ever removes a manual snapshot, the last-known-working
@@ -12,14 +12,13 @@ set -eu
 # take the snapshot lock: while a live snapshot operation holds it they
 # change nothing. Clearing the journal keeps the runtime events, so a failed
 # change still asks for recovery.
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
-SCRIPT="$LIB/config/snapshots.uc"
-HEALTH="$LIB/diagnostics/health.uc"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+LIB="$ROOT/rust/src/router"
+SCRIPT=config/snapshots
+HEALTH=diagnostics/health
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT/tests/helpers/owned_processes.sh"
 WORK="$(mktemp -d)"
-REAL_UCODE="$(command -v ucode)"
 holder=""
 cleanup() {
   [ -z "$holder" ] || owned_kill TERM "$holder" || true
@@ -46,22 +45,23 @@ export PROKOP_RUNTIME_STATE_DIR="$WORK/run"
 export PROKOP_UCI_SAVEDIR="$WORK/uci-save"
 export PROKOP_RETENTION_FILE="$WORK/etc/retention.json"
 export STATE="$WORK/state"
-export REAL_UCODE
+
 printf absent > "$STATE/guard"
 
 # The restore guard reads its state from $STATE/guard; validation passes;
 # health records are logged, its prune runs for real.
-cat > "$WORK/bin/ucode" <<'STUB'
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat > "$WORK/bin/peer" <<'STUB'
 #!/bin/sh
-case "${3:-}" in
-  */nft/apply.uc)
+case "${2:-}" in
+  nft/apply)
     case "$4" in
       dpi-transition-guard-state) cat "$STATE/guard"; echo ;;
     esac
     exit 0 ;;
-  */config/validator.uc) exit 0 ;;
-  */diagnostics/health.uc)
-    [ "$4" = prune ] && exec "$REAL_UCODE" "$@"
+  config/validator) exit 0 ;;
+  diagnostics/health)
+    [ "$4" = prune ] && exec "$PROKOP_RUST_CORE" "$@"
     echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
 esac
 exit 0
@@ -79,19 +79,19 @@ cat > "$WORK/reload" <<'STUB'
 [ -z "${RELOAD_SLEEP:-}" ] || { : > "$STATE/reloading"; sleep "$RELOAD_SLEEP"; }
 exit 0
 STUB
-chmod +x "$WORK/bin/ucode" "$WORK/bin/nft" "$WORK/bin/prokop" "$WORK/reload"
+chmod +x "$WORK/bin/peer" "$WORK/bin/nft" "$WORK/bin/prokop" "$WORK/reload"
 
 config() { printf "config settings 'settings'\n\toption dns_server '1.1.1.1'\n\toption marker '%s'\n" "$1" > "$PROKOP_CONFIG_FILE"; }
 run() {
   : > "$STATE/events"
   code=0
-  PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" "$@" > "$WORK/result.json" || code=$?
+  PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" "$@" > "$WORK/result.json" || code=$?
 }
 field() { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));let v=r;for(const k of process.argv[2].split("."))v=v==null?v:v[k];console.log(v===undefined||v===null?"":v)' "$WORK/result.json" "$1"; }
 answer() { tr -d '\n' < "$WORK/result.json"; }
 exists() { [ -f "$PROKOP_SNAPSHOT_DIR/$1.json" ]; }
 count() { ls "$PROKOP_SNAPSHOT_DIR"/*.json 2>/dev/null | wc -l | tr -d ' '; }
-history_json() { "$REAL_UCODE" -L "$LIB" "$HEALTH" history; }
+history_json() { "$PROKOP_RUST_CORE" router-v1 "$HEALTH" "$LIB" history; }
 # A snapshot written as the store keeps it: <id> <kind> <reason> <marker>.
 put() {
   node - "$PROKOP_SNAPSHOT_DIR" "$@" <<'JS'
@@ -111,6 +111,7 @@ JS
 node -e 'const v=JSON.parse(process.argv[1]).retention;if(v.history_limit!==50||v.snapshot_limit!==20||v.manual_snapshot_limit!==18)process.exit(1)' "$(history_json)" ||
   fail "default limits: $(history_json)"
 for bad in "19 20" "201 20" "50 5" "50 51" "abc 20" "50 1e1" "-5 20" " 20"; do
+  # shellcheck disable=SC2086 # each case supplies two input fields
   set -- $bad
   run retention "${1:-}" "${2:-}"
   [ "$code" = 1 ] && [ "$(field status)" = failed ] && [ "$(field reason)" = invalid_input ] ||
@@ -170,7 +171,7 @@ printf '' > "$STATE/guard"
 run delete 1700000006_6
 [ "$code" = 1 ] && [ "$(field reason)" = restore_guard_protected ] && exists 1700000006_6 ||
   fail "delete of a concurrent-edit snapshot with an unknown guard state: $(answer)"
-PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" list |
+PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" list |
   node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s);const p=Object.fromEntries(r.map(x=>[x.id,x.protected_reason||""]));if(p["1700000005_5"]!=="restore_guard_protected"||p["1700000006_6"]!=="restore_guard_protected"||p["1700000002_2"]!=="lkg_protected"||p["1700000001_1"]!=="")process.exit(1)})' ||
   fail "the list does not name the guard protection"
 ok "a standing or unknown restore guard protects pre-restore and concurrent-edit snapshots from delete"
@@ -219,7 +220,7 @@ ok "an apply record without a recorded before-autotune snapshot protects those t
 for n in 30 31; do put "17000000${n}_$n" automatic before-reload "l$n"; done
 config locked
 rm -f "$STATE/reloading"
-RELOAD_SLEEP=3 PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" restore 1700000030_30 > "$WORK/restore.json" 2>&1 &
+RELOAD_SLEEP=3 PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" restore 1700000030_30 > "$WORK/restore.json" 2>&1 &
 holder=$!
 n=0
 until [ -e "$STATE/reloading" ]; do
@@ -248,8 +249,8 @@ run retention 30 20
 [ "$(field status)" = saved ] && [ "$(field removed_events)" = 15 ] && [ "$(wc -l < "$PROKOP_HISTORY_FILE")" = 30 ] ||
   fail "lowered history limit: $(answer), $(wc -l < "$PROKOP_HISTORY_FILE") lines"
 head -n 1 "$PROKOP_HISTORY_FILE" | grep -q '"timestamp": *115' || fail "the prune did not keep the newest records"
-"$REAL_UCODE" -L "$LIB" "$HEALTH" record reload failure
-"$REAL_UCODE" -L "$LIB" "$HEALTH" clear > "$WORK/clear.json"
+"$PROKOP_RUST_CORE" router-v1 "$HEALTH" "$LIB" record reload failure
+"$PROKOP_RUST_CORE" router-v1 "$HEALTH" "$LIB" clear > "$WORK/clear.json"
 grep -q '"status": *"cleared"' "$WORK/clear.json" && grep -q '"removed": *31' "$WORK/clear.json" ||
   fail "history clear: $(cat "$WORK/clear.json")"
 history_json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s);if(!v.persistent||v.events.length!==1||v.events[0].kind!=="history_clear")process.exit(1)})' ||
@@ -257,7 +258,7 @@ history_json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
 cat > "$WORK/fixture.json" <<'JSON'
 {"ui":{"service":{"prokop":{"running":1},"sing_box":{"running":1}}},"events":[{"kind":"reload","status":"failure","timestamp":10},{"kind":"snapshot_clear","status":"success","timestamp":11},{"kind":"history_clear","status":"success","timestamp":12}]}
 JSON
-"$REAL_UCODE" -L "$LIB" "$HEALTH" fixture "$WORK/fixture.json" |
+"$PROKOP_RUST_CORE" router-v1 "$HEALTH" "$LIB" fixture "$WORK/fixture.json" |
   node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s);if(!v.recovery.pending||v.recovery.last_event.kind!=="reload"||v.overall!=="error")process.exit(1)})' ||
   fail "clearing must not hide a failed change from recovery"
 grep -q '"kind": *"reload", *"status": *"failure"' "$PROKOP_RUNTIME_STATE_DIR/health-events.json" ||
@@ -265,8 +266,11 @@ grep -q '"kind": *"reload", *"status": *"failure"' "$PROKOP_RUNTIME_STATE_DIR/he
 ok "journal: lowered limit prunes at once, clear keeps one record and the runtime events"
 
 # A clear under a held journal lock changes nothing.
-LOCK="$PROKOP_RUNTIME_STATE_DIR/history.lock" READY="$WORK/holder.ready" \
-  "$REAL_UCODE" -e 'let fs = require("fs"); let f = fs.open(getenv("LOCK"), "a"); f.lock("x"); fs.writefile(getenv("READY"), "1"); sleep(5000);' &
+(
+  flock -x 9
+  touch "$WORK/holder.ready"
+  exec sleep 5
+) 9>>"$PROKOP_RUNTIME_STATE_DIR/history.lock" &
 holder=$!
 n=0
 until [ -e "$WORK/holder.ready" ]; do
@@ -274,7 +278,7 @@ until [ -e "$WORK/holder.ready" ]; do
 done
 before="$(cat "$PROKOP_HISTORY_FILE")"
 code=0
-PROKOP_HISTORY_LOCK_WAIT_MS=200 "$REAL_UCODE" -L "$LIB" "$HEALTH" clear > "$WORK/clear.json" || code=$?
+PROKOP_HISTORY_LOCK_WAIT_MS=200 "$PROKOP_RUST_CORE" router-v1 "$HEALTH" "$LIB" clear > "$WORK/clear.json" || code=$?
 [ "$code" = 1 ] && grep -q '"status": *"busy"' "$WORK/clear.json" && [ "$(cat "$PROKOP_HISTORY_FILE")" = "$before" ] ||
   fail "history clear under a held lock: $(cat "$WORK/clear.json")"
 owned_kill TERM "$holder" || true

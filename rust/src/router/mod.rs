@@ -1,16 +1,30 @@
 //! Each invocation owns one operation, including its failure path. Never
 //! signal "try the other backend" after a write or a service transition.
+mod account;
 mod autotune;
 mod cache;
 mod components;
+pub(crate) fn install(args: &[OsString]) -> ExitCode {
+    let Some(opts) = args.iter().map(|s| s.to_str()).collect::<Option<Vec<_>>>() else {
+        return ExitCode::from(2);
+    };
+    execute_handler(
+        &Router::native("/usr/lib/prokop"),
+        "components/install",
+        &opts,
+    )
+}
 mod config;
 mod cron_line;
 mod diagnostics;
 mod experiments;
+mod feeds;
+mod interrupt;
 mod migration;
 mod notify;
 mod retention;
 mod snapshots;
+mod uninstall;
 mod validation;
 
 mod torrserver;
@@ -45,6 +59,8 @@ mod state;
 mod ui;
 
 mod dns;
+#[cfg(feature = "test-fixtures")]
+mod fixtures;
 mod nft;
 mod process;
 mod schema;
@@ -68,8 +84,6 @@ use std::{
 
 struct Router {
     lib: PathBuf,
-    interpreter: PathBuf,
-    libraries: Vec<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -124,7 +138,8 @@ fn handler(module: &str) -> Option<Handler> {
         "autotune/isolation" => autotune::isolation::action,
         "autotune/apply" => autotune::apply::action,
         "autotune/manager" => autotune::manager::action,
-        "components/uninstall" => cli::uninstall,
+        "components/uninstall" => uninstall::action,
+        "components/install" => components::action::install,
         "components/action" => components::action::action,
         "components/updater" => components::updater,
         "components/updates" => updates::action,
@@ -139,6 +154,7 @@ fn handler(module: &str) -> Option<Handler> {
         "providers/zapret/runtime" => |r, a| providers::action(r, "zapret", a),
         "providers/zapret2/runtime" => |r, a| providers::action(r, "zapret2", a),
         "routing/rulesets" => rules::action,
+        "service/feeds" => feeds::action,
         "service/fw_watch" => fw_watch::action,
         "service/initd" => initd::action,
         "service/lifecycle" => lifecycle::action,
@@ -159,6 +175,8 @@ fn handler(module: &str) -> Option<Handler> {
         "subscription/parser" => subscriptions::parser::action,
         "torrserver/direct" => torrserver::direct,
         "torrserver/manager" => torrserver::manager,
+        #[cfg(feature = "test-fixtures")]
+        "tests/fixtures" => fixtures::action,
         _ => return None,
     })
 }
@@ -178,40 +196,30 @@ pub(super) fn dispatch(args: &[OsString]) -> ExitCode {
         }
         return ExitCode::from(2);
     }
-    let mut rest = rest;
-    let mut libraries = Vec::new();
-    while let [option, path, remaining @ ..] = rest {
-        if option != "--library" {
-            break;
-        }
-        libraries.push(PathBuf::from(path));
-        rest = remaining;
-    }
-    let (lib, interpreter, rest) = match rest {
-        [via, interpreter, source, rest @ ..] if via == "--ucode" => {
-            let depth = Path::new(mode).components().count();
-            let Some(root) = Path::new(source).ancestors().nth(depth) else {
-                return ExitCode::from(2);
-            };
-            (root, PathBuf::from(interpreter), rest)
-        }
-        [lib, rest @ ..] => (Path::new(lib), PathBuf::new(), rest),
-        _ => return ExitCode::from(2),
+    let [lib, rest @ ..] = rest else {
+        return ExitCode::from(2);
     };
+    if !Path::new(lib).is_absolute() {
+        return ExitCode::from(2);
+    }
     let Some(argv) = rest.iter().map(|s| s.to_str()).collect::<Option<Vec<_>>>() else {
         return ExitCode::from(2);
     };
-    let router = Router {
-        lib: lib.into(),
-        libraries,
-        interpreter,
-    };
+    let router = Router { lib: lib.into() };
     execute_handler(&router, mode.to_str().unwrap_or_default(), &argv)
 }
 fn execute_handler(router: &Router, mode: &str, argv: &[&str]) -> ExitCode {
     let Some(run) = handler(mode) else {
         return ExitCode::from(2);
     };
+    if uninstall::writes_config(mode, arg(argv, 0)) && uninstall::busy(router) {
+        eprintln!("Prokop full removal is in progress");
+        return ExitCode::FAILURE;
+    }
+    #[cfg(feature = "test-fixtures")]
+    if let Some(status) = fixtures::stub(router, mode, argv) {
+        return status;
+    }
     let status = run(router, argv);
     match status {
         Ok(code) => ExitCode::from(code),
@@ -226,24 +234,8 @@ fn execute_handler(router: &Router, mode: &str, argv: &[&str]) -> ExitCode {
 
 impl Router {
     fn native(root: &str) -> Self {
-        Self {
-            lib: root.into(),
-            interpreter: PathBuf::new(),
-            libraries: vec![],
-        }
+        Self { lib: root.into() }
     }
-    fn standalone(&self) -> bool {
-        !cfg!(feature = "legacy-tests") || self.interpreter.as_os_str().is_empty()
-    }
-    #[cfg(feature = "legacy-tests")]
-    fn binding(&self) -> Command {
-        let mut cmd = Command::new(&self.interpreter);
-        for path in &self.libraries {
-            cmd.arg("-L").arg(path);
-        }
-        cmd
-    }
-
     fn data(&self, operation: &str, input: Value) -> Result<Value> {
         let mut data = schema::data(self, operation, &input)?;
         if operation == "network" {
@@ -344,6 +336,18 @@ fn verify_output(
     Ok(())
 }
 
+// Sync only what this transaction changed. A system-wide sync also blocks
+// on unrelated writes to USB disks, network mounts and other applications.
+fn sync_local(file: &fs::File) -> io::Result<()> {
+    #[cfg(feature = "test-fixtures")]
+    if let Ok(hook) = env::var("PROKOP_TEST_FLUSH") {
+        if !quiet(&hook, &[]) {
+            return Err(io::Error::other("simulated flush error"));
+        }
+    }
+    file.sync_all()
+}
+
 fn publish_with(
     path: &Path,
     tmp: &Path,
@@ -366,15 +370,28 @@ fn publish_with(
         emit(&mut file)?;
         file.set_permissions(fs::Permissions::from_mode(mode))?;
         file.flush()?;
-        drop(file);
         verify_output(io::BufReader::new(fs::File::open(tmp)?), emit)?;
-        if flush && !quiet("sync", &[]) {
-            return Err(io::Error::other("sync failed"));
+        if flush {
+            sync_local(&file)?;
         }
+        drop(file);
         before_rename()?;
         fs::rename(tmp, path)?;
         if flush {
-            quiet("sync", &[]);
+            // A failed directory flush cannot undo a successful rename.
+            let parent = path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            if let Err(error) = fs::File::open(parent).and_then(|dir| sync_local(&dir)) {
+                log(
+                    "warn",
+                    &format!(
+                        "Could not flush directory after saving {}: {error}",
+                        path.display()
+                    ),
+                );
+            }
         }
         Ok(())
     })();

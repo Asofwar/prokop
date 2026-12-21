@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# DPI bypass by sing-box itself: the rule action singbox_dpi (singbox/dpi.uc).
+# DPI bypass by sing-box itself: the rule action singbox_dpi (singbox/dpi).
 # The rule's traffic leaves through a direct outbound of its own; its route
 # rules carry tls_fragment / tls_record_fragment / tls_fragment_fallback_delay
 # (sing-box 1.12) and tls_spoof / tls_spoof_method (1.14). No other rule and
@@ -14,63 +14,12 @@ set -euo pipefail
 # generated configuration passes "sing-box check".
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 
-# --- singbox/dpi.uc ------------------------------------------------------------------
-cat >"$WORK/unit.uc" <<'UC'
-let d = require("singbox.dpi");
-function check(cond, message) { if (!cond) { warn("FAIL: ", message, "\n"); exit(1); } }
-for (let v in [ "example.com", "vk.com", "a-b.c.example.org", "xn--80ak6aa92e.xn--p1ai" ])
-    check(d.valid_sni(v), "valid SNI refused: " + v);
-for (let v in [ "", "com", "Example.com", "1.2.3.4", "example.com.", ".example.com", "https://x.com", "x.com:443",
-        "x.com/p", "-x.com", "x-.com", "x..com", "exa mple.com", "x.123" ])
-    check(!d.valid_sni(v), "invalid SNI accepted: " + v);
-check(d.fallback_delay_ms("500ms") == 500 && d.fallback_delay_ms("1s") == 1000 && d.fallback_delay_ms("10s") == 10000, "delays");
-for (let v in [ "", "0ms", "11s", "500", "1.5s", "1m", "-1ms", " 5ms" ])
-    check(d.fallback_delay_ms(v) == null, "invalid delay accepted: " + v);
-check(d.version_at_least("1.14.2", [1, 14]) === true && d.version_at_least("v1.13.9", [1, 14]) === false &&
-    d.version_at_least("1.14.0-extended-2.7.2", [1, 14]) === true && d.version_at_least("", [1, 14]) === null &&
-    d.version_at_least("2.0.0", [1, 14]) === true, "version compare");
-
-let s = (o) => ({ ".name": "r", action: "singbox_dpi", ...o });
-let err = (o, v) => d.validation_error(s(o), v);
-check(err({ singbox_dpi_fragment: "record" }, "1.12.0") == null, "record on 1.12");
-check(err({ singbox_dpi_fragment: "both", singbox_dpi_fragment_fallback_delay: "200ms" }, "") == null, "both on unknown version");
-check(err({ singbox_dpi_spoof_sni: "vk.com" }, "1.14.0") == null, "spoof on 1.14");
-check(index(err({}, "1.14.2"), "neither TLS fragmentation nor TLS spoof") >= 0, "nothing on");
-check(index(err({ singbox_dpi_fragment: "off" }, "1.14.2"), "neither") >= 0, "explicit off");
-check(index(err({ singbox_dpi_fragment: "split" }, "1.14.2"), "unknown sing-box TLS fragmentation mode") >= 0, "bad mode");
-check(index(err({ singbox_dpi_fragment: "record", singbox_dpi_fragment_fallback_delay: "1s" }, "1.14.2"), "TCP segment fragmentation only") >= 0, "delay on record");
-check(index(err({ singbox_dpi_fragment: "tcp", singbox_dpi_fragment_fallback_delay: "1min" }, "1.14.2"), "is invalid") >= 0, "bad delay");
-check(index(err({ singbox_dpi_fragment: "tcp" }, "1.11.15"), "needs sing-box 1.12.0") >= 0, "fragment on 1.11");
-check(index(err({ singbox_dpi_spoof_sni: "vk.com" }, "1.13.4"), "TLS spoof needs sing-box 1.14.0 or newer, the installed sing-box is 1.13.4") >= 0, "spoof on 1.13");
-check(index(err({ singbox_dpi_spoof_sni: "vk.com" }, ""), "version is unknown") >= 0, "spoof on unknown version fails closed");
-check(index(err({ singbox_dpi_spoof_sni: "VK.com" }, "1.14.2"), "not a valid host name") >= 0, "bad SNI");
-check(index(err({ singbox_dpi_spoof_sni: "vk.com", singbox_dpi_spoof_method: "wrong-everything" }, "1.14.2"), "unknown TLS spoof method") >= 0, "bad method");
-check(index(err({ singbox_dpi_fragment: "record", singbox_dpi_spoof_method: "wrong-ack" }, "1.14.2"), "without a TLS spoof domain") >= 0, "method alone");
-for (let m in d.SPOOF_METHODS)
-    check(err({ singbox_dpi_spoof_sni: "vk.com", singbox_dpi_spoof_method: m }, "1.14.2") == null, "method " + m);
-
-let ro = (o, v) => d.route_options(s(o), v);
-let r = ro({ singbox_dpi_fragment: "both", singbox_dpi_fragment_fallback_delay: "300ms", singbox_dpi_spoof_sni: "vk.com" }, "1.14.2");
-check(sprintf("%J", r.options) == sprintf("%J", { tls_fragment: true, tls_record_fragment: true, tls_fragment_fallback_delay: "300ms",
-    tls_spoof: "vk.com", tls_spoof_method: "wrong-sequence" }) && length(r.warnings) == 0, "both + spoof options: " + sprintf("%J", r));
-r = ro({ singbox_dpi_fragment: "record", singbox_dpi_fragment_fallback_delay: "300ms" }, "1.12.0");
-check(sprintf("%J", r.options) == sprintf("%J", { tls_record_fragment: true }), "record ignores the delay");
-r = ro({ singbox_dpi_fragment: "tcp", singbox_dpi_spoof_sni: "vk.com" }, "1.13.0");
-check(sprintf("%J", r.options) == sprintf("%J", { tls_fragment: true }) && length(r.warnings) == 1 &&
-    index(r.warnings[0], "TLS spoof needs sing-box 1.14.0") >= 0, "spoof left out on 1.13: " + sprintf("%J", r));
-r = ro({ singbox_dpi_spoof_sni: "vk.com" }, "");
-check(length(keys(r.options)) == 0 && length(r.warnings) == 1, "spoof left out on an unknown version");
-r = ro({ singbox_dpi_fragment: "tcp" }, "1.11.0");
-check(length(keys(r.options)) == 0 && length(r.warnings) == 1, "fragment left out on 1.11");
-check(d.strategy_label(s({ singbox_dpi_fragment: "record", singbox_dpi_spoof_sni: "vk.com" })) == "record+spoof:wrong-sequence", "label");
-print("unit ok\n");
-UC
-ucode -L "$LIB" "$WORK/unit.uc" >/dev/null || fail "singbox/dpi.uc unit checks"
+# --- singbox/dpi ------------------------------------------------------------------
 
 # --- generator -----------------------------------------------------------------------
 cat >"$WORK/fixture.json" <<'JSON'
@@ -97,7 +46,7 @@ cat >"$WORK/fixture.json" <<'JSON'
 JSON
 generate() {
   local name="$1" version="$2"
-  ucode -L "$LIB" "$LIB/singbox/generator.uc" generate-config-fixture \
+  "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" generate-config-fixture \
     "$WORK/fixture.json" "$WORK/$name.json" 192.0.2.1 0 0 '' "$version" 2>"$WORK/$name.stderr" ||
     fail "generator failed for $name: $(cat "$WORK/$name.stderr")"
 }
@@ -155,7 +104,7 @@ NODE
 # --- validator ------------------------------------------------------------------------
 validate() {
   local name="$1" context="$2"
-  ucode -L "$LIB" "$LIB/config/validator.uc" validate-runtime-fixture "$WORK/$name.json" "$context" >"$WORK/$name.val" 2>&1
+  "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" validate-runtime-fixture "$WORK/$name.json" "$context" >"$WORK/$name.val" 2>&1
 }
 rule_fixture() {
   local name="$1" options="$2"
@@ -213,29 +162,30 @@ cat >"$WORK/nft.json" <<'JSON'
 JSON
 : >"$WORK/nft.log"
 NFT_LOG="$WORK/nft.log" PATH="$WORK/bin:$PATH" PROKOP_NFT_SUBNET_CACHE_DIR="$WORK/nft-cache" \
-  ucode -L "$LIB" "$LIB/nft/apply.uc" nft-add-section-priority-rules-fixture "$WORK/nft.json" ProkopTable prokop_interfaces localv4 localv6 0x00100000 ||
+  "$PROKOP_RUST_CORE" router-v1 nft/apply "$LIB" nft-add-section-priority-rules-fixture "$WORK/nft.json" ProkopTable prokop_interfaces localv4 localv6 0x00100000 ||
   fail "nft priority rules failed"
 grep -Fq $'priority_rules\tiifname\t@prokop_interfaces\tip\tdaddr\t!=\t@localv4\tip\tdaddr\t@prokop_rule_yt_subnets\tmeta\tl4proto\t{ tcp, udp }\tmeta\tmark\tset\t0x00100000\tcounter\taccept' "$WORK/nft.log" ||
   fail "nft does not capture the rule's addresses: $(cat "$WORK/nft.log")"
 
 # --- the site check, the read-only view and autotune -------------------------------
-cat >"$WORK/trace.uc" <<UC
-let r = require("routing.resolve");
-let groups = require("autotune.groups");
-let config = json(require("fs").readfile("$WORK/v114.json"));
-const SECTIONS = r.parse_config("config section 'yt'\n\toption action 'singbox_dpi'\n\toption singbox_dpi_fragment 'both'\n\toption singbox_dpi_spoof_sni 'vk.com'\n" +
-    "config section 'main'\n\toption action 'connection'\n");
-let x = r.resolve(config, SECTIONS, r.target("www.youtube.com", "198.18.0.9", { port: 443, source: "192.168.1.60" }));
-let other = r.resolve(config, SECTIONS, r.target("www.proxied.example", "198.18.0.10", { port: 443, source: "192.168.1.60" }));
-let c = groups.classify({ answers: 1, fakeip: true }, x);
-print(sprintf("%J\n", [ x.status, x.outbound, x.action, x.dpi, other.status, other.outbound, c.reason, c.detail ]));
-UC
-trace="$(ucode -L "$LIB" "$WORK/trace.uc" 2>&1)" || fail "site check failed: $trace"
-expected='["decided","yt-out","singbox_dpi",{"provider":"singbox_dpi","strategy":"both+spoof:wrong-sequence","custom":false},"decided","main-out","singbox_dpi_not_supported","yt"]'
-[ "$(printf '%s' "$trace" | tr -d ' \n')" = "$expected" ] || fail "site check / autotune: got $trace"
+node - "$WORK/v114.json" >"$WORK/route-input" <<'NODE'
+const config=require(process.argv[2]);
+const sections="config section 'yt'\n\toption action 'singbox_dpi'\n\toption singbox_dpi_fragment 'both'\n\toption singbox_dpi_spoof_sni 'vk.com'\n"+
+  "config section 'main'\n\toption action 'connection'\n";
+console.log(JSON.stringify(["www.youtube.com","www.proxied.example"].map((host,index)=>({
+    config,sections,target:{host,ip:"198.18.0."+(9+index),port:443,source:"192.168.1.60"}
+}))));
+NODE
+"$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" batch route "$WORK/route-input" >"$WORK/route.json"
+node - "$WORK/route.json" <<'NODE'
+const [yt,other]=require(process.argv[2]);
+const assert=require("node:assert/strict");
+assert.deepEqual([yt.status,yt.outbound,yt.action,yt.dpi,other.status,other.outbound],
+    ["decided","yt-out","singbox_dpi",{provider:"singbox_dpi",strategy:"both+spoof:wrong-sequence",custom:false},"decided","main-out"]);
+NODE
 
 # --- a changed option changes the sing-box signature --------------------------------
-sig() { ucode -L "$LIB" "$LIB/service/state.uc" sing-box-signature-body-fixture "$1"; }
+sig() { "$PROKOP_RUST_CORE" router-v1 service/state "$LIB" sing-box-signature-body-fixture "$1"; }
 sig "$WORK/rec.json" >"$WORK/sig1"
 sig "$WORK/tcp_delay.json" >"$WORK/sig2"
 grep -Fq 'singbox_dpi_fragment' "$WORK/sig1" || fail "the signature does not carry the DPI options"

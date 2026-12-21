@@ -2,7 +2,7 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -59,14 +59,8 @@ printf '200'
 SH
 chmod +x "$WORK_DIR/bin/curl"
 
-cat >"$WORK_DIR/runner.uc" <<'UCODE'
-let country = require("singbox.country");
-
-function fail(message) {
-    die(message + "\n");
-}
-
-let detected = country.detect({
+node - >"$WORK_DIR/nodes.json" <<'NODE'
+console.log(JSON.stringify({
     alpha: "alpha.example",
     beta: "beta.example",
     // SB-14: a subscription's server name is no option of dig or nslookup.
@@ -76,34 +70,27 @@ let detected = country.detect({
     private: "192.168.1.1",
     fakeip: "198.18.6.9",
     documentation: "203.0.113.10"
-}, {}, "9.9.9.9");
-if (detected.alpha != "DE" || detected.beta != "NL")
-    fail("country.is response was not mapped to outbound tags");
-if (detected.zero != null || detected.private != null || detected.fakeip != null || detected.documentation != null)
-    fail("non-public server addresses must not receive country metadata");
-
-if (!country.public_ip("8.8.8.8") || !country.public_ip("2606:4700:4700::1111"))
-    fail("public address classification changed");
-if (country.public_ip("0.0.0.0") || country.public_ip("192.168.1.1") || country.public_ip("198.18.6.9") || country.public_ip("fc00::1"))
-    fail("non-public address classification changed");
-
-let cached = country.detect({
-    renamed: "alpha.example"
-}, {
-    servers: { old: "alpha.example" },
-    outboundMetadata: { countries: { old: "DE" } }
-});
-if (cached.renamed != "DE")
-    fail("country cache should be reused by server after an outbound tag changes");
-UCODE
-
+}));
+NODE
+printf '%s\n' '{"renamed":"alpha.example"}' >"$WORK_DIR/renamed.json"
+printf '%s\n' '{"servers":{"old":"alpha.example"},"outboundMetadata":{"countries":{"old":"DE"}}}' >"$WORK_DIR/previous.json"
 : >"$WORK_DIR/dig.log"
 FAKE_DIG_LOG="$WORK_DIR/dig.log" \
 FAKE_COUNTRY_PAYLOAD="$WORK_DIR/payload.json" \
 FAKE_COUNTRY_RESOLVE="$WORK_DIR/resolve.txt" \
 PROKOP_COUNTRY_IS_URL="https://country.invalid/" \
 PATH="$WORK_DIR/bin:$PATH" \
-  ucode -L "$PROKOP_LIB" "$WORK_DIR/runner.uc"
+  "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$PROKOP_LIB" country "$WORK_DIR/nodes.json" /dev/null "9.9.9.9" >"$WORK_DIR/detected.json"
+node - "$WORK_DIR/detected.json" <<'NODE'
+const detected = require(process.argv[2]);
+const fail = (s) => {throw Error(s)};
+if (detected.alpha != "DE" || detected.beta != "NL")
+    fail("country.is response was not mapped to outbound tags");
+if (detected.zero != null || detected.private != null || detected.fakeip != null || detected.documentation != null)
+    fail("non-public server addresses must not receive country metadata");
+NODE
+"$PROKOP_RUST_CORE" router-v1 tests/fixtures "$PROKOP_LIB" country "$WORK_DIR/renamed.json" "$WORK_DIR/previous.json" "" |
+  grep -Fq '"renamed":"DE"' || fail "country cache lost after rename"
 
 grep -Fq '8.8.8.8' "$WORK_DIR/payload.json" ||
   fail "country.is request did not contain the first resolved IP"

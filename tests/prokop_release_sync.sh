@@ -25,8 +25,8 @@ spec.loader.exec_module(module)
 assert module.REPOSITORY == "Asofwar/prokop", module.REPOSITORY
 assert module.safe_url("https://api.github.com/repos/Asofwar/prokop/releases/latest")
 for url in [
-    "http://github.com/Asofwar/prokop/releases/download/1.0.10/prokop_1.0.10.apk",
-    "https://github.com.evil.test/Asofwar/prokop/releases/download/1.0.10/prokop_1.0.10.apk",
+    "http://github.com/Asofwar/prokop/releases/download/3.0.10/prokop-3.0.10-x86_64-apk.tar.gz",
+    "https://github.com.evil.test/Asofwar/prokop/releases/download/3.0.10/prokop-3.0.10-x86_64-apk.tar.gz",
 ]:
     try:
         module.safe_url(url)
@@ -38,24 +38,33 @@ for url in [
 
 def release_from(repository):
     release = {
-        "tag_name": "1.0.10",
+        "tag_name": "3.0.10",
         "draft": False,
         "prerelease": False,
         "assets": [],
     }
-    for package, extension in module.PACKAGE_SPECS:
-        name = f"{package}_1.0.10.{extension}"
+    for name in module.catalog.package_names("3.0.10") + ["SHA256SUMS"]:
         release["assets"].append({
             "name": name,
             "size": 1,
             "digest": "sha256:" + "a" * 64,
-            "browser_download_url": f"https://github.com/{repository}/releases/download/1.0.10/{name}",
+            "browser_download_url": f"https://github.com/{repository}/releases/download/3.0.10/{name}",
         })
     return release
 
 
 version, assets = module.release_assets(release_from("Asofwar/prokop"))
-assert version == "1.0.10" and len(assets) == 6
+assert version == "3.0.10" and len(assets) == 8
+assert "prokop-core-3.0.10-aarch64_cortex-a53" in assets
+assert "prokop-3.0.10-x86_64-ipk.tar.gz" in assets
+assert "install.sh" in assets
+for invalid in ["2.37.0", "3.0.0-dev.6", "v3.0.10"]:
+    try:
+        module.release_assets({**release_from("Asofwar/prokop"), "tag_name": invalid})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(invalid)
 # Assets of another repository (the upstream one included) are not mirrored.
 try:
     module.release_assets(release_from("slayer326/forkop"))
@@ -80,7 +89,7 @@ for script in "$ROOT_DIR/ops/mirror/sync-prokop.sh" "$ROOT_DIR/ops/mirror/update
   }
 done
 # A Git rebuild must refuse a source that follows another repository's releases.
-grep -Fq 'grep -Fq "\"$GITHUB_REPOSITORY\"" "$source_dir/prokop/files/usr/lib/core/constants.uc"' \
+grep -Fq 'grep -Fq "\"$GITHUB_REPOSITORY\"" "$source_dir/rust/src/router/schema/defaults.rs"' \
   "$ROOT_DIR/ops/mirror/update-prokop-from-git.sh" || {
   echo "update-prokop-from-git.sh does not check the release repository of the source" >&2
   exit 1

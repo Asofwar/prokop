@@ -223,7 +223,6 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     let process = process::Worker::new(
         router,
         "singbox/dns_failover",
-        "PROKOP_DNS_FAILOVER_UC",
         "PROKOP_DNS_FAILOVER_PID_FILE",
         "dns-failover.pid",
     );
@@ -257,7 +256,7 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
             let [boot,main]=verification(&read_json(a),&read_json(b));
             println!("{}",json_text(&json!({"main":main,"bootstrap":boot})))
         }
-        _=>return Err(Failure(1,"Usage: singbox/dns_failover.uc <start-runtime|stop-runtime|worker|verify-state|commit-state|select-fixture|verification-plan-fixture> ...".into()))
+        _=>return Err(Failure(1,"Usage: singbox/dns_failover <start-runtime|stop-runtime|worker|verify-state|commit-state|select-fixture|verification-plan-fixture> ...".into()))
     }
     Ok(0)
 }

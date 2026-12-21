@@ -41,14 +41,7 @@ impl<'a> Package<'a> {
                 "PROKOP_PACKAGE_UPGRADE_STATE",
                 "/tmp/prokop-package-was-running",
             ),
-            kill: if router.standalone() {
-                "killswitch/runtime".into()
-            } else {
-                env_or(
-                    "PROKOP_KILLSWITCH_UC",
-                    "/usr/lib/prokop/killswitch/runtime.uc",
-                )
-            },
+            kill: "killswitch/runtime".into(),
             direct: env_or(
                 "PROKOP_TORRSERVER_DIRECT_INIT",
                 "/etc/init.d/prokop-torrserver-direct",
@@ -131,7 +124,7 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
         "legacy-vpn-guard-cleanup"=>pkg.remove_legacy_guard()?,
         "legacy-cleanup"=>pkg.legacy_cleanup(),
         "sing-box-exe-path-fixture"=>sing_box(arg(args,1)),
-        _=>return Err(Failure(1,"Usage: service/package.uc <prerm|postinst|remove-rt-tables-entry|luci-postinst|legacy-cleanup>".into()))
+        _=>return Err(Failure(1,"Usage: service/package <prerm|postinst|remove-rt-tables-entry|luci-postinst|legacy-cleanup>".into()))
     };
     Ok(u8::from(!ok))
 }

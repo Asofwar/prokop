@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# routing/resolve.uc against a real "sing-box rule-set match" (UC-198): the
+# routing/resolve against a real "sing-box rule-set match" (UC-198): the
 # binary is $PROKOP_TEST_SING_BOX, else sing-box on PATH; without one the
 # test is skipped. It also checks that the stand-in the other resolver tests
-# use (helpers/sing_box_rule_set_stub.uc) answers exactly as the real binary:
+# use (the native rule-set fixture) answers exactly as the real binary:
 # the same matching rule lines on stderr, nothing on stdout, the same exit
 # status (UC-052: a stub must not diverge from what it stands for).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-STUB="$ROOT_DIR/tests/helpers/sing_box_rule_set_stub.uc"
+LIB=/usr/lib/prokop
 
 SING_BOX="${PROKOP_TEST_SING_BOX:-$(command -v sing-box 2>/dev/null || true)}"
 if [ -z "$SING_BOX" ] || [ ! -x "$SING_BOX" ]; then
@@ -41,7 +40,7 @@ answer() { # binary list value
 }
 cat >"$WORK/stub" <<EOF
 #!/bin/sh
-exec ucode -- "$STUB" "\$@"
+exec "$PROKOP_RUST_CORE" router-v1 tests/fixtures /usr/lib/prokop sing-box "\$@"
 EOF
 chmod +x "$WORK/stub"
 
@@ -71,12 +70,12 @@ fi
 
 # ---- the resolver with the real binary ------------------------------------
 
-# A binary list as singbox/ruleset_cache.uc stores it: decompiled once, by
+# A binary list as singbox/ruleset_cache stores it: decompiled once, by
 # the real binary, and the shape of what it printed recorded next to it
 # (the resolver itself never decompiles).
 record() { # srs
     "$SING_BOX" rule-set decompile "$1" -o "$WORK/decompiled.json"
-    ucode -L "$LIB" "$ROOT_DIR/tests/helpers/rule_set_record.uc" "$1" "$WORK/decompiled.json"
+    "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" record "$1" "$WORK/decompiled.json"
 }
 "$SING_BOX" rule-set compile "$WORK/plain.json" -o "$WORK/youtube.srs"
 record "$WORK/youtube.srs"
@@ -91,23 +90,12 @@ config section 'main'
 	option action 'connection'
 EOF
 
-cat >"$WORK/resolve.uc" <<'EOF'
-let fs = require("fs"), r = require("routing.resolve");
-let sections = r.parse_config(fs.readfile(ARGV[0]));
-let c = json(fs.readfile(ARGV[1]));
-let t = r.target(c.host, c.ip || "198.18.0.9", { fakeip: c.fakeip != false });
-let config = { route: { final: "direct-out", rule_set: c.rule_set, rules: c.rules },
-    outbounds: [ { type: "direct", tag: "direct-out" }, { type: "vless", tag: "main-out" },
-        { type: "direct", tag: "youtube-out", routing_mark: 16777217 } ] };
-let got = r.resolve(config, sections, t);
-print(sprintf("%J\n", { status: got.status, reason: got.reason, rule: got.route_rule, section: got.section, kind: got.kind }));
-EOF
 
 expect() { # name json want
     local got
     printf '%s' "$2" >"$WORK/case-$1.json"
-    got="$(PROKOP_RULESET_MATCH_BIN="$SING_BOX" PROKOP_LIB="$LIB" ucode -L "$LIB" "$WORK/resolve.uc" "$WORK/prokop" "$WORK/case-$1.json")"
-    [ "$got" = "$3" ] || fail "$1: got $got, want $3"
+    got="$(PROKOP_RULESET_MATCH_BIN="$SING_BOX" PROKOP_LIB="$LIB" node "$ROOT_DIR/tests/helpers/route_owner/resolve_ruleset.js" "$WORK/prokop" "$WORK/case-$1.json")"
+    [ "$got" = "$(printf '%s' "$3" | jq -c .)" ] || fail "$1: got $got, want $3"
 }
 
 sets="[ { \"type\": \"local\", \"tag\": \"yt\", \"format\": \"binary\", \"path\": \"$WORK/youtube.srs\" },

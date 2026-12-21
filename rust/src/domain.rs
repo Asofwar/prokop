@@ -1,4 +1,4 @@
-//! Match config/domain.uc, including its non-transitional case folding.
+//! Domain normalization with non-transitional case folding.
 include!("fold.rs");
 
 fn fold(c: char) -> u32 {

@@ -303,8 +303,7 @@ fn release(name: &str, action: &str, version: &str) -> bool {
     } else {
         name == "prokop"
             && action == "install"
-            && version.split('.').count() == 3
-            && version.split('.').all(|s| decimal(s).is_some())
+            && components::bundle::Version::parse(version).is_some()
     }
 }
 impl Queue {

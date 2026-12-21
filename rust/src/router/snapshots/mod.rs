@@ -17,7 +17,6 @@ fn active_entry(router: &Router, name: &str) -> bool {
         pid: pid.into(),
         ticks: ticks.into(),
     };
-    let source = router.modules().join("config/snapshots.uc");
     [
         "create",
         "delete",
@@ -28,16 +27,7 @@ fn active_entry(router: &Router, name: &str) -> bool {
         "retention",
     ]
     .iter()
-    .any(|op| {
-        owner.module(
-            router,
-            "config/snapshots",
-            &source.to_string_lossy(),
-            op,
-            false,
-            false,
-        )
-    })
+    .any(|op| owner.module(router, "config/snapshots", op, false, false))
 }
 pub(super) fn busy(router: &Router) -> bool {
     fs::read_dir(lock_path()).is_ok_and(|mut entries| {

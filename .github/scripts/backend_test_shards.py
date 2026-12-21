@@ -46,7 +46,7 @@ def discover_tests(root):
     found = sorted(
         f"tests/{path.name}"
         for path in tests_dir.glob("*.sh")
-        if path.is_file() and not path.name.startswith(".")
+        if path.name != "run.sh" and path.is_file() and not path.name.startswith(".")
     )
     if not found:
         fail(f"no tests found in {tests_dir}")

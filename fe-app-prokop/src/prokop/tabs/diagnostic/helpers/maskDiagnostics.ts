@@ -1,7 +1,7 @@
 const MASKED_VALUE = 'MASKED';
 
 // Keep every table and function below identical to the backend copy in
-// prokop/files/usr/lib/diagnostics/status.uc (the backend masks what the
+// diagnostics/status (the backend masks what the
 // read-only role receives; this copy serves the admin "mask values" toggle).
 
 // Keys whose values are masked in the masked sing-box config.

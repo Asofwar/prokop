@@ -6,7 +6,7 @@ set -eu
 # configuration fails. The requirements check (run by every start and reload)
 # names the reason instead.
 ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
+LIB="$ROOT/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK:?}"' EXIT HUP INT TERM
 fail() {
@@ -37,7 +37,7 @@ check() {
   PATH="$WORK/bin:$PATH" SB_VERSION="$version" SB_TAGS="$tags" LOGGER_LOG="$WORK/logger.log" \
     PROKOP_UCI_STATE_FILE="$WORK/uci.state" PROKOP_UCI_LOG_FILE="$WORK/uci.log" \
     PROKOP_RUNTIME_STATE_DIR="$WORK/run" TMPDIR="$WORK/tmp" \
-    ucode -L "$LIB" "$LIB/config/validator.uc" check-requirements > /dev/null 2>&1 || true
+    "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" check-requirements > /dev/null 2>&1 || true
   cat "$WORK/logger.log" 2>/dev/null || true
 }
 

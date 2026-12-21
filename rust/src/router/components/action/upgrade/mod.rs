@@ -3,9 +3,9 @@
 mod recovery;
 mod stop;
 use super::*;
+use bundle::{Platform, Version, PACKAGES};
 pub(super) use recovery::{recovery, space_error};
 use release::Asset;
-const PACKAGES: [&str; 3] = ["prokop", "luci-app-prokop", "luci-i18n-prokop-ru"];
 
 fn cache_version(v: &str) {
     if !v.is_empty() && release::field(v) {
@@ -24,22 +24,29 @@ fn valid_repo(repo: &str) -> bool {
                     .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
         })
 }
-fn backup() -> Outcome<()> {
+pub(super) fn backup() -> Outcome<()> {
     const FAILED: &str = "Failed to back up Prokop configuration";
-    let dir = Path::new("/etc/prokop-backups");
+    let config = PathBuf::from(config_file());
+    let folder = config.parent().and_then(|p| p.to_str()).ok_or(FAILED)?;
+    let name = config.file_name().and_then(|p| p.to_str()).ok_or(FAILED)?;
+    let dir = PathBuf::from(env_or("PROKOP_BACKUP_DIR", "/etc/prokop-backups"));
+    let dir = dir.as_path();
     fs::create_dir_all(dir).map_err(|_| FAILED)?;
     if !fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
         return Err(FAILED.into());
     }
     fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|_| FAILED)?;
     let path = Temp(
-        output("mktemp", &["/etc/prokop-backups/.configuration.XXXXXX"])
-            .trim()
-            .into(),
+        output(
+            "mktemp",
+            &[&dir.join(".configuration.XXXXXX").to_string_lossy()],
+        )
+        .trim()
+        .into(),
     );
     let dest = dir.join("configuration.tar.gz");
     if path.0.is_empty()
-        || !quiet("tar", &["-czf", &path.0, "-C", "/etc/config", "prokop"])
+        || !quiet("tar", &["-czf", &path.0, "-C", folder, name])
         || !quiet("tar", &["-tzf", &path.0])
         || fs::set_permissions(&path.0, fs::Permissions::from_mode(0o600)).is_err()
         || fs::rename(&path.0, &dest).is_err()
@@ -49,7 +56,10 @@ fn backup() -> Outcome<()> {
     info(&format!("Prokop configuration backup: {}", dest.display()));
     Ok(())
 }
-fn refresh() {
+pub(super) fn refresh() {
+    if !exists("/etc/init.d/rpcd") {
+        return;
+    }
     for dir in ["/var", "/tmp"] {
         for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
             if entry
@@ -65,7 +75,6 @@ fn refresh() {
     if exists("/etc/init.d/rpcd") && !quiet("/etc/init.d/rpcd", &["reload"]) {
         quiet("/etc/init.d/rpcd", &["restart"]);
     }
-    quiet("killall", &["-HUP", "rpcd"]);
 }
 impl Action<'_> {
     fn release_base(&self) -> String {
@@ -80,86 +89,90 @@ impl Action<'_> {
     fn current(&self) -> String {
         env_or("PROKOP_VERSION", &self.constants.s("PROKOP_VERSION"))
     }
-    pub(in crate::router::components::action) fn latest_json(&self) -> String {
+    fn asset(&self, doc: &Value, platform: &Platform, tag: &str) -> Option<Asset> {
+        let mut asset = platform.select(doc, tag)?;
         let base = self.release_base();
-        if !base.is_empty() {
-            let raw = self.http(&format!("{base}/updates/latest.json"));
-            if let Ok(doc) = serde_json::from_str::<Value>(&raw) {
-                let v = doc.s("tag_name");
-                if !v.is_empty() && release::field(&v) && release::field(&doc.s("html_url")) {
-                    return raw;
+        let repo = self.repo();
+        let path = format!("/releases/{tag}/{}", asset.name);
+        let github = format!(
+            "https://github.com/{repo}/releases/download/{tag}/{}",
+            asset.name
+        );
+        if base.starts_with("https://")
+            && (asset.url == path || asset.url == format!("{base}{path}"))
+        {
+            asset.url = format!("{base}{path}");
+        } else if !valid_repo(&repo) || !asset.url.eq_ignore_ascii_case(&github) {
+            return None;
+        }
+        Some(asset)
+    }
+    fn page(&self, tag: &str, _: &str) -> String {
+        let repo = self.repo();
+        if valid_repo(&repo) && Version::parse(tag).is_some() {
+            format!("https://github.com/{repo}/releases/tag/{tag}")
+        } else {
+            String::new()
+        }
+    }
+    pub(super) fn parse_catalog(&self, doc: &Value, ext: &str) -> Vec<Value> {
+        let Ok(platform) = Platform::detect(ext) else {
+            return vec![];
+        };
+        let current = Version::parse(&self.current());
+        let releases = match doc.as_array() {
+            Some(list) => list.as_slice(),
+            None if doc["format"] == 3 => doc.items("releases"),
+            _ => return vec![],
+        };
+        let mut unique = std::collections::BTreeMap::new();
+        for release in releases {
+            let tag = release.s("tag_name");
+            let Some(version) = Version::parse(&tag) else {
+                continue;
+            };
+            if version.dev() && !current.is_some_and(Version::dev) {
+                continue;
+            }
+            if self.asset(release, &platform, &tag).is_some() {
+                unique
+                    .entry(version)
+                    .and_modify(|v| *v = None)
+                    .or_insert(Some(release.clone()));
+            }
+        }
+        unique.into_values().rev().flatten().collect()
+    }
+    fn catalog(&self) -> Vec<Value> {
+        let base = self.release_base();
+        if base.starts_with("https://") {
+            let raw = self.http(&format!("{base}/updates/releases.json"));
+            if let Ok(doc) = serde_json::from_str(&raw) {
+                let catalog = self.parse_catalog(&doc, self.ext());
+                if !catalog.is_empty() {
+                    return catalog;
                 }
             }
         }
         let repo = self.repo();
         if !valid_repo(&repo) {
-            return String::new();
+            return vec![];
         }
-        let raw = self.http(&format!(
-            "https://api.github.com/repos/{repo}/releases/latest"
-        ));
-        if serde_json::from_str(&raw).is_ok_and(|v| release::ok(&v)) {
-            raw
-        } else {
-            String::new()
-        }
+        self.github(&repo, "?per_page=30")
+            .map(|doc| self.parse_catalog(&doc, self.ext()))
+            .unwrap_or_default()
     }
     fn latest_doc(&self) -> Value {
-        serde_json::from_str(&self.latest_json()).unwrap_or_default()
+        self.catalog().into_iter().next().unwrap_or_default()
     }
-    fn page(&self, v: &str, fallback: &str) -> String {
-        let repo = self.repo();
-        if valid_repo(&repo) && arch::stable(v).is_some() {
-            format!("https://github.com/{repo}/releases/tag/{v}")
-        } else {
-            download::url(&self.release_base(), fallback)
-        }
-    }
-    pub(in crate::router::components::action) fn parse_catalog(
-        &self,
-        doc: &Value,
-        ext: &str,
-    ) -> Vec<Value> {
-        if doc["format"] != 1 || !matches!(ext, "apk" | "ipk") {
-            return vec![];
-        }
-        let base = self.release_base();
-        doc.items("releases")
-            .iter()
-            .filter(|r| {
-                let tag = r.s("tag_name");
-                arch::stable(&tag).is_some()
-                    && PACKAGES.iter().all(|pkg| {
-                        let name = format!("{pkg}_{tag}.{ext}");
-                        let suffix = format!("/releases/{tag}/{name}");
-                        let mut entries = r.items("assets").iter().filter(|a| a["name"] == name);
-                        let Some(a) = entries.next() else {
-                            return false;
-                        };
-                        let hash = a.s("sha256");
-                        entries.next().is_none()
-                            && check_hash(&hash)
-                            && !hash.bytes().any(|b| b.is_ascii_uppercase())
-                            && (a["browser_download_url"] == suffix
-                                || a["browser_download_url"] == format!("{base}{suffix}"))
-                    })
-            })
-            .cloned()
-            .collect()
-    }
-    fn catalog(&self) -> Vec<Value> {
-        let base = self.release_base();
-        if base.is_empty() {
-            return vec![];
-        }
-        let raw = self.http(&format!("{base}/updates/releases.json"));
-        self.parse_catalog(&serde_json::from_str(&raw).unwrap_or_default(), self.ext())
+    pub(super) fn latest_json(&self) -> String {
+        json_text(&self.latest_doc())
     }
     pub(in crate::router::components::action) fn releases(&self) -> u8 {
         let rows: Vec<_> = self
             .catalog()
             .iter()
-            .map(|r| json!({"version":r["tag_name"],"channel":"stable"}))
+            .map(|r| json!({"version":r["tag_name"],"channel":if r.s("tag_name").contains("-dev."){"dev"}else{"stable"}}))
             .collect();
         let empty = rows.is_empty();
         let mut answer = json!({"success":!empty,"releases":rows});
@@ -182,8 +195,8 @@ impl Action<'_> {
             return Err("Failed to check Prokop updates".into());
         }
         cache_version(&v);
-        let order = if let Some(local) = arch::stable(&current) {
-            local.cmp(&arch::stable(&v).ok_or("Failed to compare Prokop versions")?)
+        let order = if let Some(local) = Version::parse(&current) {
+            local.cmp(&Version::parse(&v).ok_or("Failed to compare Prokop versions")?)
         } else {
             Ordering::Greater
         };
@@ -196,129 +209,110 @@ impl Action<'_> {
         info(&format!("Prokop {current} -> {v}: {message}"));
         Ok(message.into())
     }
-    fn plan(&self, doc: &Value, version: &str, i18n: bool) -> Option<Vec<Asset>> {
-        let mut items = release::plan(doc, version, self.ext(), i18n)?;
-        let base = self.release_base();
-        for item in &mut items {
-            item.url = download::url(&base, &item.url);
-        }
-        Some(items)
-    }
-    fn previous(&self, v: &str, i18n: bool) -> Option<Vec<Asset>> {
-        arch::stable(v)?;
-        if let Some(plan) = self
+
+    pub(super) fn published(&self, tag: &str, platform: &Platform) -> Outcome<Asset> {
+        Version::parse(tag).ok_or("Invalid Prokop release")?;
+        if let Some(asset) = self
             .catalog()
             .iter()
-            .find(|r| r["tag_name"] == v)
-            .and_then(|r| self.plan(r, v, i18n))
+            .find(|r| r["tag_name"] == tag)
+            .and_then(|r| self.asset(r, platform, tag))
         {
-            return Some(plan);
+            return Ok(asset);
         }
         let repo = self.repo();
-        if !valid_repo(&repo) {
-            return None;
-        }
-        self.plan(&self.github(&repo, &format!("/tags/{v}"))?, v, i18n)
-    }
-    fn unpublished(&self, current: &str) -> String {
-        let mut message=format!("Installed Prokop {current} is not published in this Prokop channel, so it cannot be staged for rollback; automatic upgrade refused");
-        let (base, repo) = (self.release_base(), self.repo());
-        let url = if !base.is_empty() {
-            base
-        } else if valid_repo(&repo) {
-            format!("https://github.com/{repo}/releases/latest/download")
-        } else {
-            return message;
-        };
-        if url.starts_with("https://")
-            && url
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b":/_.-".contains(&c))
-        {
-            message.push_str(&format!(". Run the one-line installer to switch this router to this fork: wget -qO- {url}/install.sh | sh"));
-        }
-        message
-    }
-    fn download_set(&self, assets: &[Asset]) -> Outcome<Vec<String>> {
-        let files: Vec<_> = assets.iter().map(|item| self.path(&item.name)).collect();
-        if let Some(item) = assets.iter().find(|a| !check_hash(&a.hash)) {
-            return Err(format!(
-                "Release metadata has no SHA-256 for {}; automatic upgrade refused",
-                item.name
-            ));
-        }
-        for (i, (item, path)) in assets.iter().zip(&files).enumerate() {
-            if !self.download(&item.url, path, &item.name, item.size, i + 1, assets.len()) {
-                return Err("Failed to download Prokop release packages".into());
+        if valid_repo(&repo) {
+            if let Some(asset) = self
+                .github(&repo, &format!("/tags/{tag}"))
+                .and_then(|doc| self.asset(&doc, platform, tag))
+            {
+                return Ok(asset);
             }
+        }
+        Err(format!(
+            "No verified {} release bundle. The installation was not changed.",
+            platform.name(tag)
+        ))
+    }
+    pub(super) fn fetch_set(&self, platform: &Platform, asset: &Asset) -> Outcome<Vec<String>> {
+        self.download_space(&asset.name, asset.size, 3)?;
+        let archive = Temp(self.file(&asset.name));
+        if !self.download(&asset.url, &archive.0, &asset.name, asset.size, 1, 1)
+            || (asset.size > 0 && size(&archive.0) != asset.size)
+        {
+            return Err(format!("Failed to download {}", asset.name));
         }
         self.stage("verify");
-        for (item, path) in assets.iter().zip(&files) {
-            if !self.verified(path, &item.hash) {
-                return Err(format!(
-                    "Release package checksum mismatch for {}; automatic upgrade refused",
-                    item.name
-                ));
+        self.local_set(platform, &asset.tag, Path::new(&archive.0), &asset.hash)
+    }
+    pub(super) fn local_set(
+        &self,
+        platform: &Platform,
+        tag: &str,
+        file: &Path,
+        hash: &str,
+    ) -> Outcome<Vec<String>> {
+        use std::os::unix::fs::DirBuilderExt;
+        let dir = PathBuf::from(self.file("bundle"));
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&dir)
+            .map_err(|e| e.to_string())?;
+        platform.unpack(tag, file, hash, &dir)
+    }
+    pub(super) fn install_prokop(&mut self) -> Outcome {
+        let current = self.current();
+        let local = Version::parse(&current).ok_or("Unsupported installed version")?;
+        self.report.versions(&current, self.version, "");
+        let platform = Platform::detect(self.ext())?;
+        let doc = self
+            .catalog()
+            .into_iter()
+            .find(|r| self.version.is_empty() || r["tag_name"] == self.version)
+            .ok_or("No compatible Prokop release")?;
+        let tag = doc.s("tag_name");
+        let version = Version::parse(&tag).ok_or("Invalid Prokop version")?;
+        if self.version.is_empty() {
+            cache_version(&tag);
+            if version <= local {
+                return Err("No newer Prokop release is available".into());
             }
         }
-        Ok(files)
+        let asset = self
+            .asset(&doc, &platform, &tag)
+            .ok_or("Release archive is invalid")?;
+        self.report.latest = tag.clone();
+        self.report.page = self.page(&tag, "");
+        let files = self.fetch_set(&platform, &asset)?;
+        let previous = self.published(&current, &platform)?;
+        let old = self.fetch_set(&platform, &previous)?;
+        self.change_set(&current, &tag, &files, &old, false)?;
+        self.report.current = tag;
+        self.report.status = "latest".into();
+        self.report.changed("Prokop has been installed")
     }
-    pub(in crate::router::components::action) fn install_prokop(&mut self) -> Outcome {
-        let current = self.current();
-        self.report.versions(&current, self.version, "");
-        let selected = !self.version.is_empty();
-        let doc = if selected {
-            self.catalog()
-                .into_iter()
-                .find(|r| r["tag_name"] == self.version)
-                .ok_or("Selected release is unavailable or incompatible")?
-        } else {
-            self.latest_doc()
-        };
-        let v = doc.s("tag_name");
-        if v.is_empty() || v == "unknown" {
-            self.report.latest = "unknown".into();
-            return Err("Failed to resolve Prokop release".into());
-        }
-        if !selected {
-            cache_version(&v);
-        }
-        self.report.latest = v.clone();
-        info(&format!("Resolving Prokop release {v} packages"));
-        let assets = self
-            .plan(&doc, &v, self.installed(PACKAGES[2]))
-            .ok_or("Failed to resolve Prokop release packages")?;
-        self.report.page = self.page(&v, &doc.s("html_url"));
-        let paths = self.download_set(&assets)?;
-        if selected {
-            self.stage("backup");
-            backup()?;
+    pub(super) fn change_set(
+        &mut self,
+        current: &str,
+        tag: &str,
+        files: &[String],
+        old: &[String],
+        ru: bool,
+    ) -> Outcome<()> {
+        if uci::pending(&uci::package(), "PROKOP_UPGRADE_UCI_SAVEDIR") {
+            return Err("Save or discard pending Prokop changes before upgrading".into());
         }
         self.stage("prepare");
-        let _staged = self.prepare_set(&current, &paths)?;
+        let current_ru = !self.installed_set()?[3].is_empty();
+        let files = &files[..if current_ru || ru { 4 } else { 3 }];
+        let old = &old[..if current_ru { 4 } else { 3 }];
+        let staged = self.prepare_set(current, files, old)?;
+        self.stage("backup");
+        backup()?;
         self.capture_before_upgrade();
-        self.stage("stop");
-        self.stop_for_upgrade()?;
-        self.stage("install");
-        self.install_set(&current, &v, &paths)?;
-        self.upgrading = false;
-        self.stage("restart");
+        self.install_set(current, tag, files, current_ru, &staged)?;
         refresh();
-        let restarted = (self.running && (self.running_now() || service::after_stop().is_none()))
-            || self.restart();
-        self.stage("check");
         clear();
-        let installed = self.installed_version("prokop");
-        self.report.current = if installed.is_empty() { v } else { installed };
-        if !restarted {
-            return Err(if self.refused {
-                format!("Prokop has been installed, but {}", self.refused_text())
-            } else {
-                "Prokop has been installed, but did not start again".into()
-            });
-        }
-        self.report.status = "latest".into();
-        info(&format!("Prokop updated to {}", self.report.current));
-        self.report.changed("Prokop has been installed")
+        Ok(())
     }
 }

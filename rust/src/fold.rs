@@ -1,4 +1,4 @@
-// Pinned UTS46 simple fold ranges. See tests/parity.sh.
+// Pinned UTS46 17.0.0 simple fold ranges. See tests/property_domain_normalization.sh.
 const RANGES: &[[i32; 4]] = &[
     [ 0xb5, 0xb5, 775, 1 ], [ 0xc0, 0xd6, 32, 1 ], [ 0xd8, 0xde, 32, 1 ], [ 0x100, 0x12e, 1, 2 ],
     [ 0x134, 0x136, 1, 2 ], [ 0x139, 0x13d, 1, 2 ], [ 0x141, 0x147, 1, 2 ], [ 0x14a, 0x176, 1, 2 ],

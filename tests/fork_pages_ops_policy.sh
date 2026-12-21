@@ -53,6 +53,7 @@ done
 mkdir -p "$WORK_DIR/bin"
 cat >"$WORK_DIR/installer" <<'SH'
 #!/bin/sh
+printf '%s\n' "${PROKOP_RELEASE_BASE_URL:-}" >"$FAKE_ARGS.channel"
 printf '%s\n' "$@" >"$FAKE_ARGS"
 SH
 # wget -q -O FILE URL: log the URL, fail for FAKE_FAIL_URL, else "download"
@@ -78,6 +79,7 @@ bootstrap() {
   : >"$WORK_DIR/wget.log"
   rm -f "$WORK_DIR/args"
   env -u PROKOP_MIRROR_BASE -u PROKOP_RELEASE_BASE_URL -u PROKOP_RELEASE_REPO \
+    PROKOP_RELEASE_BASE_URL="${TEST_CHANNEL:-}" \
     PATH="$WORK_DIR/bin:$PATH" FAKE_LOG="$WORK_DIR/wget.log" FAKE_ARGS="$WORK_DIR/args" \
     FAKE_INSTALLER="$WORK_DIR/installer" FAKE_FAIL_URL="${FAIL_URL:-}" \
     sh "$BOOTSTRAP" "$@"
@@ -107,5 +109,15 @@ FAIL_URL='https://asofwar.github.io/prokop/install.sh' \
   fail "router-bootstrap.sh fell back to an unexpected installer URL"
 [[ "$(head -n 2 "$WORK_DIR/args")" == $'--mirror\nhttps://mirror.example' ]] ||
   fail "router-bootstrap.sh did not pass the mirror after the fallback"
+
+if TEST_CHANNEL=http://unsafe.example bootstrap https://mirror.example >/dev/null 2>&1; then
+  fail "insecure installer channel accepted"
+fi
+[[ ! -s "$WORK_DIR/wget.log" ]] || fail "an insecure channel was contacted"
+TEST_CHANNEL=https://custom.example bootstrap https://mirror.example >/dev/null 2>&1
+[[ "$(cat "$WORK_DIR/args.channel")" == https://custom.example ]] || fail "custom channel lost"
+TEST_CHANNEL=https://custom.example FAIL_URL=https://custom.example/install.sh \
+  bootstrap https://mirror.example >/dev/null 2>&1
+[[ -z "$(cat "$WORK_DIR/args.channel")" ]] || fail "fallback kept the broken custom channel"
 
 printf 'fork ops policy checks passed\n'

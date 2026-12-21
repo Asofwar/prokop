@@ -66,50 +66,67 @@ pub(super) fn mark_stop() {
     }
 }
 
-const SHELL: &str = "/bin/sh";
-// Fixed shell text, no options or filenames interpolated. An obsolete
-// timer must not remove its replacement's PID file and trigger its start.
-const TIMER: &str = r#"unset PROKOP_START_REQUEST PROKOP_UI_ACTION_TRACKED
-sleep "$3" & child=$!
-trap 'kill "$child" 2>/dev/null; exit 0' TERM INT
-wait "$child" || exit 1
-read -r pid <"$1" || exit 0
-[ "$pid" = "$$" ] || exit 0
-rm -f "$1"
-exec "$2" retry_start_on_wan_up"#;
+// A timer is a single Rust process. Serialize publication, cancellation and
+// expiry so even a simultaneous retry cannot remove another worker's record.
+const TIMER: &str = "start-retry-timer";
+const INITD: &str = "service/initd";
+fn timer_guard(path: &str) -> Option<fs::File> {
+    ensure_parent(Path::new(path)).ok()?;
+    file_lock(Path::new(&format!("{path}.guard")), 3000).ok()?
+}
+
 fn scheduled(path: &str) -> Option<process::Identity> {
     let id = process::Identity::load(path)?;
-    let exe = fs::canonicalize(SHELL).ok()?;
-    let exe = exe.to_string_lossy();
-    let init = service_init();
-    if id.matches(&exe, &[SHELL, "-c", TIMER, "sh", path, &init], false, false) {
-        return Some(id);
+    let router = Router::native("/usr/lib/prokop");
+    if id.ticks.is_empty() || !id.module(&router, INITD, TIMER, false, false) {
+        return None;
     }
-    // Recognise timers started before an upgrade.
-    let old=format!("unset PROKOP_START_REQUEST PROKOP_UI_ACTION_TRACKED; sleep \"$1\"; 'rm' '-f' {}; exec {} 'retry_start_on_wan_up'",quoted(path),quoted(&init));
-    id.matches(&exe, &[SHELL, "-c", &old], false, false)
-        .then_some(id)
+    let args = process::argv(&id.pid);
+    (args.len() == 7 && args[5] == path && decimal(&args[6]).is_some()).then_some(id)
 }
+
 pub(super) fn cancel(path: &str) {
+    let Some(_guard) = timer_guard(path) else {
+        return;
+    };
     if let Some(timer) = scheduled(path) {
-        if process::ticks(&timer.pid).is_some_and(|v| timer.ticks.is_empty() || v == timer.ticks) {
-            process::signal_pid(&timer.pid, "-TERM");
-        }
+        timer.module(
+            &Router::native("/usr/lib/prokop"),
+            INITD,
+            TIMER,
+            false,
+            true,
+        );
     }
     remove_file(path);
 }
+
 pub(super) fn schedule(path: &str, seconds: &str) -> bool {
+    let Some(_guard) = timer_guard(path) else {
+        return false;
+    };
     if scheduled(path).is_some() {
         return true;
     }
     remove_file(path);
-    if ensure_parent(Path::new(path)).is_err() {
-        return false;
-    }
     let delay = decimal(seconds).unwrap_or(30).to_string();
-    let Ok(mut child) =
-        detached(SHELL, &["-c", TIMER, "sh", path, &service_init(), &delay]).spawn()
-    else {
+    let Ok(exe) = env::current_exe() else {
+        return false;
+    };
+    let Some(exe) = exe.to_str() else {
+        return false;
+    };
+    let root = Router::native("/usr/lib/prokop").modules();
+    let Some(root) = root.to_str() else {
+        return false;
+    };
+    let Ok(mut child) = detached(
+        exe.trim_end_matches(" (deleted)"),
+        &["router-v1", INITD, root, TIMER, path, &delay],
+    )
+    .env_remove("PROKOP_START_REQUEST")
+    .env_remove("PROKOP_UI_ACTION_TRACKED")
+    .spawn() else {
         return false;
     };
     if process::Identity::record(path, child.id()).is_ok() {
@@ -117,6 +134,34 @@ pub(super) fn schedule(path: &str, seconds: &str) -> bool {
     }
     let _ = child.kill();
     let _ = child.wait();
+    false
+}
+
+pub(super) fn timer(path: &str, delay: &str) -> bool {
+    use std::os::unix::process::CommandExt;
+    let Some(seconds) = decimal(delay) else {
+        return false;
+    };
+    std::thread::sleep(std::time::Duration::from_secs(seconds));
+    {
+        let Some(_guard) = timer_guard(path) else {
+            return false;
+        };
+        let pid = std::process::id().to_string();
+        if !process::Identity::load(path).is_some_and(|owner| {
+            owner.pid == pid && process::ticks(&pid).as_ref() == Some(&owner.ticks)
+        }) {
+            return true;
+        }
+        if fs::remove_file(path).is_err() {
+            return false;
+        }
+    }
+    let error = command(&service_init(), &["retry_start_on_wan_up"]).exec();
+    log(
+        "warn",
+        &format!("Could not run the scheduled restart: {error}"),
+    );
     false
 }
 pub(super) fn drop_retry(status: u8) {

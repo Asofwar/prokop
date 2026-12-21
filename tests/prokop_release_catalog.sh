@@ -1,101 +1,56 @@
 #!/usr/bin/env bash
+# Validate the catalog without downloading an asset. Both published layouts
+# must select exactly one archive for the target ABI and package manager.
 set -euo pipefail
-
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-ACTION_UC="$PROKOP_LIB/components/action.uc"
-BASE_URL="https://mirror.test/prokop"
-WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "$WORK_DIR"' EXIT
-
-fail() {
-  printf 'FAIL: %s\n' "$1" >&2
-  exit 1
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+export PROKOP_VERSION=3.0.0-dev.4 PROKOP_RELEASE_BASE_URL=https://mirror.test/prokop
+export PROKOP_RELEASE_REPO=Asofwar/prokop PROKOP_OPENWRT_RELEASE="$work/openwrt_release"
+export PROKOP_RUNTIME_STATE_DIR="$work/run" PATH="$work/bin:$PATH"
+mkdir bin run
+printf '#!/bin/sh\necho "arch $ARCH 100"\n' >bin/opkg
+printf '#!/bin/sh\necho "$ARCH"\n' >bin/apk
+chmod +x bin/*
+check() {
+    jq "$1" input >catalog
+    "$PROKOP_RUST_CORE" router-v1 components/action /usr/lib/prokop \
+        prokop-release-catalog-fixture "$work/catalog" "$ext" >out
+    if ! jq -e --argjson expected "$2" 'map(.tag_name) == $expected' out >/dev/null; then
+        echo "Bad result on $ARCH/$ext for filter $1" >&2
+        cat out >&2
+        exit 1
+    fi
 }
-
-catalog() {
-  PROKOP_RELEASE_BASE_URL="$BASE_URL" \
-    ucode -L "$PROKOP_LIB" "$ACTION_UC" prokop-release-catalog-fixture "$1" "${2:-ipk}"
-}
-
-accepted() {
-  catalog "$1" "${2:-ipk}" | tr '{' '\n' | sed -n 's/.*"tag_name": "\([0-9.]*\)".*/\1/p' | sort -u | tr '\n' ' '
-}
-
-assets() {
-  local version="$1" ext="$2" digest="$3" url_prefix="$4"
-  local out="" name
-  for package in prokop luci-app-prokop luci-i18n-prokop-ru; do
-    name="${package}_${version}.${ext}"
-    [ -n "$out" ] && out="$out,"
-    out="$out{\"name\":\"$name\",\"sha256\":\"$digest\",\"browser_download_url\":\"${url_prefix}${name}\"}"
-  done
-  printf '%s' "$out"
-}
-
-good="$(printf 'a%.0s' $(seq 64))"
-
-# A complete release, addressed the way the mirror publishes it.
-cat >"$WORK_DIR/valid.json" <<JSON
-{"format":1,"releases":[
- {"tag_name":"1.0.30","channel":"stable","html_url":"$BASE_URL/releases/1.0.30/",
-  "assets":[$(assets 1.0.30 ipk "$good" "$BASE_URL/releases/1.0.30/")]}
-]}
-JSON
-[ "$(accepted "$WORK_DIR/valid.json")" = "1.0.30 " ] ||
-  fail "a complete catalog entry was rejected"
-
-# The same entry must not satisfy an apk system: the packages differ.
-[ "$(accepted "$WORK_DIR/valid.json" apk)" = "" ] ||
-  fail "an ipk-only entry was accepted for apk"
-
-# A download URL outside this release's directory is the case this guard
-# exists for: a rewritten catalog must not redirect an install elsewhere.
-cat >"$WORK_DIR/foreign.json" <<JSON
-{"format":1,"releases":[
- {"tag_name":"1.0.30","channel":"stable","html_url":"$BASE_URL/releases/1.0.30/",
-  "assets":[$(assets 1.0.30 ipk "$good" "https://evil.test/")]}
-]}
-JSON
-[ "$(accepted "$WORK_DIR/foreign.json")" = "" ] ||
-  fail "a foreign download URL was accepted"
-
-# A missing or malformed checksum leaves the download unverifiable.
-cat >"$WORK_DIR/digest.json" <<JSON
-{"format":1,"releases":[
- {"tag_name":"1.0.30","channel":"stable","html_url":"$BASE_URL/releases/1.0.30/",
-  "assets":[$(assets 1.0.30 ipk "nope" "$BASE_URL/releases/1.0.30/")]}
-]}
-JSON
-[ "$(accepted "$WORK_DIR/digest.json")" = "" ] ||
-  fail "a malformed sha256 was accepted"
-
-# One missing package makes the release uninstallable as a set.
-cat >"$WORK_DIR/partial.json" <<JSON
-{"format":1,"releases":[
- {"tag_name":"1.0.30","channel":"stable","html_url":"$BASE_URL/releases/1.0.30/",
-  "assets":[{"name":"prokop_1.0.30.ipk","sha256":"$good","browser_download_url":"$BASE_URL/releases/1.0.30/prokop_1.0.30.ipk"}]}
-]}
-JSON
-[ "$(accepted "$WORK_DIR/partial.json")" = "" ] ||
-  fail "an incomplete release was accepted"
-
-# A bad entry must not discard the rest of the catalog.
-cat >"$WORK_DIR/mixed.json" <<JSON
-{"format":1,"releases":[
- {"tag_name":"1.0.31","channel":"stable","html_url":"$BASE_URL/releases/1.0.31/",
-  "assets":[$(assets 1.0.31 ipk "$good" "https://evil.test/")]},
- {"tag_name":"1.0.30","channel":"stable","html_url":"$BASE_URL/releases/1.0.30/",
-  "assets":[$(assets 1.0.30 ipk "$good" "$BASE_URL/releases/1.0.30/")]}
-]}
-JSON
-[ "$(accepted "$WORK_DIR/mixed.json")" = "1.0.30 " ] ||
-  fail "a rejected entry discarded the valid ones"
-
-# Anything that is not this catalog format yields nothing to install.
-printf 'not json' >"$WORK_DIR/broken.json"
-[ "$(accepted "$WORK_DIR/broken.json")" = "" ] || fail "malformed JSON was accepted"
-printf '{"format":2,"releases":[]}' >"$WORK_DIR/format.json"
-[ "$(accepted "$WORK_DIR/format.json")" = "" ] || fail "an unknown catalog format was accepted"
-
-printf 'prokop release catalog: PASS\n'
+for ext in apk ipk; do
+    for ARCH in x86_64 aarch64_cortex-a53; do
+        export ARCH
+        printf "DISTRIB_ARCH='%s'\n" "$ARCH" >"$PROKOP_OPENWRT_RELEASE"
+        jq -n --arg arch "$ARCH" --arg ext "$ext" '
+          def asset($tag):
+            ("prokop-"+$tag+"-"+$arch+"-"+$ext+".tar.gz") as $name |
+            {name:$name,browser_download_url:("/releases/"+$tag+"/"+$name),size:1024,sha256:("a"*64)};
+          def release($tag): {tag_name:$tag,assets:[asset($tag)]};
+          {format:3,releases:[release("3.0.0-dev.6"),release("3.0.0")]}' >input
+        check '.' '["3.0.0","3.0.0-dev.6"]'
+        check '.releases | map(.assets[0] |= (.digest=("sha256:"+.sha256) | del(.sha256) |
+            .browser_download_url=("https://github.com/Asofwar/prokop/releases/download"+(.browser_download_url|ltrimstr("/releases")))))' \
+            '["3.0.0","3.0.0-dev.6"]'
+        check '.releases[1].assets[0].browser_download_url |= "https://mirror.test/prokop"+.' '["3.0.0","3.0.0-dev.6"]'
+        check '.releases[1].draft=true' '["3.0.0-dev.6"]'
+        check '.releases[1].prerelease=true' '["3.0.0-dev.6"]'
+        check '.releases += [.releases[0]]' '["3.0.0"]'
+        check '.releases[0].assets += [.releases[0].assets[0]]' '["3.0.0"]'
+        check '.releases[0].assets[0].browser_download_url |= "https://other.test"+.' '["3.0.0"]'
+        check '.releases[0].assets[0].browser_download_url += "?arg=x"' '["3.0.0"]'
+        check '.releases[0].assets[0].name |= sub("-[^-]+-[ia]pk";"-unknown-ipk")' '["3.0.0"]'
+        check '.releases[0].assets[0].sha256="xyz"' '["3.0.0"]'
+        check 'del(.releases[0].assets[0].sha256)' '["3.0.0"]'
+        check '.releases[0].assets[0].size=9999999999' '["3.0.0"]'
+        check '.releases[1].tag_name="2.37.0"' '["3.0.0-dev.6"]'
+        PROKOP_VERSION=3.0.0 check '.' '["3.0.0"]'
+        check '.format=1' '[]'
+        check 'del(.format)' '[]'
+    done
+done
+echo 'Release catalog, target matching, integrity and channels passed'

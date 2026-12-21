@@ -4,14 +4,14 @@ set -euo pipefail
 # C14: settings.exclude_bittorrent (off by default) sends the BitTorrent that
 # sing-box sniffs directly, in front of every section rule: a route rule on
 # both tproxy inbounds, right after sniffing and the DNS hijack. Off, there is
-# no such rule. The Diagnostics site check (routing/resolve.uc) still decides
+# no such rule. The Diagnostics site check (routing/resolve) still decides
 # a site's route with the rule in place: a site speaks TLS or HTTP, never
 # BitTorrent. The setting warns that the traffic passes the kill-switch.
 # With $PROKOP_TEST_SING_BOX (or sing-box on PATH) the generated
 # configuration passes "sing-box check".
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -29,7 +29,7 @@ generate() {
   ]
 }
 JSON
-  ucode -L "$LIB" "$LIB/singbox/generator.uc" generate-config-fixture \
+  "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" generate-config-fixture \
     "$WORK/$name.json" "$WORK/$name.config.json" 192.0.2.1 0 1 '' 1.12.0 >/dev/null 2>&1 ||
     fail "generator failed for $name"
 }
@@ -59,10 +59,8 @@ assert.ok(firstSection < 0 || i < firstSection, `the rule precedes every section
 NODE
 
 # The site check keeps deciding a site's route with the rule in place.
-cat >"$WORK/trace.uc" <<'UC'
-let r = require("routing.resolve");
+node - >"$WORK/trace" <<'NODE'
 const T = [ "tproxy-in", "tproxy6-in" ];
-const SECTIONS = r.parse_config("config section 'v'\n\toption action 'connection'\n");
 let config = { route: { final: "direct-out", rules: [
     { action: "sniff", inbound: [ "tproxy-in", "tproxy6-in", "dns-in" ] },
     { action: "hijack-dns", port: 53 },
@@ -70,10 +68,11 @@ let config = { route: { final: "direct-out", rules: [
     { action: "route", inbound: T, protocol: "bittorrent", outbound: "direct-out" },
     { action: "route", inbound: T, domain_suffix: [ "example.com" ], outbound: "v-out" }
 ] }, outbounds: [ { type: "direct", tag: "direct-out" }, { type: "vless", tag: "v-out" } ] };
-let x = r.resolve(config, SECTIONS, r.target("www.example.com", "198.18.0.9", { port: 443 }));
-print(x.status, " ", x.outbound, "\n");
-UC
-trace="$(ucode -L "$LIB" "$WORK/trace.uc")"
+console.log(JSON.stringify([{config,sections:"config section 'v'\n\toption action 'connection'\n",
+  target:{host:"www.example.com",ip:"198.18.0.9",port:443}}]));
+NODE
+trace="$("$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" batch route "$WORK/trace" |
+  node -pe 'const v=JSON.parse(require("fs").readFileSync(0))[0]; v.status+" "+v.outbound')"
 case "$trace" in
   *" v-out") ;;
   *) fail "the site check did not decide the site's route with the BitTorrent rule: $trace" ;;

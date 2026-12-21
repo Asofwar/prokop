@@ -27,8 +27,8 @@ set -euo pipefail
 # the others name the tests that cover them.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-CLI="$ROOT_DIR/prokop/files/usr/bin/prokop"
+LIB="$ROOT_DIR/rust/src/router"
+CLI="$ROOT_DIR/rust/src/router/commands.rs"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
 WORK="$(mktemp -d)"
@@ -50,7 +50,6 @@ fail() {
   exit 1
 }
 
-command -v ucode >/dev/null || fail "ucode is required"
 command -v node >/dev/null || fail "node is required"
 
 CONTRACT="$(cat <<'TABLE'
@@ -71,7 +70,7 @@ profile_diff                   | json-success  | fork experiments; covered: fork
 profile_remove                 | json-success  | fork experiments; covered: fork_experiments
 smart_detect_status            | json-success  | fork experiments; covered: fork_experiments
 smart_detect_run               | json-success  | fork experiments; covered: fork_experiments
-start                          | rc            | init.d start; covered: service_start_trap, initd_state, deferred_start_ui_job
+start                          | rc            | init.d start; covered: idempotent_start, initd_state, deferred_start_ui_job
 stop                           | rc            | covered: stop_paths_owned, initd_state
 reload                         | rc            | prints "queued"/"stopped" for UI-tracked reloads; covered: ui_reload_queued_job, stopped_reload_job
 dns_failover_apply             | rc            | 0 applied, 1 failed, 2 reload.lock busy; covered: dns_failover_*
@@ -186,8 +185,7 @@ TABLE
 REASONS="busy startup_in_progress invalid_input not_found forbidden failure timeout stale queued latency_failed clash_api_timeout clash_api_unreachable clash_api_unavailable clash_api_auth_unavailable clash_api_invalid_response clash_api_error"
 
 # --- Every command has its contract ----------------------------------------------
-dispatched="$(awk '/function command_spec/,/return commands/' "$CLI" |
-  sed -n 's/^[[:space:]]*\([a-z0-9_]*\): \[.*/\1/p' | sort)"
+dispatched="$(sed -n 's/^ *("\([a-z0-9_]*\)", .*/\1/p' "$CLI" | sort)"
 [ "$(printf '%s\n' "$dispatched" | wc -l)" -ge 90 ] || fail "could not read command_spec of /usr/bin/prokop"
 contracted="$(printf '%s\n' "$CONTRACT" | awk -F'|' 'NF { gsub(/[[:space:]]/, "", $1); print $1 }' | sort)"
 [ -z "$(printf '%s\n' "$contracted" | uniq -d)" ] || fail "a command has two contract rows: $(printf '%s\n' "$contracted" | uniq -d)"
@@ -211,7 +209,7 @@ printf '#!/bin/sh\nexit 7\n' >"${WORK:?}/bin/curl"
 printf '#!/bin/sh\nexit 0\n' >"${WORK:?}/init.d-prokop"
 cat >"${WORK:?}/prokop" <<SH
 #!/bin/sh
-exec ucode "$CLI" "\$@"
+exec "$PROKOP_RUST_CORE" cli "\$@"
 SH
 chmod +x "${WORK:?}/bin/"* "${WORK:?}/init.d-prokop" "${WORK:?}/prokop"
 
@@ -268,7 +266,7 @@ expect() {
   class="$(class_of "$command")"
   [ -n "$class" ] || fail "no contract for $command"
   set +e
-  ucode "$CLI" "$command" "$@" >"${WORK:?}/out" 2>"${WORK:?}/err" </dev/null
+  "$PROKOP_RUST_CORE" cli "$command" "$@" >"${WORK:?}/out" 2>"${WORK:?}/err" </dev/null
   RC=$?
   set -e
   [ "$RC" = "$want_rc" ] || fail "$command $*: expected rc $want_rc, got $RC: $(cat "${WORK:?}/out" "${WORK:?}/err")"
@@ -336,7 +334,7 @@ live_process() {
   LIVE_PIDS+=("$LIVE")
 }
 
-state() { ucode -L "$LIB" "$LIB/service/state.uc" "$@"; }
+state() { "$PROKOP_RUST_CORE" router-v1 service/state "$LIB" "$@"; }
 
 # --- UI service actions ---------------------------------------------------------------
 expect service_action_async 1 invalid_input -- bogus
@@ -366,7 +364,7 @@ for tool in nft ubus ip pidof; do
 done
 chmod +x "${WORK:?}/no-runtime/"*
 PATH="${WORK:?}/no-runtime:$PATH" PROKOP_UI_SERVICE_ACTION_TIMEOUT_SECONDS=1 PROKOP_UI_SERVICE_ACTION_SETTLE_SECONDS=1 \
-  ucode -L "$LIB" "$LIB/service/ui.uc" service-action-wait-worker \
+  "$PROKOP_RUST_CORE" router-v1 service/ui "$LIB" service-action-wait-worker \
   "$PROKOP_UI_SERVICE_ACTION_DIR/job-state.json" start job-state >/dev/null 2>&1 ||
   fail "service-action-wait-worker exited non-zero"
 expect service_action_status 0 failure -- job-state
@@ -423,7 +421,7 @@ live_process
 state acquire-runtime-dir-lock "$UPDATES_LOCK_DIR" "$LIVE" || fail "fixture: could not take the component lock"
 expect component_action_async 1 busy -- sing_box check_update
 expect component_action 1 busy -- sing_box check_update
-# An action outside components/catalog.uc, the one list the UI start and the
+# An action outside components/catalog, the one list the UI start and the
 # action itself check, is refused by the UI start before any lock: no refusal
 # as busy that a retry could not help.
 expect component_action_async 1 invalid_input -- prokop remove
@@ -449,7 +447,7 @@ SH
 chmod +x "${WORK:?}/busy-prokop"
 printf '{"success":true,"running":true,"kind":"subscription","message":"running","section":"main","source_index":"0","started_at":%s}\n' \
   "$(date +%s)" >"$PROKOP_SUBSCRIPTION_UPDATE_JOB_DIR/job-busy.json"
-PROKOP_BIN="${WORK:?}/busy-prokop" ucode -L "$LIB" "$LIB/components/updates.uc" subscription-update-worker \
+PROKOP_BIN="${WORK:?}/busy-prokop" "$PROKOP_RUST_CORE" router-v1 components/updates "$LIB" subscription-update-worker \
   "$PROKOP_SUBSCRIPTION_UPDATE_JOB_DIR/job-busy.json" "${WORK:?}/busy-update.out" main 0 ||
   fail "subscription-update-worker exited non-zero"
 expect subscription_update_status 0 busy -- job-busy

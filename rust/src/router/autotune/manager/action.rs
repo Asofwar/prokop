@@ -47,7 +47,7 @@ impl Manager<'_> {
     ) -> Option<(Value, Value)> {
         let mut previous = Value::Null;
         let mut crash = Value::Null;
-        let pid = process::foreground_pid(self.router, "autotune/manager").to_string();
+        let pid = std::process::id().to_string();
         if !state::update(|s| {
             crash = crashed(s, p);
             previous = s["worker"].take();

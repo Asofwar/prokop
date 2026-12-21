@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -eo pipefail
+export PROKOP_BIN="$PROKOP_RUST_CORE"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-KS_UC="$PROKOP_LIB/killswitch/runtime.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+KS_MODULE=killswitch/runtime
 INIT_SCRIPT="$ROOT_DIR/prokop/files/etc/init.d/prokop-killswitch"
 WORK_DIR="$(mktemp -d)"
 
@@ -65,7 +66,7 @@ export KILLSWITCH_NFT_INCLUDE="$WORK_DIR/90-prokop-killswitch.nft"
 export PROKOP_KILLSWITCH_WATCH_INTERVAL_MS=1
 
 ks() {
-  ucode -L "$PROKOP_LIB" "$KS_UC" "$@"
+  "$PROKOP_RUST_CORE" router-v1 "$KS_MODULE" "$PROKOP_LIB" "$@"
 }
 
 # timed_watch N INTERVAL_MS: runs N watcher passes, prints the elapsed ms.
@@ -184,8 +185,8 @@ ks dns-redirect off || fail "dns-redirect without a table must be a no-op"
 
 # The init script runs the standby and the watcher only while armed.
 sh -n "$INIT_SCRIPT" || fail "init script syntax"
-grep -Fq 'killswitch armed' "$INIT_SCRIPT" || fail "service must start only while armed"
-grep -Fq -- '--conf-file="$STANDBY_CONF"' "$INIT_SCRIPT" || fail "standby dnsmasq must use the generated config"
+grep -Fq 'killswitch service-plan' "$INIT_SCRIPT" || fail "service must start only while armed"
+grep -Fq -- '--conf-file="$conf"' "$INIT_SCRIPT" || fail "standby dnsmasq must use the generated config"
 # sysupgrade keeps the saved policy and block list, which only Prokop loads
 # (tests/killswitch_owner_nft_real.sh), never what fw4 or dnsmasq read alone.
 keep_list="$ROOT_DIR/prokop/files/lib/upgrade/keep.d/prokop-killswitch"
@@ -194,8 +195,8 @@ grep -Fqx '/etc/prokop/killswitch/dns-blocked.servers' "$keep_list" || fail "sys
 if grep -Eq 'nftables\.d|dnsmasq\.servers|^/etc/prokop/killswitch/?$' "$keep_list"; then
   fail "sysupgrade must not keep a file that fw4 or dnsmasq read without Prokop"
 fi
-grep -Fq 'killswitch-refresh' "$INIT_SCRIPT" || fail "the boot must attach the kept block list again"
-grep -Fq 'procd_set_param file "$STANDBY_CONF"' "$INIT_SCRIPT" || fail "a changed standby config must restart the standby"
+grep -Fq 'killswitch boot-refresh' "$INIT_SCRIPT" || fail "the boot must attach the kept block list again"
+grep -Fq 'procd_set_param file "$conf"' "$INIT_SCRIPT" || fail "a changed standby config must restart the standby"
 grep -Fq 'killswitch dns-redirect off' "$INIT_SCRIPT" || fail "stopping the service must hand DNS back"
 
 printf 'killswitch_standby: PASS\n'

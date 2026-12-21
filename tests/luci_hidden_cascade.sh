@@ -13,7 +13,7 @@ set -euo pipefail
 # exists, without the transit rule or any action.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 
@@ -35,7 +35,7 @@ prokop.transit=section
 prokop.transit.action=connection
 STATE
 PROKOP_CONFIG="$WORK/prokop" PROKOP_UCI_STATE_FILE="$WORK/state" \
-  ucode -L "$LIB" "$LIB/diagnostics/runtime.uc" get-readonly-config-sections >"$WORK/sections.json"
+  "$PROKOP_RUST_CORE" router-v1 diagnostics/runtime "$LIB" get-readonly-config-sections >"$WORK/sections.json"
 grep -q '"rule"' "$WORK/sections.json" || { echo "FAIL: read-only sections are missing the rule" >&2; exit 1; }
 if grep -q 'outbound_detour' "$WORK/sections.json"; then
   echo "FAIL: read-only sections expose the hidden cascade" >&2

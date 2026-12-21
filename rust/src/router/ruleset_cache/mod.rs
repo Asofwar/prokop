@@ -264,7 +264,7 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
             }
             remove_file(record);
         }
-        _=>return Err(invalid("Usage: singbox/ruleset_cache.uc <materialize-config|refresh|refresh-and-reload|fallback-urls> ..."))
+        _=>return Err(invalid("Usage: singbox/ruleset_cache <materialize-config|refresh|refresh-and-reload|fallback-urls> ..."))
     }
     Ok(0)
 }

@@ -24,7 +24,7 @@ set -euo pipefail
 # sing-box) until "sing-box started", and must report nothing deprecated.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
@@ -76,7 +76,7 @@ cat >"$WORK/direct.json" <<'JSON'
 }
 JSON
 
-generator() { ucode -L "$LIB" "$LIB/singbox/generator.uc" "$@"; }
+generator() { "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" "$@"; }
 generate() { # fixture version output
   mkdir -p "$3.section-cache" "$3.rulesets"
   generator generate-config-fixture "$1" "$3" 127.0.0.1 0 1 '' "$2" >"$3.err" 2>&1 ||
@@ -88,50 +88,49 @@ bootstrap() { # fixture version output
     fail "list bootstrap generation for '$2' failed: $(cat "$3.err")"
 }
 
-cat >"$WORK/audit.uc" <<'UC'
-let fs = require("fs");
-let path = ARGV[0], modern = ARGV[1] == "1", low_memory = ARGV[2] == "1";
-let c = json(fs.readfile(path));
-let errors = [];
-function err(m) { push(errors, m); }
-
-function walk(value, visit) {
-    visit(value);
-    if (type(value) == "object")
-        for (let k, v in value) walk(v, visit);
-    else if (type(value) == "array")
-        for (let v in value) walk(v, visit);
+cat >"$WORK/audit.cjs" <<'NODE'
+const fs=require("node:fs")
+const [path,version,memory]=process.argv.slice(2);
+const modern=version==="1",low_memory=memory==="1";
+const c = JSON.parse(fs.readFileSync(path));
+const errors = [];
+const err=m=>errors.push(m);
+function walk(value,visit){
+    if (value && typeof value === "object") {
+        visit(value);
+        for(const child of Object.values(value)) walk(child,visit);
+    }
 }
-let has_download_detour = false;
-walk(c, v => { if (type(v) == "object" && "download_detour" in v) has_download_detour = true; });
-let remote = filter(c.route?.rule_set ?? [], r => r.type == "remote");
-let tproxy = filter(c.inbounds ?? [], i => i.type == "tproxy");
+let has_download_detour=false;
+walk(c,v=>{if("download_detour" in v) has_download_detour=true;});
+const remote=(c.route?.rule_set ?? []).filter(r=>r.type==="remote");
+const tproxy=(c.inbounds ?? []).filter(i=>i.type==="tproxy");
 
 if (modern) {
     if (has_download_detour) err("download_detour on 1.14");
-    if (type(c.http_clients) != "array" || length(c.http_clients) == 0) err("no http_clients on 1.14");
+    if (!Array.isArray(c.http_clients) || !c.http_clients.length) err("no http_clients on 1.14");
     let clients = {};
-    for (let h in c.http_clients ?? []) clients[h.tag] = h;
+    for (const h of c.http_clients ?? []) clients[h.tag] = h;
     let def = c.route?.default_http_client;
     if (!def || !clients[def]) err("route.default_http_client does not name an http client: " + def);
     else if (clients[def].detour != null) err("the default http client has a detour");
     let outbounds = {};
-    for (let o in c.outbounds ?? []) outbounds[o.tag] = o;
-    for (let h in c.http_clients ?? [])
+    for (const o of c.outbounds ?? []) outbounds[o.tag] = o;
+    for (const h of c.http_clients ?? [])
         if (h.detour != null && !outbounds[h.detour]) err("http client " + h.tag + " detours to a missing outbound");
-    for (let r in remote)
+    for (const r of remote)
         if (r.http_client != null && !clients[r.http_client]) err("rule set " + r.tag + " names a missing http client");
     if ("independent_cache" in (c.dns ?? {})) err("dns.independent_cache on 1.14");
-    walk(c.experimental ?? {}, v => { if (type(v) == "object" && "store_rdrc" in v) err("store_rdrc on 1.14"); });
+    walk(c.experimental ?? {}, v => { if ("store_rdrc" in v) err("store_rdrc on 1.14"); });
     function dns_rule(rule, top) {
         if ("strategy" in rule) err("strategy in a DNS rule");
         if ("rule_set_ip_cidr_accept_empty" in rule) err("rule_set_ip_cidr_accept_empty in a DNS rule");
         if (("ip_cidr" in rule || "ip_is_private" in rule) && rule.match_response !== true)
-            err("address filter without match_response in a DNS rule: " + sprintf("%J", rule));
-        for (let sub in rule.rules ?? []) dns_rule(sub, false);
+            err("address filter without match_response in a DNS rule: " + JSON.stringify(rule));
+        for (const sub of rule.rules ?? []) dns_rule(sub, false);
     }
-    for (let rule in c.dns?.rules ?? []) dns_rule(rule, true);
-    for (let i in tproxy) {
+    for (const rule of c.dns?.rules ?? []) dns_rule(rule, true);
+    for (const i of tproxy) {
         let want = low_memory ? 2048 : null;
         if (i.udp_nat_max != want) err("tproxy " + i.tag + " udp_nat_max " + i.udp_nat_max + ", want " + want);
     }
@@ -139,26 +138,28 @@ if (modern) {
 else {
     if ("http_clients" in c) err("http_clients before 1.14");
     if ("default_http_client" in (c.route ?? {})) err("route.default_http_client before 1.14");
-    for (let r in remote)
+    for (const r of remote)
         if ("http_client" in r) err("http_client on rule set " + r.tag + " before 1.14");
-    for (let i in tproxy)
+    for (const i of tproxy)
         if ("udp_nat_max" in i) err("udp_nat_max before 1.14");
 }
-if (length(errors) > 0) { warn(join("\n", errors), "\n"); exit(1); }
-// What the case checks print: the clients of the remote rule sets.
-print(join(" ", map(remote, r => r.tag + "=" + (r.http_client ?? r.download_detour ?? "-"))), "\n");
-UC
-audit() { ucode "$WORK/audit.uc" "$@"; }
+if(errors.length) {console.error(errors.join("\n"));process.exit(1);}
+console.log(remote.map(r=>r.tag+"="+(r.http_client??r.download_detour??"-")).join(" "));
+NODE
+audit() { node "$WORK/audit.cjs" "$@"; }
 
 # ---- 1.14 and newer -------------------------------------------------------
 for version in 1.14.2 1.14.0-beta.3 1.15.1 1.14.2-extended-2.7.2; do
   generate "$WORK/proxied.json" "$version" "$WORK/proxied-$version.config"
   out="$(audit "$WORK/proxied-$version.config" 1 1)" || fail "$version: the proxied configuration has deprecated fields"
-  expected="proxy-discord-community-ruleset=proxy-out-http inline-custom-$(ucode -L "$LIB" -e 'print(require("singbox.rulesets").hash12("https://example.com/geoip-test.srs"))')-ruleset=proxy-out-http inline-custom-$(ucode -L "$LIB" -e 'print(require("singbox.rulesets").hash12("https://example.com/domains-test.json"))')-ruleset=proxy-out-http"
+  expected="proxy-discord-community-ruleset=proxy-out-http inline-custom-d8635f555c19-ruleset=proxy-out-http inline-custom-66cc9861b192-ruleset=proxy-out-http"
   [ "$out" = "$expected" ] || fail "$version: rule sets do not download through the proxy client:
 expected: $expected
 actual:   $out"
-  detour="$(ucode -e 'let c = json(require("fs").readfile(ARGV[0])); for (let h in c.http_clients) if (h.tag == "proxy-out-http") print(h.detour);' "$WORK/proxied-$version.config")"
+  detour="$(node -e '
+let c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+for (let h of c.http_clients) if (h.tag == "proxy-out-http") process.stdout.write([h.detour].join(""));
+' -- "$WORK/proxied-$version.config")"
   [ "$detour" = proxy-out ] || fail "$version: the proxy client goes through '$detour', not proxy-out"
 
   generate "$WORK/direct.json" "$version" "$WORK/direct-$version.config"
@@ -219,7 +220,7 @@ for kind in domains ips mixed; do
   "$SING_BOX" rule-set compile -o "$WORK/www/$kind.srs" "$WORK/www/$kind.json" ||
     fail "sing-box could not compile the $kind rule set"
 done
-free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }
+free_port() { uv run --no-project python -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }
 HTTP_PORT="$(free_port)"
 python3 -m http.server "$HTTP_PORT" --bind 127.0.0.1 --directory "$WORK/www" >"$WORK/http.log" 2>&1 &
 pids+=("$!")
@@ -231,7 +232,7 @@ pids+=("$!")
 # A test namespace whose loopback is down (no `ip` to bring it up) cannot
 # connect even to 127.0.0.1: the start is then not checked.
 loopback_ok() {
-  python3 - "$HTTP_PORT" <<'PY'
+  uv run --no-project python - "$HTTP_PORT" <<'PY'
 import socket, sys, time
 for _ in range(50):
     try:
@@ -295,7 +296,7 @@ PY
 
 for config in "${configs[@]}"; do
   name="$(basename "$config")"
-  python3 "$WORK/probe.py" "$config" "$WORK/$name.run" "$WORK" "$HTTP_PORT" "$SOCKS_PORT"
+  uv run --no-project python "$WORK/probe.py" "$config" "$WORK/$name.run" "$WORK" "$HTTP_PORT" "$SOCKS_PORT"
   "$SING_BOX" run -c "$WORK/$name.run" >"$WORK/$name.log" 2>&1 &
   pid=$!
   pids+=("$pid")

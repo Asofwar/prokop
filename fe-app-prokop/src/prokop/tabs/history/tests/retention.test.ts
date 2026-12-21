@@ -31,7 +31,7 @@ const limits: Prokop.HistoryRetention = {
   manual_snapshot_limit: 18,
 };
 
-// The Retention card checks its fields as config/retention.uc does.
+// The Retention card checks its fields as config/retention does.
 describe('retention input', () => {
   it('accepts whole numbers within the bounds', () => {
     expect(parseRetentionInput(' 20 ', '6')).toEqual({

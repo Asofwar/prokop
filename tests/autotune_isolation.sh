@@ -6,7 +6,7 @@ set -euo pipefail
 # are stubs (tests/helpers/autotune_stubs.sh); process identity, pidfiles and
 # the run lock are real.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
+LIB="$ROOT/rust/src/router"
 # shellcheck source=tests/helpers/autotune_stubs.sh
 . "$ROOT/tests/helpers/autotune_stubs.sh"
 # shellcheck source=tests/helpers/wait.sh
@@ -20,7 +20,7 @@ nfqws_started() { pgrep -f "$1" >/dev/null; }
 cases_1() {
 # --- catalog -------------------------------------------------------------
 reset_state
-ucode -L "$LIB" "$LIB/autotune/catalog.uc" validate > "$WORK/catalog.json"
+"$PROKOP_RUST_CORE" router-v1 autotune/catalog "$LIB" validate > "$WORK/catalog.json"
 json '
 const ids = r.map((e) => e.id);
 const tier = (p, t) => r.filter((e) => e.provider === p && e.tier === t).map((e) => e.id);
@@ -52,17 +52,17 @@ a.ok(r.find((e) => e.id === "direct").rank < r.find((e) => e.id === "fake_multid
 cp "$WORK/bin/nfqws" "$WORK/bin/nfqws2"
 printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s"\nexec "%s" "$@"\n' "$WORK/log/nfqws2.args" "$WORK/bin/nfqws2" > "$WORK/bin/nfqws2-wrap"
 chmod +x "$WORK/bin/nfqws2-wrap"
-ZAPRET2_NFQWS2_BIN="$WORK/bin/nfqws2-wrap" ucode -L "$LIB" "$LIB/autotune/catalog.uc" validate z2_fake > "$WORK/one.json"
+ZAPRET2_NFQWS2_BIN="$WORK/bin/nfqws2-wrap" "$PROKOP_RUST_CORE" router-v1 autotune/catalog "$LIB" validate z2_fake > "$WORK/one.json"
 json 'a.equal(r.state, "supported", JSON.stringify(r)); a.equal(r.provider, "zapret2");' "$WORK/one.json"
 grep -qx -- '--dry-run' "$WORK/log/nfqws2.args" && grep -qx -- '--fwmark=0x40000000' "$WORK/log/nfqws2.args" &&
   grep -q -- '^--lua-init=@.*/zapret-lib.lua$' "$WORK/log/nfqws2.args" || fail "nfqws2 dry-run arguments: $(cat "$WORK/log/nfqws2.args")"
-NFQWS_STUB_REJECT=lua-desync ZAPRET2_NFQWS2_BIN="$WORK/bin/nfqws2" ucode -L "$LIB" "$LIB/autotune/catalog.uc" validate z2_fake > "$WORK/one.json"
+NFQWS_STUB_REJECT=lua-desync ZAPRET2_NFQWS2_BIN="$WORK/bin/nfqws2" "$PROKOP_RUST_CORE" router-v1 autotune/catalog "$LIB" validate z2_fake > "$WORK/one.json"
 json 'a.equal(r.state, "unsupported"); a.equal(r.reason, "nfqws2_dry_run_rejected");' "$WORK/one.json"
 ok "catalog valid"
 
-NFQWS_STUB_REJECT=hostfakesplit ucode -L "$LIB" "$LIB/autotune/catalog.uc" validate hostfakesplit > "$WORK/one.json"
+NFQWS_STUB_REJECT=hostfakesplit "$PROKOP_RUST_CORE" router-v1 autotune/catalog "$LIB" validate hostfakesplit > "$WORK/one.json"
 json 'a.equal(r.state, "unsupported"); a.equal(r.reason, "nfqws_dry_run_rejected"); a.equal(r.enabled, false);' "$WORK/one.json"
-ZAPRET_NFQWS_BIN="$WORK/missing" ucode -L "$LIB" "$LIB/autotune/catalog.uc" validate fake > "$WORK/one.json"
+ZAPRET_NFQWS_BIN="$WORK/missing" "$PROKOP_RUST_CORE" router-v1 autotune/catalog "$LIB" validate fake > "$WORK/one.json"
 json 'a.equal(r.state, "unsupported"); a.equal(r.reason, "nfqws_unavailable");' "$WORK/one.json"
 NFQWS_STUB_REJECT=hostfakesplit run_probe hostfakesplit
 json 'a.equal(r.status, "unsupported"); a.equal(r.reason, "nfqws_dry_run_rejected"); a.equal(r.probes.length, 0);' "$WORK/out.json"
@@ -123,13 +123,13 @@ expect_class reset tcp_reset ok reset not_attempted
 expect_class http_transport http_transport_failure ok ok reset
 expect_class empty_reply http_transport_failure ok ok failed
 json 'a.equal(r.probes[0].http_status, 0); a.equal(r.probes[0].curl_exit_code, 52);' "$WORK/out.json"
-ucode -L "$LIB" "$LIB/autotune/probe.uc" classify 6 0 0 0 "Could not resolve host" > "$WORK/c.json"
+"$PROKOP_RUST_CORE" router-v1 autotune/probe "$LIB" classify 6 0 0 0 "Could not resolve host" > "$WORK/c.json"
 json 'a.equal(r.class, "dns_failure");' "$WORK/c.json"
 # The probe stops reading after 64 KiB (--max-filesize): curl's 63 after a
 # handshake and an HTTP status is a working transport; before them it is not.
-ucode -L "$LIB" "$LIB/autotune/probe.uc" classify 63 0.03 0.06 200 "Exceeded the maximum allowed file size" > "$WORK/c.json"
+"$PROKOP_RUST_CORE" router-v1 autotune/probe "$LIB" classify 63 0.03 0.06 200 "Exceeded the maximum allowed file size" > "$WORK/c.json"
 json 'a.equal(r.class, "success"); a.equal(r.http, "ok");' "$WORK/c.json"
-ucode -L "$LIB" "$LIB/autotune/probe.uc" classify 63 0.03 0 0 "Exceeded the maximum allowed file size" > "$WORK/c.json"
+"$PROKOP_RUST_CORE" router-v1 autotune/probe "$LIB" classify 63 0.03 0 0 "Exceeded the maximum allowed file size" > "$WORK/c.json"
 json 'a.notEqual(r.class, "success");' "$WORK/c.json"
 
 # Success details and HTTP status as information only.
@@ -273,7 +273,7 @@ ok "undeletable stale table blocks the run"
 stale_pid() {
   reset_state; mkdir -p "$PROKOP_AUTOTUNE_STATE_DIR"
   sleep 600 & local victim=$!; FOREIGN_PIDS+=("$victim")
-  local ticks; ticks="$(ucode -L "$LIB" -e 'print(require("core.process_identity").start_ticks(ARGV[0]))' "$victim")"
+  local ticks; ticks="$("$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" identity "$victim" | cut -d" " -f1)"
   printf '%s\n%s\n' "$victim" "${1:-$ticks}" > "$PROKOP_AUTOTUNE_STATE_DIR/nfqws-4600.pid"
   printf '{"nfqws":[{"queue":4600,"argv":["%s","--qnum=4600","--dpi-desync-fwmark=0x40000000"]}]}\n' "$ZAPRET_NFQWS_BIN" > "$PROKOP_AUTOTUNE_STATE_DIR/active.json"
   iso cleanup
@@ -326,7 +326,7 @@ foreign_on_run_queue unbound
 reset_state; mkdir -p "$PROKOP_AUTOTUNE_STATE_DIR"
 ( "$ZAPRET_NFQWS_BIN" --qnum=4600 --dpi-desync-fwmark=0x40000000 --filter-tcp=443 >/dev/null 2>&1 & )
 wait_until 30 nfqws_started "$WORK/bin/nfqws --qnum=4600" || fail "recorded nfqws double did not start"
-ucode -L "$LIB" "$LIB/core/pidfile_cli.uc" record "$(pgrep -f "$WORK/bin/nfqws --qnum=4600")" \
+"$PROKOP_RUST_CORE" router-v1 core/pidfile_cli "$LIB" record "$(pgrep -f "$WORK/bin/nfqws --qnum=4600")" \
   "$PROKOP_AUTOTUNE_STATE_DIR/nfqws-4600.pid"
 iso cleanup
 json 'a.equal(r.status, "clean"); a.ok(r.actions.includes("pidfile:stopped"), r.actions);' "$WORK/out.json"
@@ -356,7 +356,7 @@ wait_active() {
   fail "probe run did not become active"
 }
 reset_state; export CURL_STUB_SLEEP=1
-ucode -L "$LIB" "$LIB/autotune/isolation.uc" run multisplit example.com 2 192.0.2.53 > "$WORK/first.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/isolation "$LIB" run multisplit example.com 2 192.0.2.53 > "$WORK/first.json" &
 runner=$!; wait_active
 iso run multisplit example.com 1 192.0.2.53
 json 'a.equal(r.status, "busy"); a.equal(r.reason, "autotune_in_progress");' "$WORK/out.json"
@@ -366,7 +366,7 @@ assert_clean "concurrent run"
 ok "second run refused while a run is active"
 
 reset_state; export CURL_STUB_SLEEP=2
-ucode -L "$LIB" "$LIB/autotune/isolation.uc" run multisplit example.com 3 192.0.2.53 > "$WORK/out.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/isolation "$LIB" run multisplit example.com 3 192.0.2.53 > "$WORK/out.json" &
 runner=$!
 wait_active
 kill -TERM "$runner"; wait "$runner" || true
@@ -375,7 +375,7 @@ assert_clean "SIGTERM"
 ok "interrupted probe (SIGTERM) tears down"
 
 reset_state; export CURL_STUB_SLEEP=2
-ucode -L "$LIB" "$LIB/autotune/isolation.uc" run multisplit example.com 3 192.0.2.53 > "$WORK/out.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/isolation "$LIB" run multisplit example.com 3 192.0.2.53 > "$WORK/out.json" &
 runner=$!
 wait_active
 kill -KILL "$runner"; wait "$runner" 2>/dev/null || true
@@ -491,7 +491,7 @@ ok "failed release of the candidate queue is reported, cleanup recovers"
 }
 cases_8() {
 reset_state; export CURL_STUB_SOCKET=4 PROKOP_AUTOTUNE_HOLD_TIMEOUT=10
-ucode -L "$LIB" "$LIB/autotune/isolation.uc" run multisplit example.com 1 192.0.2.53 > "$WORK/out.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/isolation "$LIB" run multisplit example.com 1 192.0.2.53 > "$WORK/out.json" &
 runner=$!
 for _ in $(seq 1 100); do [ -e "$NFT_STATE/released" ] && break; sleep 0.1; done
 sleep 1.5
@@ -517,13 +517,8 @@ for m in cleanup status; do
 done
 ok "a production queue number is refused by every mode"
 unset PROKOP_AUTOTUNE_QUEUE
-cat > "$WORK/ipfrag.uc" <<'UC'
-let c = require("autotune.catalog");
-print(sprintf("%J
-", c.validate_entry({ id: "x", family: "f", protocol: "tcp", port: 443, rank: 9,
-    nfqws_opt: "--filter-tcp=443 --dpi-desync=fake,ipfrag2" })));
-UC
-ucode -L "$LIB" "$WORK/ipfrag.uc" > "$WORK/c.json"
+printf '%s\n' '{"id":"x","family":"f","protocol":"tcp","port":443,"rank":9,"nfqws_opt":"--filter-tcp=443 --dpi-desync=fake,ipfrag2"}' >"$WORK/ipfrag"
+"$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" catalog-entry "$WORK/ipfrag" > "$WORK/c.json"
 json 'a.equal(r.state, "unsupported"); a.equal(r.reason, "ipfrag_unsupported_by_isolation");' "$WORK/c.json"
 ok "ipfrag candidates are unsupported by the isolation"
 reset_state; export PROKOP_AUTOTUNE_QUIET_TIMEOUT=0

@@ -280,14 +280,13 @@ pub(super) fn action(mut router: &Router, args: &[&str]) -> Result<u8> {
     let process = process::Worker::new(
         router,
         "singbox/priority",
-        "PROKOP_PRIORITY_UC",
         "PROKOP_PRIORITY_PID_FILE",
         "priority.pid",
     );
     let result=match op{
         "start-runtime"|"stop-runtime"=>{
             process.stop();remove_file(health_file());
-            let pin=|op|silent(&mut optional_module(router,"PROKOP_PIN_GUARD_UC","singbox/pin_guard",&[op]));
+            let pin=|op|silent(&mut router.module("singbox/pin_guard",&[op]));
             pin("stop-runtime");
             if op=="start-runtime"{
                 if !pin("start-runtime"){report("warn","Could not start the pin guard")}
@@ -313,7 +312,7 @@ pub(super) fn action(mut router: &Router, args: &[&str]) -> Result<u8> {
         "payload-fixture"=>fixture(read_json(a)),
         "app-check-transfer-fixture"=>router.app(&Group::new(&read_json(a),"fixture"),b),
         "payload-transfer-fixture"=>return Ok(u8::from(!router.payload(&Group::new(&read_json(a),"fixture"),b))),
-        _=>return Err(Failure(1,"Usage: singbox/priority.uc <start-runtime|stop-runtime|worker|select-fixture|select-faster-fixture>".into()))
+        _=>return Err(Failure(1,"Usage: singbox/priority <start-runtime|stop-runtime|worker|select-fixture|select-faster-fixture>".into()))
     };
     println!("{}", json_text(&result));
     Ok(0)

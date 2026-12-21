@@ -19,9 +19,9 @@ const fixture = (name) =>
     ),
     'utf8',
   );
-const statusUc = readFileSync(
+const rustKeys = readFileSync(
   new URL(
-    '../../../../../../prokop/files/usr/lib/diagnostics/status.uc',
+    '../../../../../../rust/src/router/diagnostics/status/keys.rs',
     import.meta.url,
   ),
   'utf8',
@@ -29,18 +29,12 @@ const statusUc = readFileSync(
 
 const markers = (text) => text.match(/SECRET_MARKER_\d+/g) ?? [];
 
-function ucodeKeys(block) {
-  return [...block.matchAll(/([a-z0-9_]+): true/g)]
-    .map((match) => match[1])
-    .sort();
-}
-
-function ucodeTable(name) {
-  const match = statusUc.match(
-    new RegExp(`let ${name} = \\{([\\s\\S]*?)\\n\\};`),
-  );
-  expect(match, name).not.toBeNull();
-  return match[1];
+function backendKeys(name) {
+  const array = rustKeys
+    .split(`const ${name}: &[&str] = &[`)[1]
+    ?.split('];')[0];
+  expect(array, name).toBeDefined();
+  return [...array.matchAll(/"([a-z0-9_]+)"/g)].map((match) => match[1]).sort();
 }
 
 describe('diagnostic masking of the secret fixtures', () => {
@@ -126,25 +120,19 @@ describe('diagnostic masking of the secret fixtures', () => {
     );
   });
 
-  it('uses the same tables as the backend masking in status.uc', () => {
-    expect([...SING_BOX_MASKED_KEYS].sort()).toEqual(
-      ucodeKeys(ucodeTable('masked_sing_box_keys')),
+  it('uses the same masking tables as the Rust backend', () => {
+    expect([...SING_BOX_MASKED_KEYS].sort()).toEqual(backendKeys('MASKED'));
+    expect([...UCI_SAFE_OPTIONS].sort()).toEqual(backendKeys('SAFE'));
+    expect([...UCI_URL_OPTIONS].sort()).toEqual(backendKeys('URL'));
+    expect(Object.keys(UCI_SAFE_SECTION_OPTIONS).sort()).toEqual([
+      'dnsmasq',
+      'interface',
+    ]);
+    expect([...UCI_SAFE_SECTION_OPTIONS.interface].sort()).toEqual(
+      backendKeys('WAN'),
     );
-    expect([...UCI_SAFE_OPTIONS].sort()).toEqual(
-      ucodeKeys(ucodeTable('uci_safe_options')),
+    expect([...UCI_SAFE_SECTION_OPTIONS.dnsmasq].sort()).toEqual(
+      backendKeys('DNS'),
     );
-    expect([...UCI_URL_OPTIONS].sort()).toEqual(
-      ucodeKeys(ucodeTable('uci_url_options')),
-    );
-    const sections = ucodeTable('uci_safe_section_options');
-    expect(Object.keys(UCI_SAFE_SECTION_OPTIONS).sort()).toEqual(
-      [...sections.matchAll(/^ {4}([a-z0-9_]+): \{/gm)]
-        .map((match) => match[1])
-        .sort(),
-    );
-    for (const [type, options] of Object.entries(UCI_SAFE_SECTION_OPTIONS)) {
-      const block = sections.match(new RegExp(`${type}: \\{([\\s\\S]*?)\\}`));
-      expect([...options].sort()).toEqual(ucodeKeys(block[1]));
-    }
   });
 });

@@ -20,9 +20,9 @@ set -euo pipefail
 # full?), not as another writer's change (S5 integration review).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-UPDATES_UC="$PROKOP_LIB/components/updates.uc"
-MANAGER_UC="$PROKOP_LIB/autotune/manager.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+UPDATES_MODULE=components/updates
+MANAGER_MODULE=autotune/manager
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -79,10 +79,10 @@ json_get() {
   node -e 'const v=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(JSON.stringify(v[process.argv[2]]))' "$1" "$2"
 }
 
-# The cron refresh of components/updates.uc.
+# The cron refresh of components/updates.
 setup
 status=0
-ucode -L "$PROKOP_LIB" "$UPDATES_UC" remove-cron-jobs '# prokop-list-update' '# prokop-subscription-update' \
+"$PROKOP_RUST_CORE" router-v1 "$UPDATES_MODULE" "$PROKOP_LIB" remove-cron-jobs '# prokop-list-update' '# prokop-subscription-update' \
   '# prokop-component-update' >"$WORK/remove.out" 2>&1 || status=$?
 [ "$status" != 0 ] || fail "a crontab another writer changed meanwhile was reported as written"
 cmp -s "$WORK/crontab.foreign" "$WORK/crontab" ||
@@ -94,7 +94,7 @@ printf 'ok - the cron refresh keeps a change another writer made meanwhile and f
 
 # The autotune cron line.
 setup
-ucode -L "$PROKOP_LIB" "$MANAGER_UC" cron-remove >"$WORK/autotune.json" 2>&1 || true
+"$PROKOP_RUST_CORE" router-v1 "$MANAGER_MODULE" "$PROKOP_LIB" cron-remove >"$WORK/autotune.json" 2>&1 || true
 [ "$(json_get "$WORK/autotune.json" status)" = '"failed"' ] ||
   fail "an autotune cron rewrite that another writer overtook was reported as done: $(cat "$WORK/autotune.json")"
 [ "$(json_get "$WORK/autotune.json" reason)" = '"crontab_changed"' ] ||
@@ -126,14 +126,14 @@ unchanged_reported() {
 
 no_room "$WORK/crontab.orig"
 status=0
-ucode -L "$PROKOP_LIB" "$UPDATES_UC" remove-cron-jobs '# prokop-list-update' '# prokop-subscription-update' \
+"$PROKOP_RUST_CORE" router-v1 "$UPDATES_MODULE" "$PROKOP_LIB" remove-cron-jobs '# prokop-list-update' '# prokop-subscription-update' \
   '# prokop-component-update' >"$WORK/remove.out" 2>&1 || status=$?
 [ "$status" != 0 ] || fail "a cron removal that crontab could not write was reported as written"
 unchanged_reported "the cron removal"
 printf "ok - a cron removal that crontab could not write is not taken for another writer's change\n"
 
 no_room "$WORK/crontab.orig"
-ucode -L "$PROKOP_LIB" "$MANAGER_UC" cron-remove >"$WORK/autotune.json" 2>&1 || true
+"$PROKOP_RUST_CORE" router-v1 "$MANAGER_MODULE" "$PROKOP_LIB" cron-remove >"$WORK/autotune.json" 2>&1 || true
 [ "$(json_get "$WORK/autotune.json" status)" = '"failed"' ] ||
   fail "an autotune cron rewrite that crontab could not write was reported as done: $(cat "$WORK/autotune.json")"
 [ "$(json_get "$WORK/autotune.json" reason)" = '"crontab_not_written"' ] ||
@@ -145,7 +145,7 @@ unchanged_reported "the autotune cron removal"
 grep -Fv 'prokop-autotune' "$WORK/crontab.orig" >"$WORK/crontab.without-autotune"
 no_room "$WORK/crontab.without-autotune"
 printf "config autotune 'autotune'\n\toption mode 'recommend'\n" >"$WORK/prokop.config"
-PROKOP_CONFIG_FILE="$WORK/prokop.config" ucode -L "$PROKOP_LIB" "$MANAGER_UC" cron-sync >"$WORK/autotune.json" 2>&1 || true
+PROKOP_CONFIG_FILE="$WORK/prokop.config" "$PROKOP_RUST_CORE" router-v1 "$MANAGER_MODULE" "$PROKOP_LIB" cron-sync >"$WORK/autotune.json" 2>&1 || true
 [ "$(json_get "$WORK/autotune.json" reason)" = '"crontab_not_written"' ] ||
   fail "the autotune cron line that crontab could not add must be reported as not written: $(cat "$WORK/autotune.json")"
 unchanged_reported "the autotune cron line added at the end"

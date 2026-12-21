@@ -435,3 +435,29 @@ fn filters(id: &str, s: &Value, legacy: Option<&Value>, level: bool) -> Value {
     }
     out
 }
+
+#[test]
+fn priority_fields_prefer_the_ui_value_and_accept_prior_configuration() {
+    let current = json!({"country":["NL"],"server_name":["Alpha"],"regex":["^a"]});
+    let prior =
+        json!({"include_countries":["US"],"include_outbounds":["Beta"],"include_regex":["^b"]});
+    let mut both = current.clone();
+    both.as_object_mut()
+        .unwrap()
+        .extend(prior.as_object().unwrap().clone());
+    for (options, want) in [
+        (both, ["NL", "Alpha", "^a"]),
+        (current, ["NL", "Alpha", "^a"]),
+        (prior, ["US", "Beta", "^b"]),
+    ] {
+        let result = filters("one", &options, None, true);
+        for (key, value) in ["include_countries", "include_outbounds", "include_regex"]
+            .into_iter()
+            .zip(want)
+        {
+            assert_eq!(result[key], json!([value]), "{key}");
+        }
+    }
+    let result = filters("empty", &json!({}), None, true);
+    assert_eq!(result["include_outbounds"], json!([]));
+}

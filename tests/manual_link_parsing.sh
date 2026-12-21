@@ -9,10 +9,10 @@ set -euo pipefail
 # obfs "none" as an obfs type and non-numeric speeds as NaN, all of which
 # the UI accepts. Manual links now go through the subscription parser.
 #
-# singbox/generator.uc runs for real on a fixture.
+# singbox/generator runs for real on a fixture.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -29,7 +29,7 @@ outbound() {
     section: [ { ".name": "main", ".type": "section", enabled: "1", action: "connection",
       selector_proxy_links: $link, domain_suffix: [ "example.com" ] } ]
   }' >"$WORK/fixture.json"
-  ucode -L "$LIB" "$LIB/singbox/generator.uc" generate-config-fixture "$WORK/fixture.json" "$WORK/config.json" \
+  "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" generate-config-fixture "$WORK/fixture.json" "$WORK/config.json" \
     192.0.2.1 0 1 '' 1.12.0 2>"$WORK/err" || fail "the configuration with $1 was refused"
   jq -c '[.outbounds[] | select(.tag | startswith("main-1"))][0]' "$WORK/config.json"
 }

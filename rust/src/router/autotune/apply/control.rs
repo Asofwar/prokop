@@ -15,9 +15,7 @@ impl Apply<'_> {
             return unknown("control_unavailable");
         };
         let t = &p["target"];
-        let mut command = optional_module(
-            self.router,
-            "PROKOP_AUTOTUNE_ISOLATION",
+        let mut command = self.router.module(
             "autotune/isolation",
             &[
                 "run",

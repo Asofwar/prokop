@@ -19,7 +19,7 @@ pub(super) fn reply(result: Reply) -> Result<u8> {
 }
 fn snapshot(router: &Router, op: &str, arg: &str) -> Reply {
     router
-        .subcommand("config/snapshots", &[op, arg], router.installed())
+        .module("config/snapshots", &[op, arg])
         .output()
         .ok()
         .and_then(|out| serde_json::from_slice(&out.stdout).ok())

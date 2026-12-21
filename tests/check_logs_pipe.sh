@@ -5,8 +5,8 @@ set -euo pipefail
 # and no copy of the whole log in /tmp, and shows at most the last 500 lines
 # since Prokop started.
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-RUNTIME_UC="$PROKOP_LIB/diagnostics/runtime.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+RUNTIME_MODULE=diagnostics/runtime
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -22,7 +22,7 @@ printf '#!/bin/sh\necho mktemp >>"%s/calls"\nexec /bin/false\n' "$WORK" >"$WORK/
 } >"$WORK/bin/logread"
 chmod +x "$WORK/bin/mktemp" "$WORK/bin/logread"
 
-out="$(PATH="$WORK/bin:$PATH" ucode -L "$PROKOP_LIB" "$RUNTIME_UC" check-logs 2>"$WORK/stderr")" ||
+out="$(PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$RUNTIME_MODULE" "$PROKOP_LIB" check-logs 2>"$WORK/stderr")" ||
   fail "check_logs failed: $(cat "$WORK/stderr")"
 [ ! -e "$WORK/calls" ] || fail "check_logs still runs mktemp"
 grep -q '^Showing the last 500 lines since Prokop started$' <<<"$out" || fail "no truncation note"
@@ -32,6 +32,6 @@ grep -q 'line 201$' <<<"$out" || fail "line 201 must be in the last 500"
 ! grep -q 'noise' <<<"$out" || fail "unrelated lines leaked"
 [ "$(printf '%s\n' "$out" | wc -l)" -eq 501 ] || fail "expected the note and 500 lines"
 
-out="$(PATH="$WORK/bin:$PATH" ucode -L "$PROKOP_LIB" "$RUNTIME_UC" check-sing-box-logs 2>/dev/null)" && fail "no sing-box lines must fail"
+out="$(PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$RUNTIME_MODULE" "$PROKOP_LIB" check-sing-box-logs 2>/dev/null)" && fail "no sing-box lines must fail"
 [ ! -e "$WORK/calls" ] || fail "check_sing_box_logs still runs mktemp"
 echo "check_logs_pipe: OK"

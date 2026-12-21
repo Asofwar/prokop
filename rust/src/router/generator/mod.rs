@@ -1,5 +1,6 @@
 //! Build a full candidate, including the bootstrap forms used on first
 //! start. A generation owns its input snapshot and stages its side files.
+pub(super) const OUTBOUND_MARK: u32 = 0x0800_0000;
 mod auxiliary;
 mod base;
 mod compat;
@@ -11,6 +12,7 @@ mod proxies;
 mod routes;
 pub(super) mod sets;
 pub(super) mod subscriptions;
+mod tags;
 
 use super::*;
 use compat::Version;
@@ -29,8 +31,7 @@ struct Generator<'a> {
     cache_dir: PathBuf,
     old_cache: PathBuf,
     rulesets: PathBuf,
-    taken: HashSet<String>,
-    next: HashMap<String, u32>,
+    tags: tags::Tags,
     dpi: HashMap<String, Value>,
     priority_probes: Vec<(String, String, i64)>,
     node_probes: Vec<(String, String, i64)>,
@@ -179,8 +180,7 @@ pub(super) fn run(router: &Router, args: &[&str]) -> Result<u8> {
         old_cache,
         rulesets,
         overrides: snapshot.items("overrides"),
-        taken: RESERVED.iter().copied().map(str::to_owned).collect(),
-        next: HashMap::new(),
+        tags: tags::Tags::reserved(RESERVED),
         dpi: HashMap::new(),
         node_probes: vec![],
         priority_probes: vec![],
@@ -221,21 +221,6 @@ pub(super) fn run(router: &Router, args: &[&str]) -> Result<u8> {
 }
 
 impl Generator<'_> {
-    fn unique(&mut self, base: &str) -> String {
-        let base = if base.is_empty() { "server" } else { base };
-        if self.taken.insert(base.into()) {
-            return base.into();
-        }
-        let n = self.next.entry(base.to_owned()).or_insert(1);
-        while *n < 100000 {
-            let candidate = format!("{base}-{n}");
-            *n += 1;
-            if self.taken.insert(candidate.clone()) {
-                return candidate;
-            }
-        }
-        format!("{base}-overflow")
-    }
     fn push(&mut self, key: &str, entry: Value) {
         array(&mut self.cfg[key]).push(entry);
     }
@@ -245,4 +230,9 @@ impl Generator<'_> {
     fn dns_rule(&mut self, rule: Value) {
         array(&mut self.cfg["dns"]["rules"]).push(rule);
     }
+}
+
+#[cfg(feature = "test-fixtures")]
+pub(super) fn detect_countries(servers: &Value, previous: &Value, bootstrap: &str) -> Value {
+    country::Lookup::default().detect(servers, previous, bootstrap)
 }

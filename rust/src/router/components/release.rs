@@ -35,18 +35,26 @@ impl Asset {
     }
 }
 
-pub(super) fn digest(asset: &Value) -> String {
-    let direct = asset.s("sha256").to_ascii_lowercase();
-    if check_hash(&direct) {
-        return direct;
+// An absent GitHub digest is allowed for some optional components.
+// Malformed metadata or two different published hashes must fail closed.
+fn digest(asset: &Value) -> Option<String> {
+    let mut hash = String::new();
+    for key in ["sha256", "digest"] {
+        if asset[key].is_null() {
+            continue;
+        }
+        let text = asset[key].as_str()?.to_ascii_lowercase();
+        let value = if key == "digest" {
+            text.strip_prefix("sha256:")?
+        } else {
+            &text
+        };
+        if !check_hash(value) || (!hash.is_empty() && hash != value) {
+            return None;
+        }
+        hash = value.into();
     }
-    asset
-        .s("digest")
-        .to_ascii_lowercase()
-        .strip_prefix("sha256:")
-        .filter(|v| check_hash(v))
-        .unwrap_or_default()
-        .into()
+    Some(hash)
 }
 pub(super) fn asset(release: &Value, arch: &str, select: impl Fn(&str) -> bool) -> Option<Asset> {
     let page = release.s("html_url");
@@ -73,40 +81,11 @@ pub(super) fn asset(release: &Value, arch: &str, select: impl Fn(&str) -> bool) 
             url: url.into(),
             page,
             tag,
-            hash: digest(item),
+            hash: digest(item)?,
             size: item["size"].as_u64().unwrap_or_default(),
         });
     }
     None
-}
-
-pub(super) fn plan(release: &Value, version: &str, ext: &str, i18n: bool) -> Option<Vec<Asset>> {
-    if release["tag_name"] != version
-        || !matches!(ext, "ipk" | "apk")
-        || arch::stable(version).is_none()
-    {
-        return None;
-    }
-    let mut names = vec!["prokop", "luci-app-prokop"];
-    if i18n {
-        names.push("luci-i18n-prokop-ru");
-    }
-    names
-        .into_iter()
-        .map(|component| {
-            let expected = format!("{component}_{version}.{ext}");
-            asset(release, "", |name| name == expected)
-        })
-        .collect()
-}
-
-pub(super) fn plan_tsv(assets: &[Asset]) -> String {
-    let mut columns = vec![assets[0].page.as_str()];
-    for asset in assets {
-        columns.extend([asset.name.as_str(), asset.url.as_str()]);
-    }
-    columns.resize(7, "");
-    columns.join("\t")
 }
 
 pub(super) fn extended(release: &Value, arch: &str, ext: &str, compressed: bool) -> Option<Asset> {
@@ -201,4 +180,28 @@ pub(super) fn check_row(
         ),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distinguish_missing_and_unusable_digests() {
+        let hash = "b".repeat(64);
+        let github = format!("sha256:{hash}");
+        assert_eq!(digest(&json!({"digest":null})), Some(String::new()));
+        assert_eq!(
+            digest(&json!({"sha256":hash.to_uppercase(),"digest":github})),
+            Some(hash.clone())
+        );
+        for bad in [
+            json!({"sha256":"0".repeat(64),"digest":github}),
+            json!({"digest":"sha256:broken"}),
+            json!({"sha256":7}),
+            json!({"sha256":hash,"digest":""}),
+        ] {
+            assert_eq!(digest(&bad), None);
+        }
+    }
 }

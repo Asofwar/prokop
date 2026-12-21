@@ -10,13 +10,13 @@
 #     a config_migration history event (the settings page raises it on Save;
 #     tests/luci_update_interval_minimum.sh).
 # An interval of an hour or more is untouched everywhere; an update started
-# by hand always runs (components/updates.uc list-update has no due check).
+# by hand always runs (components/updates list-update has no due check).
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 export PROKOP_LIB
-UPDATES="$PROKOP_LIB/components/updates.uc"
+UPDATES=components/updates
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR:?}"' EXIT
 
@@ -59,7 +59,7 @@ JSON
 }
 
 plan() {
-  ucode -L "$PROKOP_LIB" "$UPDATES" cron-refresh-plan-fixture "$WORK_DIR/$1.json" /usr/bin/prokop '# list' '# sub' '# comp'
+  "$PROKOP_RUST_CORE" router-v1 "$UPDATES" "$PROKOP_LIB" cron-refresh-plan-fixture "$WORK_DIR/$1.json" /usr/bin/prokop '# list' '# sub' '# comp'
 }
 
 fixture minute 1m 1m
@@ -84,7 +84,7 @@ fixture hour 1h 90m
 # hour, at least every 5 minutes (the update itself still runs once per
 # interval).
 schedule() {
-  ucode -L "$PROKOP_LIB" "$UPDATES" due-check-cron-schedule "$1"
+  "$PROKOP_RUST_CORE" router-v1 "$UPDATES" "$PROKOP_LIB" due-check-cron-schedule "$1"
 }
 [ "$(schedule 5400)" = '*/30 * * * *' ] || fail "90m: $(schedule 5400)"
 [ "$(schedule 8100)" = '*/15 * * * *' ] || fail "2h15m: $(schedule 8100)"
@@ -103,7 +103,7 @@ schedule() {
 due() {
   local status=0
   printf '%s\n' "$2" >"$WORK_DIR/last"
-  ucode -L "$PROKOP_LIB" "$UPDATES" list-update-due-status-fixture "$WORK_DIR/$1.json" "$WORK_DIR/last" 100000 >/dev/null || status=$?
+  "$PROKOP_RUST_CORE" router-v1 "$UPDATES" "$PROKOP_LIB" list-update-due-status-fixture "$WORK_DIR/$1.json" "$WORK_DIR/last" 100000 >/dev/null || status=$?
   printf '%s' "$status"
 }
 [ "$(due minute $((100000 - 120)))" = 1 ] || fail "a 1m interval must not make the list due after two minutes"
@@ -123,7 +123,7 @@ remote_interval() {
     fs.writeFileSync(process.argv[2], JSON.stringify(data));
   ' "$WORK_DIR/$1.json" "$WORK_DIR/$1.generator.json"
   TMP_SUBSCRIPTION_FOLDER="$WORK_DIR/subs" \
-    ucode -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/generator.uc" generate-config-fixture \
+    "$PROKOP_RUST_CORE" router-v1 singbox/generator "$PROKOP_LIB" generate-config-fixture \
     "$WORK_DIR/$1.generator.json" "$out" "127.0.0.1" 0 "" "" "" >/dev/null
   node -e '
     const config = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
@@ -146,7 +146,7 @@ chmod +x "$WORK_DIR/bin/logger"
 validate() {
   : >"$WORK_DIR/$1.log"
   PATH="$WORK_DIR/bin:$PATH" LOGGER_LOG="$WORK_DIR/$1.log" \
-    ucode -L "$PROKOP_LIB" "$PROKOP_LIB/config/validator.uc" validate-runtime-fixture "$WORK_DIR/$1.json" '{}' \
+    "$PROKOP_RUST_CORE" router-v1 config/validator "$PROKOP_LIB" validate-runtime-fixture "$WORK_DIR/$1.json" '{}' \
     >/dev/null 2>&1
 }
 for name in minute subsecond; do
@@ -160,10 +160,10 @@ validate hours || fail "2h must be valid"
 ! grep -q 'shorter than 1h' "$WORK_DIR/hours.log" || fail "2h must not warn"
 
 # The migration raises a short interval to 1h and says so.
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/config/migration.uc" migrate-fixture "$WORK_DIR/minute.json" >"$WORK_DIR/minute.out.json"
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/config/migration.uc" migrate-fixture "$WORK_DIR/hour.json" >"$WORK_DIR/hour.out.json"
+"$PROKOP_RUST_CORE" router-v1 config/migration "$PROKOP_LIB" migrate-fixture "$WORK_DIR/minute.json" >"$WORK_DIR/minute.out.json"
+"$PROKOP_RUST_CORE" router-v1 config/migration "$PROKOP_LIB" migrate-fixture "$WORK_DIR/hour.json" >"$WORK_DIR/hour.out.json"
 fixture invalid bad 1.5h
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/config/migration.uc" migrate-fixture "$WORK_DIR/invalid.json" >"$WORK_DIR/invalid.out.json"
+"$PROKOP_RUST_CORE" router-v1 config/migration "$PROKOP_LIB" migrate-fixture "$WORK_DIR/invalid.json" >"$WORK_DIR/invalid.out.json"
 node - "$WORK_DIR/minute.out.json" "$WORK_DIR/hour.out.json" "$WORK_DIR/invalid.out.json" <<'NODE'
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -185,10 +185,10 @@ NODE
 
 # The history keeps the notice with its durations.
 PROKOP_HISTORY_FILE="$WORK_DIR/history.jsonl" PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/runtime" \
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/diagnostics/health.uc" record config_migration success "" "" \
+  "$PROKOP_RUST_CORE" router-v1 diagnostics/health "$PROKOP_LIB" record config_migration success "" "" \
   '{"notices":[{"code":"update_interval_raised","section":"settings","values":["update_interval"],"from":"1m","to":"1h"},{"code":"update_interval_raised","section":"settings","values":["update_interval"],"from":"1m; rm","to":"1h"}]}'
 PROKOP_HISTORY_FILE="$WORK_DIR/history.jsonl" PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/runtime" \
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/diagnostics/health.uc" history >"$WORK_DIR/history.json"
+  "$PROKOP_RUST_CORE" router-v1 diagnostics/health "$PROKOP_LIB" history >"$WORK_DIR/history.json"
 node - "$WORK_DIR/history.json" <<'NODE'
 const assert = require('node:assert/strict');
 const history = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));

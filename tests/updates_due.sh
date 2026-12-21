@@ -2,8 +2,8 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-UPDATES_UC="$ROOT_DIR/prokop/files/usr/lib/components/updates.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+UPDATES_MODULE=components/updates
 
 fail() {
   printf 'FAIL: %s\n' "$1" >&2
@@ -16,18 +16,14 @@ assert_status() {
   shift 2
   local status=0
 
-  updates_ucode update-is-due "$@" >/dev/null 2>&1 || status="$?"
+  updates_worker update-is-due "$@" >/dev/null 2>&1 || status="$?"
   [ "$status" = "$expected" ] ||
     fail "$label: expected exit $expected, got $status"
 }
 
-updates_ucode() {
-  ucode -L "$PROKOP_LIB" "$UPDATES_UC" "$@"
+updates_worker() {
+  "$PROKOP_RUST_CORE" router-v1 "$UPDATES_MODULE" "$PROKOP_LIB" "$@"
 }
-
-if grep -n -E 'require\("uci"\)\.cursor|uci -q' "$UPDATES_UC" >/dev/null 2>&1; then
-  fail "components/updates.uc must use core.uci instead of owning direct UCI cursor or CLI calls"
-fi
 
 assert_updates_status() {
   local expected="$1"
@@ -35,7 +31,7 @@ assert_updates_status() {
   shift 2
   local status=0
 
-  updates_ucode "$@" >/dev/null 2>&1 || status="$?"
+  updates_worker "$@" >/dev/null 2>&1 || status="$?"
   [ "$status" = "$expected" ] ||
     fail "$label: expected exit $expected, got $status"
 }
@@ -52,11 +48,6 @@ assert_status 0 "an hourly update one tick later should be due" $((T0 + 3600)) $
 assert_status 1 "a daily update half a day later should not be due" $((T0 + 43200)) "$T0" 86400
 assert_status 1 "an hourly update ten minutes early should not be due" $((T0 + 3000)) "$T0" 3600
 assert_status 0 "a minute update one tick later should be due" $((T0 + 60)) $((T0 + 5)) 60
-# The subscriptions decide with their own copy (subscription/cache.uc): the
-# same function.
-due_function() { awk '/^function update_due_status\(/,/^}/' "$1"; }
-[ "$(due_function "$UPDATES_UC")" = "$(due_function "$PROKOP_LIB/subscription/cache.uc")" ] ||
-  fail "subscription/cache.uc update_due_status differs from components/updates.uc"
 assert_status 0 "invalid last-run timestamp should be treated as never-run" 100 invalid 60
 assert_status 2 "invalid current timestamp should fail" invalid 0 60
 assert_status 2 "invalid interval should fail" 100 0 invalid
@@ -71,123 +62,97 @@ assert_eq() {
 }
 
 assert_eq 180 \
-  "$(updates_ucode duration-to-seconds 3m)" \
+  "$(updates_worker duration-to-seconds 3m)" \
   "minutes duration"
 assert_eq 5400 \
-  "$(updates_ucode duration-to-seconds 1.5h)" \
+  "$(updates_worker duration-to-seconds 1.5h)" \
   "decimal duration"
-if updates_ucode duration-to-seconds invalid >/dev/null 2>&1; then
+if updates_worker duration-to-seconds invalid >/dev/null 2>&1; then
   fail "invalid duration should fail"
 fi
 
 assert_eq "* * * * *" \
-  "$(updates_ucode due-check-cron-schedule 60)" \
+  "$(updates_worker due-check-cron-schedule 60)" \
   "minute cron schedule"
 assert_eq "0 * * * *" \
-  "$(updates_ucode due-check-cron-schedule 3600)" \
+  "$(updates_worker due-check-cron-schedule 3600)" \
   "hour cron schedule"
 assert_eq "0 */2 * * *" \
-  "$(updates_ucode due-check-cron-schedule 7200)" \
+  "$(updates_worker due-check-cron-schedule 7200)" \
   "two-hour cron schedule"
 assert_eq "*/30 * * * *" \
-  "$(updates_ucode due-check-cron-schedule 1800)" \
+  "$(updates_worker due-check-cron-schedule 1800)" \
   "half-hour cron schedule"
 assert_eq "0 0 * * *" \
-  "$(updates_ucode due-check-cron-schedule 86400)" \
+  "$(updates_worker due-check-cron-schedule 86400)" \
   "daily cron schedule"
 
 # D-18 (a): automatic list updates run at most hourly.
 assert_eq "0 * * * * /usr/bin/prokop list_update_if_due # list" \
-  "$(updates_ucode list-update-cron-job 30m /usr/bin/prokop '# list')" \
+  "$(updates_worker list-update-cron-job 30m /usr/bin/prokop '# list')" \
   "list update cron job"
 assert_eq "0 */2 * * * /usr/bin/prokop list_update_if_due # list" \
-  "$(updates_ucode list-update-cron-job 2h /usr/bin/prokop '# list')" \
+  "$(updates_worker list-update-cron-job 2h /usr/bin/prokop '# list')" \
   "list update cron job of two hours"
 # The dependency mirror is opt-in: without one, lists come from their sources.
 assert_eq $'https://raw.githubusercontent.com/itdoginfo/allow-domains/main/Subnets/IPv4/telegram.lst\nhttps://raw.githubusercontent.com/itdoginfo/allow-domains/main/Subnets/IPv6/telegram.lst' \
-  "$(PROKOP_MIRROR_BASE_URL='' updates_ucode builtin-subnet-urls telegram)" \
+  "$(PROKOP_MIRROR_BASE_URL='' updates_worker builtin-subnet-urls telegram)" \
   "Telegram built-in subnet families"
 assert_eq 'https://raw.githubusercontent.com/itdoginfo/allow-domains/main/Subnets/IPv4/roblox.lst' \
-  "$(PROKOP_MIRROR_BASE_URL='' updates_ucode builtin-subnet-urls roblox)" \
+  "$(PROKOP_MIRROR_BASE_URL='' updates_worker builtin-subnet-urls roblox)" \
   "Roblox available subnet family"
 assert_eq $'https://own-mirror.example/forkop/lists/allow-domains/Subnets/IPv4/telegram.lst\nhttps://own-mirror.example/forkop/lists/allow-domains/Subnets/IPv6/telegram.lst' \
-  "$(PROKOP_MIRROR_BASE_URL='https://own-mirror.example/' updates_ucode builtin-subnet-urls telegram)" \
+  "$(PROKOP_MIRROR_BASE_URL='https://own-mirror.example/' updates_worker builtin-subnet-urls telegram)" \
   "opted-in mirror built-in subnet families"
 assert_eq 'https://cdn.jsdelivr.net/gh/itdoginfo/allow-domains@main/Subnets/IPv4/telegram.lst' \
-  "$(PROKOP_MIRROR_BASE_URL='https://own-mirror.example' updates_ucode jsdelivr-fallback-url https://own-mirror.example/forkop/lists/allow-domains/Subnets/IPv4/telegram.lst)" \
+  "$(PROKOP_MIRROR_BASE_URL='https://own-mirror.example' updates_worker jsdelivr-fallback-url https://own-mirror.example/forkop/lists/allow-domains/Subnets/IPv4/telegram.lst)" \
   "opted-in mirror jsDelivr fallback"
 assert_eq 'https://raw.githubusercontent.com/Greeg0ry/b4geoip-forkop/main/srs/valve.srs' \
-  "$(PROKOP_MIRROR_BASE_URL='' updates_ucode github-raw-fallback-url http://mirror.51343.ru/forkop/lists/b4geoip-forkop/srs/valve.srs)" \
+  "$(PROKOP_MIRROR_BASE_URL='' updates_worker github-raw-fallback-url http://mirror.51343.ru/forkop/lists/b4geoip-forkop/srs/valve.srs)" \
   "former mirror raw GitHub fallback without a mirror"
 assert_eq 'https://cdn.jsdelivr.net/gh/itdoginfo/allow-domains@main/Subnets/IPv4/telegram.lst' \
-  "$(PROKOP_MIRROR_BASE_URL='https://own-mirror.example' updates_ucode jsdelivr-fallback-url https://mirror.infotechtg.ru/forkop/lists/allow-domains/Subnets/IPv4/telegram.lst)" \
+  "$(PROKOP_MIRROR_BASE_URL='https://own-mirror.example' updates_worker jsdelivr-fallback-url https://mirror.infotechtg.ru/forkop/lists/allow-domains/Subnets/IPv4/telegram.lst)" \
   "former mirror jsDelivr fallback with another mirror"
 assert_eq 'https://cdn.jsdelivr.net/gh/itdoginfo/allow-domains@main/Subnets/IPv4/telegram.lst' \
-  "$(updates_ucode jsdelivr-fallback-url https://raw.githubusercontent.com/itdoginfo/allow-domains/main/Subnets/IPv4/telegram.lst)" \
+  "$(updates_worker jsdelivr-fallback-url https://raw.githubusercontent.com/itdoginfo/allow-domains/main/Subnets/IPv4/telegram.lst)" \
   "allow-domains jsDelivr fallback"
 assert_eq 'https://cdn.jsdelivr.net/gh/itdoginfo/allow-domains@main/Subnets/IPv4/telegram.lst' \
-  "$(PROKOP_MIRROR_BASE_URL='' updates_ucode jsdelivr-fallback-url https://mirror.infotechtg.ru/forkop/lists/allow-domains/Subnets/IPv4/telegram.lst)" \
+  "$(PROKOP_MIRROR_BASE_URL='' updates_worker jsdelivr-fallback-url https://mirror.infotechtg.ru/forkop/lists/allow-domains/Subnets/IPv4/telegram.lst)" \
   "allow-domains mirror jsDelivr fallback"
 assert_eq 'https://raw.githubusercontent.com/itdoginfo/allow-domains/main/Subnets/IPv4/telegram.lst' \
-  "$(PROKOP_MIRROR_BASE_URL='' updates_ucode github-raw-fallback-url https://mirror.infotechtg.ru/forkop/lists/allow-domains/Subnets/IPv4/telegram.lst)" \
+  "$(PROKOP_MIRROR_BASE_URL='' updates_worker github-raw-fallback-url https://mirror.infotechtg.ru/forkop/lists/allow-domains/Subnets/IPv4/telegram.lst)" \
   "allow-domains mirror raw GitHub fallback"
 assert_eq 'https://raw.githubusercontent.com/itdoginfo/allow-domains/main/Subnets/IPv4/telegram.lst' \
-  "$(updates_ucode github-raw-fallback-url https://cdn.jsdelivr.net/gh/itdoginfo/allow-domains@main/Subnets/IPv4/telegram.lst)" \
+  "$(updates_worker github-raw-fallback-url https://cdn.jsdelivr.net/gh/itdoginfo/allow-domains@main/Subnets/IPv4/telegram.lst)" \
   "allow-domains jsDelivr raw GitHub fallback"
 assert_eq 'https://cdn.jsdelivr.net/gh/Greeg0ry/b4geoip-forkop@main/srs/valve.srs' \
-  "$(updates_ucode jsdelivr-fallback-url https://raw.githubusercontent.com/Greeg0ry/b4geoip-forkop/main/srs/valve.srs)" \
+  "$(updates_worker jsdelivr-fallback-url https://raw.githubusercontent.com/Greeg0ry/b4geoip-forkop/main/srs/valve.srs)" \
   "b4geoip-forkop jsDelivr fallback"
 assert_eq 'https://cdn.jsdelivr.net/gh/Greeg0ry/b4geoip-forkop@main/srs/valve.srs' \
-  "$(PROKOP_MIRROR_BASE_URL='' updates_ucode jsdelivr-fallback-url https://mirror.infotechtg.ru/forkop/lists/b4geoip-forkop/srs/valve.srs)" \
+  "$(PROKOP_MIRROR_BASE_URL='' updates_worker jsdelivr-fallback-url https://mirror.infotechtg.ru/forkop/lists/b4geoip-forkop/srs/valve.srs)" \
   "b4geoip-forkop mirror jsDelivr fallback"
 assert_eq 'https://raw.githubusercontent.com/Greeg0ry/b4geoip-forkop/main/srs/valve.srs' \
-  "$(PROKOP_MIRROR_BASE_URL='' updates_ucode github-raw-fallback-url https://mirror.infotechtg.ru/forkop/lists/b4geoip-forkop/srs/valve.srs)" \
+  "$(PROKOP_MIRROR_BASE_URL='' updates_worker github-raw-fallback-url https://mirror.infotechtg.ru/forkop/lists/b4geoip-forkop/srs/valve.srs)" \
   "b4geoip-forkop mirror raw GitHub fallback"
 assert_eq 'https://raw.githubusercontent.com/Greeg0ry/b4geoip-forkop/main/srs/valve.srs' \
-  "$(updates_ucode github-raw-fallback-url https://cdn.jsdelivr.net/gh/Greeg0ry/b4geoip-forkop@main/srs/valve.srs)" \
+  "$(updates_worker github-raw-fallback-url https://cdn.jsdelivr.net/gh/Greeg0ry/b4geoip-forkop@main/srs/valve.srs)" \
   "b4geoip-forkop jsDelivr raw GitHub fallback"
 assert_eq '' \
-  "$(updates_ucode jsdelivr-fallback-url https://example.com/custom.lst)" \
+  "$(updates_worker jsdelivr-fallback-url https://example.com/custom.lst)" \
   "custom lists must not be rewritten to jsDelivr"
-grep -Fq 'command_from_args(list_curl_args(url, filepath, proxy_address, resolve))' "$UPDATES_UC" ||
-  fail "list downloads must use the bounded curl downloader with explicit proxy and DNS fallback"
-awk '
-  /function list_update\(\)/ { in_update = 1 }
-  in_update && /acquire_runtime_lock\(RELOAD_LOCK_DIR, true\)/ { acquire_line = NR }
-  in_update && /finish_list_update\(1, false\)/ { failure_finish_line = NR }
-  in_update && /finish_list_update\(ok \? 0 : 1, ok, generation_changed\)/ { success_finish_line = NR }
-  in_update && /^}/ { done = 1; exit }
-  END { exit done && acquire_line && failure_finish_line > acquire_line && success_finish_line > acquire_line ? 0 : 1 }
-' "$UPDATES_UC" || fail "list update must hold the reload lock through every completion path"
-awk '
-  /function finish_list_update\(status, applied, generation_changed\)/ { in_finish = 1 }
-  in_finish && /release_runtime_lock\(RELOAD_LOCK_DIR\)/ { release_line = NR }
-  in_finish && /service_state_success\(\[ "run-pending-reload-if-requested", PENDING_RELOAD_FILE, SERVICE_INIT \]\)/ { pending_line = NR }
-  in_finish && /^}/ { done = 1; exit }
-  END { exit done && release_line && pending_line > release_line ? 0 : 1 }
-' "$UPDATES_UC" || fail "pending reload must run only after list update releases the runtime lock"
-assert_eq 1 \
-  "$(grep -c 'log_message("Failed to download .*"error");' "$UPDATES_UC")" \
-  "terminal list download error helper"
-assert_eq 7 \
-  "$(grep -c 'log_failed_list_source(' "$UPDATES_UC" | awk '{ print $1 - 1 }')" \
-  "terminal list download errors"
-if grep 'log_message("Failed to download .*"warn");' "$UPDATES_UC" >/dev/null 2>&1; then
-  fail "terminal list download failures must not remain warnings"
-fi
 assert_eq "0 */2 * * * /usr/bin/prokop subscription_update_if_due # subscription" \
-  "$(updates_ucode subscription-update-cron-job 7200 /usr/bin/prokop '# subscription')" \
+  "$(updates_worker subscription-update-cron-job 7200 /usr/bin/prokop '# subscription')" \
   "subscription update cron job"
 assert_eq $'error\trule3\tinvalid\nmin\t1800' \
-  "$(printf 'rule1\t2h\nrule2\t30m\nrule3\tinvalid\nrule4\t\n' | updates_ucode subscription-update-interval-plan)" \
+  "$(printf 'rule1\t2h\nrule2\t30m\nrule3\tinvalid\nrule4\t\n' | updates_worker subscription-update-interval-plan)" \
   "subscription interval plan"
 assert_eq $'min\t0' \
-  "$(printf 'rule1\t\n' | updates_ucode subscription-update-interval-plan)" \
+  "$(printf 'rule1\t\n' | updates_worker subscription-update-interval-plan)" \
   "empty subscription interval plan"
-if updates_ucode list-update-cron-job invalid /usr/bin/prokop '# list' >/dev/null 2>&1; then
+if updates_worker list-update-cron-job invalid /usr/bin/prokop '# list' >/dev/null 2>&1; then
   fail "invalid list update interval should fail"
 fi
-if updates_ucode subscription-update-cron-job 0 /usr/bin/prokop '# subscription' >/dev/null 2>&1; then
+if updates_worker subscription-update-cron-job 0 /usr/bin/prokop '# subscription' >/dev/null 2>&1; then
   fail "invalid subscription update interval should fail"
 fi
 
@@ -240,11 +205,8 @@ cat >"$WORK_DIR/cron-plan.json" <<'JSON'
 JSON
 
 assert_eq $'list\t0 * * * * /usr/bin/prokop list_update_if_due # list\nsubscription-error\tbad_sub\tbad\nsubscription\t*/45 * * * * /usr/bin/prokop subscription_update_if_due # subscription\ncomponent\t0 */2 * * * /usr/bin/prokop component_updates_if_due # component' \
-  "$(updates_ucode cron-refresh-plan-fixture "$WORK_DIR/cron-plan.json" /usr/bin/prokop '# list' '# subscription' '# component')" \
+  "$(updates_worker cron-refresh-plan-fixture "$WORK_DIR/cron-plan.json" /usr/bin/prokop '# list' '# subscription' '# component')" \
   "cron refresh plan"
-
-grep -Fq 'fs.writefile(tmp, as_string(text)) == null' "$UPDATES_UC" ||
-  fail "empty crontab writes must not be treated as fs.writefile failure"
 
 cat >"$WORK_DIR/cron-plan-list-disabled.json" <<'JSON'
 {
@@ -264,7 +226,7 @@ cat >"$WORK_DIR/cron-plan-list-disabled.json" <<'JSON'
 JSON
 
 assert_eq "list-disabled" \
-  "$(updates_ucode cron-refresh-plan-fixture "$WORK_DIR/cron-plan-list-disabled.json" /usr/bin/prokop '# list' '# subscription' '# component')" \
+  "$(updates_worker cron-refresh-plan-fixture "$WORK_DIR/cron-plan-list-disabled.json" /usr/bin/prokop '# list' '# subscription' '# component')" \
   "disabled list cron plan"
 
 cat >"$WORK_DIR/cron-plan-invalid-list.json" <<'JSON'
@@ -285,7 +247,7 @@ cat >"$WORK_DIR/cron-plan-invalid-list.json" <<'JSON'
 JSON
 
 status=0
-invalid_plan="$(updates_ucode cron-refresh-plan-fixture "$WORK_DIR/cron-plan-invalid-list.json" /usr/bin/prokop '# list' '# subscription' '# component')" || status="$?"
+invalid_plan="$(updates_worker cron-refresh-plan-fixture "$WORK_DIR/cron-plan-invalid-list.json" /usr/bin/prokop '# list' '# subscription' '# component')" || status="$?"
 assert_eq 1 "$status" "invalid list cron plan status"
 assert_eq $'list-error\tbad' "$invalid_plan" "invalid list cron plan output"
 
@@ -296,7 +258,7 @@ cat >"$WORK_DIR/existing.cron" <<'CRON'
 * * * * * /usr/bin/prokop component_updates_if_due # component
 CRON
 
-updates_ucode refresh-cron-fixture "$WORK_DIR/cron-plan.json" "$WORK_DIR/existing.cron" /usr/bin/prokop '# list' '# subscription' '# component' >"$WORK_DIR/cron-apply.json"
+updates_worker refresh-cron-fixture "$WORK_DIR/cron-plan.json" "$WORK_DIR/existing.cron" /usr/bin/prokop '# list' '# subscription' '# component' >"$WORK_DIR/cron-apply.json"
 node - "$WORK_DIR/cron-apply.json" <<'JS'
 const fs = require("fs");
 const value = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
@@ -322,7 +284,7 @@ if (!messages.includes("The cron job removed") ||
 JS
 
 status=0
-updates_ucode refresh-cron-fixture "$WORK_DIR/cron-plan-invalid-list.json" "$WORK_DIR/existing.cron" /usr/bin/prokop '# list' '# subscription' '# component' >"$WORK_DIR/cron-apply-invalid.json" || status="$?"
+updates_worker refresh-cron-fixture "$WORK_DIR/cron-plan-invalid-list.json" "$WORK_DIR/existing.cron" /usr/bin/prokop '# list' '# subscription' '# component' >"$WORK_DIR/cron-apply-invalid.json" || status="$?"
 assert_eq 1 "$status" "invalid cron apply status"
 node - "$WORK_DIR/cron-apply-invalid.json" <<'JS'
 const fs = require("fs");
@@ -349,7 +311,7 @@ assert_updates_status 1 "list update should not be due before interval" \
 assert_updates_status 1 "disabled list update should not be due" \
   list-update-due-status-fixture "$WORK_DIR/cron-plan-list-disabled.json" "$LIST_TIMESTAMP" 1000
 status=0
-invalid_due="$(updates_ucode list-update-due-status-fixture "$WORK_DIR/cron-plan-invalid-list.json" "$LIST_TIMESTAMP" 1000)" || status="$?"
+invalid_due="$(updates_worker list-update-due-status-fixture "$WORK_DIR/cron-plan-invalid-list.json" "$LIST_TIMESTAMP" 1000)" || status="$?"
 assert_eq 2 "$status" "invalid list due status"
 assert_eq $'error\tbad' "$invalid_due" "invalid list due output"
 
@@ -362,7 +324,7 @@ assert_updates_status 1 "subscription update should not be due before interval" 
 assert_updates_status 1 "missing subscription section should not be due" \
   subscription-update-section-due-status-fixture "$WORK_DIR/cron-plan.json" missing "$SUB_TIMESTAMP" 1000
 status=0
-invalid_due="$(updates_ucode subscription-update-section-due-status-fixture "$WORK_DIR/cron-plan.json" bad_sub "$SUB_TIMESTAMP" 1000)" || status="$?"
+invalid_due="$(updates_worker subscription-update-section-due-status-fixture "$WORK_DIR/cron-plan.json" bad_sub "$SUB_TIMESTAMP" 1000)" || status="$?"
 assert_eq 2 "$status" "invalid subscription due status"
 assert_eq $'error\tbad' "$invalid_due" "invalid subscription due output"
 

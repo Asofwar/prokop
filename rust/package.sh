@@ -1,20 +1,40 @@
 #!/usr/bin/env bash
-# Development builds only. Keep the architecture-independent 2.x recipe intact.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export LC_ALL=C
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' rust/Cargo.toml)
-if (( $# > 1 )) || [[ ${1-$version} != "$version" || ! $version =~ ^([0-9]+\.[0-9]+\.[0-9]+)-dev\.([1-9][0-9]*)$ ]]; then
-    echo "Expected the Rust preview tag $version" >&2
+# shellcheck source=rust/versions.sh
+source rust/versions.sh
+if [[ ${1-} == --help || ${1-} == -h ]]; then
+    cat <<EOF
+Usage: ./build.sh [$version [OUTPUT_DIR]]
+Package the x86_64 and aarch64 musl release builds for OpenWrt.
+Default destination: rust/target/openwrt-$version
+Use ./build.sh --check-version TAG to validate a version without building.
+EOF
+    exit 0
+fi
+if (( $# > 2 )) || [[ ${1-$version} != "$version" ]] || ! package_versions "$version"; then
+    echo "Expected the compiled Prokop tag $version" >&2
     exit 2
 fi
-base=${BASH_REMATCH[1]}
-dev=${BASH_REMATCH[2]}
-ipk_version="$base~dev$dev-1"
-apk_version="${base}_pre$dev-r1"
+if [[ $(cat RELEASE_VERSION) != "$version" ]]; then
+    echo "Mismatched RELEASE_VERSION for $version" >&2
+    exit 2
+fi
+if [[ $(sed -n 's/^version=//p' install.sh) != "$version" ]]; then
+    echo "Mismatched install.sh for $version" >&2
+    exit 2
+fi
+ipk_version=$IPK_INTERNAL_VERSION
+apk_version=$APK_INTERNAL_VERSION
 maintainer='Asofwar <7397608+Asofwar@users.noreply.github.com>'
 description='Prokop Rust backend for routing, services, diagnostics and configuration'
-dest="$PWD/rust/target/openwrt-$version"
+dest="${2:-$PWD/rust/target/openwrt-$version}"
+if [[ -e $dest || -L $dest ]]; then
+    echo "Use a new output directory for each build: $dest" >&2
+    exit 2
+fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 out="$tmp/packages"
@@ -81,7 +101,7 @@ x64="$PWD/rust/target/x86_64-unknown-linux-musl/release/prokop-core"
 arm="$PWD/rust/target/aarch64-unknown-linux-musl/release/prokop-core"
 check_worker "$x64" 'Advanced Micro Devices X86-64'
 check_worker "$arm" AArch64
-BUILD_DIR="$tmp/build" bash build.sh --dev "$version" "$out"
+BUILD_DIR="$tmp/build" bash build.sh --common "$version" "$out"
 make_companion "$x64" x86_64
 make_companion "$arm" aarch64_cortex-a53
 
@@ -106,10 +126,13 @@ for type in ipk apk; do
     lib="$root/usr/lib/prokop"
     worker="$root/$binary"
     test ! -e "$worker"
-    test -f "$lib/full-uninstall.sh"
+    if [[ -e $lib || -L $lib ]]; then
+        echo "Unexpected legacy directory: $lib" >&2
+        exit 1
+    fi
     test -z "$(find "$root" -name '*.uc' -print -quit)"
     test "$(stat -c %a "$root/etc/config/prokop")" = 600
-    cmp rust/openwrt/prokop "$root/usr/bin/prokop"
+    cmp prokop/files/usr/bin/prokop "$root/usr/bin/prokop"
     if grep -En 'ucode|\.uc\b|--supervise|_UC\b' "$root"/etc/init.d/prokop* "$root/usr/bin/prokop"; then
         echo 'Unexpected legacy entry point' >&2
         exit 1
@@ -117,7 +140,7 @@ for type in ipk apk; do
     for hook in "$root"/etc/init.d/prokop*; do
         test -x "$hook"
         sh -n "$hook"
-        grep -Fq ' router-v1 ' "$hook"
+        grep -Fq 'prokop-core' "$hook"
     done
     install -Dm755 "$tmp/$type-x86_64/$binary" "$worker"
     export PROKOP_LIB="$lib"
@@ -151,9 +174,20 @@ mkdir "$tmp/bundles"
     done
     sha256sum ./*.ipk ./*.apk >SHA256SUMS
 )
-(cd "$tmp/bundles" && sha256sum ./*.tar.gz >SHA256SUMS)
-mkdir -p "$dest/bundles"
+# The standalone binary bootstraps a router without a package database entry.
+install -m755 "$x64" "$tmp/bundles/prokop-core-$version-x86_64"
+install -m755 "$arm" "$tmp/bundles/prokop-core-$version-aarch64_cortex-a53"
+sed -e "s/^version=.*/version=$version/" \
+    -e "s/@X86_64_SHA256@/$(sha256sum "$x64" | cut -d' ' -f1)/" \
+    -e "s/@CORTEX_A53_SHA256@/$(sha256sum "$arm" | cut -d' ' -f1)/" \
+    install.sh >"$tmp/bundles/install.sh"
+chmod 755 "$tmp/bundles/install.sh"
+(cd "$tmp/bundles" && sha256sum prokop-* install.sh >SHA256SUMS)
+bash rust/tests/bootstrap.sh "$tmp/bundles" "$version"
+mkdir -p "$(dirname "$dest")"
+mkdir "$dest"
+mkdir "$dest/bundles"
 cp "$out"/* "$dest/"
 cp "$tmp/bundles"/* "$dest/bundles/"
 (cd "$dest" && sha256sum -c SHA256SUMS && cd bundles && sha256sum -c SHA256SUMS)
-echo "Verified development packages in $dest"
+echo "Verified native packages in $dest"

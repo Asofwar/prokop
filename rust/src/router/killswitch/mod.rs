@@ -8,6 +8,7 @@ use std::{
 };
 mod exempt;
 mod policy;
+pub(in crate::router) use policy::PreviousGuard;
 mod render;
 mod resolver;
 mod sync;
@@ -291,11 +292,19 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
         "status"=>ks.status()?,
         "render-dns-fixture"=>return render::fixture(args),
         "armed"=>require(ks.saved())?,
+        "boot-refresh"=>if ks.saved(){ require(ks.refresh(false))?; },
+        "service-plan"=>if ks.saved(){
+            let dir=cache_dir();
+            let primary=dir.join("standby.conf");
+            ks.standby(&primary)?;
+            println!("{}",primary.display());
+            ks.write_groups(dir)?;
+        },
         "standby-config"=>ks.standby(Path::new(reason))?,
         "exempt-configs"=>ks.write_groups(if reason.is_empty(){cache_dir()}else{reason.into()})?,
         "dns-redirect"=>if ks.chain().is_some(){require(ks.redirect(reason=="on",None))?;},
         "watch"=>ks.watch()?,
-        _=>return Err(Failure(1,"Usage: killswitch/runtime.uc <sync|disable|release|follow-stopped-config|postinst|status|armed|standby-config|exempt-configs|dns-redirect|watch>".into()))
+        _=>return Err(Failure(1,"Usage: killswitch/runtime <sync|disable|release|follow-stopped-config|postinst|status|armed|standby-config|exempt-configs|dns-redirect|watch>".into()))
     }
     Ok(0)
 }

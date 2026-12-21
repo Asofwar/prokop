@@ -1,65 +1,108 @@
 #!/usr/bin/env python3
-"""Build the release catalog the LuCI version picker reads.
+"""Verify a stable release and build the format-3 update catalog for a static host."""
 
-A plain static host is updated by extracting one bundle per release, so
-earlier versions stay on the host and can be reinstalled. Nothing on such a
-host can generate an index, and its directory listing may be closed, so the
-catalog is written here, at build time, and shipped inside the bundle. The
-GitHub Pages channel (ops/pages/build-site.py) imports these functions and
-writes the same catalog for the whole site.
-
-The release being built is always listed: its packages travel in the same
-bundle. Earlier releases come from the GitHub releases of this repository and
-are listed only once every package has been confirmed present on the host --
-a version whose bundle was never uploaded must not be offered for rollback.
-With --offline (or PROKOP_RELEASE_CATALOG_OFFLINE=1) only the release being
-built is listed and nothing is fetched.
-"""
 import argparse
 import hashlib
 import json
 import os
 import re
+import shutil
 import sys
+import tarfile
 import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 FORK_REPO = "Asofwar/prokop"
-VERSION = re.compile(r"^\d+\.\d+\.\d+$")
-PACKAGES = ("prokop", "luci-app-prokop", "luci-i18n-prokop-ru")
+VERSION = re.compile(r"3\.(0|[1-9][0-9]{0,9})\.(0|[1-9][0-9]{0,9})")
+ARCHES = ("x86_64", "aarch64_cortex-a53")
 EXTENSIONS = ("ipk", "apk")
+MAX_SIZE = 64 * 1024 * 1024
 TIMEOUT = 20
 
 
 def package_names(version):
-    return [f"{package}_{version}.{extension}"
-            for extension in EXTENSIONS for package in PACKAGES]
+    return ([f"prokop-{version}-{arch}-{ext}.tar.gz"
+             for arch in ARCHES for ext in EXTENSIONS]
+            + [f"prokop-core-{version}-{arch}" for arch in ARCHES] + ["install.sh"])
 
 
-def release_entry(version, base_url, digests):
+def release_entry(version, base_url, files):
     assets = []
     for name in package_names(version):
-        digest = digests.get(name, "")
-        if not re.fullmatch(r"[a-f0-9]{64}", digest):
-            raise ValueError(f"missing or malformed sha256 for {name}")
+        digest, size = files.get(name, ("", 0))
+        if not re.fullmatch(r"[a-f0-9]{64}", digest) or not isinstance(size, int) or not 0 < size <= MAX_SIZE:
+            raise ValueError(f"invalid checksum or size for {name}")
         assets.append({
             "name": name,
+            "size": size,
+            "digest": f"sha256:{digest}",
             "sha256": digest,
             "browser_download_url": f"{base_url}/releases/{version}/{name}",
         })
     return {
         "tag_name": version,
         "channel": "stable",
+        "draft": False,
+        "prerelease": False,
         "html_url": f"{base_url}/releases/{version}/",
         "assets": assets,
     }
 
 
-def current_digests(release_dir, version):
-    return {name: hashlib.sha256((release_dir / name).read_bytes()).hexdigest()
-            for name in package_names(version)}
+def verify_files(directory, names):
+    """Match exact names without asking sha256sum to open paths from a manifest."""
+    files = {}
+    for name in names:
+        path = directory / name
+        if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= MAX_SIZE:
+            raise ValueError(f"missing or invalid asset {name}")
+        with path.open("rb") as stream:
+            files[name] = (hashlib.file_digest(stream, "sha256").hexdigest(), path.stat().st_size)
+    expected = sorted(f"{digest}  {name}" for name, (digest, _) in files.items())
+    sums = directory / "SHA256SUMS"
+    if (sums.is_symlink() or not sums.is_file() or sums.stat().st_size > 4096
+            or sorted(sums.read_text(encoding="ascii").splitlines()) != expected):
+        raise ValueError(f"invalid SHA256SUMS in {directory}")
+    return files
+
+
+def current_digests(directory, version):
+    files = verify_files(directory, package_names(version))
+    installer = (directory / "install.sh").read_bytes()
+    if not installer.startswith(b"#!") or b"\0" in installer or b"_SHA256@" in installer:
+        raise ValueError("release requires the generated installer")
+    return files
+
+
+def extract_feed(directory, version, output):
+    """Build one feed per CPU, using only checked package files from each archive."""
+    for arch in ARCHES:
+        target = output / arch
+        target.mkdir()
+        for ext in EXTENSIONS:
+            revision = f"{version}-r1" if ext == "apk" else f"{version}-1"
+            names = [f"{pkg}_{version}.{ext}" for pkg in ("prokop", "luci-app-prokop", "luci-i18n-prokop-ru")]
+            names.append(f"prokop-core_{revision}_{arch}.{ext}")
+            remaining = {"SHA256SUMS", *names}
+            archive = directory / f"prokop-{version}-{arch}-{ext}.tar.gz"
+            with tarfile.open(archive, "r:gz") as stream:
+                for item in stream:
+                    if (not item.isfile() or item.name not in remaining or not 0 < item.size <= MAX_SIZE
+                            or (item.name == "SHA256SUMS" and item.size > 4096)):
+                        raise ValueError(f"invalid member in {archive.name}")
+                    remaining.remove(item.name)
+                    with stream.extractfile(item) as source, (target / item.name).open("xb") as out:
+                        shutil.copyfileobj(source, out)
+            if remaining:
+                raise ValueError(f"incomplete {archive.name}")
+            verify_files(target, names)
+            (target / "SHA256SUMS").unlink()
+            if ext == "apk":
+                for name in names:
+                    pkg = name.split("_", 1)[0]
+                    (target / name).rename(target / f"{pkg}-{revision}.apk")
 
 
 def github_releases(repository, limit):
@@ -76,35 +119,22 @@ def github_releases(repository, limit):
 
 
 def published_digests(release):
-    """Read each package checksum from the GitHub asset digests, no download."""
-    digests = {}
+    files = {}
     for asset in release.get("assets", []):
+        name = str(asset.get("name", ""))
         digest = str(asset.get("digest", ""))
+        if name in files:
+            raise ValueError(f"duplicate {name}")
         if digest.startswith("sha256:"):
-            digests[str(asset.get("name", ""))] = digest[len("sha256:"):]
-    return digests
-
-
-def mirror_has_every_package(base_url, version):
-    for name in package_names(version):
-        request = urllib.request.Request(
-            f"{base_url}/releases/{version}/{name}", method="HEAD",
-            headers={"User-Agent": "prokop-release-catalog"})
-        try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-                if response.status != 200:
-                    return False
-        except (urllib.error.URLError, OSError):
-            return False
-    return True
+            files[name] = (digest[7:], asset.get("size"))
+    return files
 
 
 def previous_releases(repository, base_url, current, limit):
     try:
         published = github_releases(repository, limit)
     except (urllib.error.URLError, OSError, ValueError) as error:
-        print(f"Listing previous releases failed, shipping only {current}: {error}",
-              file=sys.stderr)
+        print(f"Listing previous releases failed, shipping only {current}: {error}", file=sys.stderr)
         return []
 
     entries = []
@@ -116,11 +146,14 @@ def previous_releases(repository, base_url, current, limit):
             continue
         try:
             entry = release_entry(version, base_url, published_digests(release))
-        except ValueError as error:
+            for asset in entry["assets"]:
+                request = urllib.request.Request(asset["browser_download_url"], method="HEAD",
+                                                 headers={"User-Agent": "prokop-release-catalog"})
+                with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+                    if response.status != 200:
+                        raise ValueError("asset not yet published")
+        except (urllib.error.URLError, OSError, ValueError) as error:
             print(f"Skipping {version}: {error}", file=sys.stderr)
-            continue
-        if not mirror_has_every_package(base_url, version):
-            print(f"Skipping {version}: not published on the host yet", file=sys.stderr)
             continue
         entries.append(entry)
     return entries
@@ -130,21 +163,21 @@ def version_key(entry):
     return tuple(int(part) for part in entry["tag_name"].split("."))
 
 
-def write_catalog(output, releases):
-    """Write the format-1 catalog atomically, newest release first."""
-    releases = sorted(releases, key=version_key, reverse=True)
-    catalog = {"format": 1, "releases": releases}
-    handle, temporary = tempfile.mkstemp(prefix=".releases-", suffix=".json",
-                                         dir=output.parent)
+def write_json(output, document):
+    handle, temporary = tempfile.mkstemp(prefix=".release-", dir=output.parent)
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            json.dump(catalog, stream, ensure_ascii=False, indent=2)
+            json.dump(document, stream, ensure_ascii=False, indent=2)
             stream.write("\n")
         os.chmod(temporary, 0o644)
         os.replace(temporary, output)
     finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+        Path(temporary).unlink(missing_ok=True)
+
+
+def write_catalog(output, releases):
+    releases = sorted(releases, key=version_key, reverse=True)
+    write_json(output, {"format": 3, "releases": releases})
     return len(releases)
 
 
@@ -153,26 +186,46 @@ def main():
     parser.add_argument("version")
     parser.add_argument("release_dir", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--base-url", required=True)
-    parser.add_argument("--repository", default=os.environ.get(
-        "PROKOP_RELEASE_REPO", FORK_REPO))
+    parser.add_argument("--base-url", default="")
+    parser.add_argument("--repository", default=os.environ.get("PROKOP_RELEASE_REPO", FORK_REPO))
     parser.add_argument("--limit", type=int, default=10)
     parser.add_argument("--offline", action="store_true",
-                        default=os.environ.get("PROKOP_RELEASE_CATALOG_OFFLINE") == "1",
-                        help="list only the release being built; fetch nothing")
-    arguments = parser.parse_args()
-
-    if not VERSION.fullmatch(arguments.version):
-        parser.error("release version must use x.y.z format")
-    base_url = arguments.base_url.rstrip("/")
-
-    releases = [release_entry(arguments.version, base_url,
-                              current_digests(arguments.release_dir, arguments.version))]
-    if not arguments.offline:
-        releases.extend(previous_releases(arguments.repository, base_url,
-                                          arguments.version, arguments.limit))
-
-    count = write_catalog(arguments.output, releases)
+                        default=os.environ.get("PROKOP_RELEASE_CATALOG_OFFLINE") == "1")
+    parser.add_argument("--copy-to", type=Path)
+    parser.add_argument("--unpack", type=Path)
+    parser.add_argument("--local-releases", type=Path)
+    args = parser.parse_args()
+    version = args.version
+    base = args.base_url.rstrip("/")
+    if not VERSION.fullmatch(version) or max(map(int, version.split("."))) > 4294967295:
+        parser.error("expected stable 3.x.y version")
+    if base and not re.fullmatch(r"https://[^\s/?#@]+(/[^\s?#]*)?", base):
+        parser.error("expected HTTPS release channel")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", args.repository):
+        parser.error("invalid release repository")
+    source = args.release_dir
+    latest = release_entry(version, base, current_digests(source, version))
+    entries = [latest]
+    if args.copy_to:
+        args.copy_to.mkdir(parents=True, exist_ok=True)
+        for name in package_names(version) + ["SHA256SUMS"]:
+            shutil.copyfile(source / name, args.copy_to / name)
+        source = args.copy_to
+    if args.unpack:
+        extract_feed(source, version, args.unpack)
+    if args.local_releases:
+        for path in args.local_releases.iterdir():
+            if not path.is_dir() or path.is_symlink() or not VERSION.fullmatch(path.name) or path.name == version:
+                continue
+            try:
+                entries.append(release_entry(path.name, base, current_digests(path, path.name)))
+            except (OSError, ValueError) as error:
+                print(f"Skipping {path.name}: {error}", file=sys.stderr)
+    elif base and not args.offline:
+        entries.extend(previous_releases(args.repository, base, version, args.limit))
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    write_json(args.output.with_name("latest.json"), latest)
+    count = write_catalog(args.output, entries)
     print(f"Release catalog: {count} version(s)")
 
 

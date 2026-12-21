@@ -4,7 +4,7 @@ set -euo pipefail
 # A start after a killed start (LC-7).
 #
 # A cold start runs a temporary sing-box for its list download (A9,
-# singbox/runtime.uc list_bootstrap_*) and records it in
+# singbox/runtime list_bootstrap_*) and records it in
 # <runtime>/list-bootstrap/sing-box.pid. When the start died while it ran
 # (OOM, kill), that sing-box went on running. Only start_main stopped it,
 # and start_inner refused the start before that over an ambiguous sing-box;
@@ -18,8 +18,8 @@ set -euo pipefail
 # and every stop stops it. A process with the same command line that the
 # record does not name stays foreign.
 #
-# service/lifecycle.uc, the sing-box process handling of service/state.uc
-# and list-bootstrap-stop of singbox/runtime.uc are real; the other modules
+# service/lifecycle, the sing-box process handling of service/state
+# and list-bootstrap-stop of singbox/runtime are real; the other modules
 # are modelled.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -43,7 +43,7 @@ if [ "${PROKOP_LIST_BOOTSTRAP_LEFTOVER_ISOLATED:-}" != 1 ]; then
   done
 fi
 
-REAL_LIB="$ROOT_DIR/prokop/files/usr/lib"
+REAL_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -73,8 +73,6 @@ BOOTSTRAP_DIR="$STATE_DIR/list-bootstrap"
 CONFIG_PATH="$WORK_DIR/etc/sing-box/config.json"
 mkdir -p "$WORK_DIR/bin" "$STATE_DIR" "$WORK_DIR/tmp" "$WORK_DIR/singbox-tmp/rulesets" "$LIB/service" \
   "$(dirname "$CONFIG_PATH")"
-ln -s "$REAL_LIB/core" "$LIB/core"
-ln -s "$REAL_LIB/service/lifecycle.uc" "$LIB/service/lifecycle.uc"
 
 cat >"$WORK_DIR/uci.state" <<EOF
 prokop.settings=settings
@@ -88,7 +86,7 @@ EOF
 export TMPDIR="$WORK_DIR/tmp"
 export PATH="$WORK_DIR/bin:$PATH"
 export EVENTS SYSLOG REAL_LIB LIB
-export PROKOP_LIB="$LIB"
+export PROKOP_TEST_DRIVER="$WORK_DIR/bin/peer"
 export PROKOP_BIN="$WORK_DIR/bin/prokop"
 export PROKOP_SERVICE_INIT="$WORK_DIR/bin/init"
 export PROKOP_SING_BOX_INIT="$WORK_DIR/bin/init-sing-box"
@@ -127,54 +125,30 @@ printf '#!/bin/sh\nprintf "init %%s\\n" "$*" >>"$EVENTS"\nexit 0\n' >"$WORK_DIR/
 cp "$WORK_DIR/bin/init" "$WORK_DIR/bin/init-sing-box"
 chmod +x "$WORK_DIR/bin/"*
 
-fake_header='let fs = require("fs");
-function q(value) { return "'"'"'" + replace("" + value, /'"'"'/g, "'"'"'\\'"'"''"'"'") + "'"'"'"; }
-function ev(line) { system("printf '"'"'%s\\n'"'"' " + q(line) + " >> " + q(getenv("EVENTS"))); }
-function real(path) {
-    let command = "ucode -L " + q(getenv("REAL_LIB")) + " " + q(getenv("REAL_LIB") + "/" + path);
-    for (let arg in ARGV)
-        command += " " + q(arg);
-    return system(command);
-}
-let mode = "" + (ARGV[0] ?? "");
-'
-# service/state.uc is the real module.
-cat >"$LIB/service/state.uc" <<UC
-$fake_header
-if (mode == "has-list-update-sources")
-    exit(getenv("LIST_SOURCES") == "1" ? 0 : 1);
-exit(real("service/state.uc"));
-UC
-# singbox/runtime.uc: list-bootstrap-stop is the real one.
-mkdir -p "$LIB/singbox"
-cat >"$LIB/singbox/runtime.uc" <<UC
-$fake_header
-ev("singbox " + mode);
-if (mode == "list-bootstrap-start")
-    exit(getenv("BOOTSTRAP_FAIL") == "1" ? 1 : 0);
-exit(mode == "list-bootstrap-stop" ? real("singbox/runtime.uc") : 0);
-UC
-# The configuration check fails: the start ends right after its gates
-# (unless CHECK_PASS=1).
-mkdir -p "$LIB/config"
-cat >"$LIB/config/validator.uc" <<UC
-$fake_header
-ev("validator " + mode);
-exit(mode == "check-requirements" && getenv("CHECK_PASS") != "1" ? 1 : 0);
-UC
-mkdir -p "$LIB/components"
-cat >"$LIB/components/updates.uc" <<UC
-$fake_header
-ev("updates " + mode);
-exit(mode == "runtime-list-cache-active" || mode == "restore-list-cache" ? 1 : 0);
-UC
-for module in service/reload service/ui subscription/cache singbox/priority singbox/dns_failover singbox/ruleset_cache \
-  autotune/manager notify/manager providers/zapret/runtime providers/zapret2/runtime \
-  providers/byedpi/runtime dns/apply nft/apply diagnostics/runtime diagnostics/health diagnostics/traffic \
-  killswitch/runtime; do
-  mkdir -p "$(dirname "$LIB/$module.uc")"
-  printf '%s\nexit(mode == "runtime-list-cache-active" ? 1 : 0);\n' "$fake_header" >"$LIB/$module.uc"
-done
+cat >"$PROKOP_TEST_DRIVER" <<'SH'
+#!/bin/sh
+set -eu
+case "$2" in
+  service/state)
+    if [ "$4" = has-list-update-sources ]; then [ "${LIST_SOURCES:-0}" = 1 ]; exit; fi
+    exec "$PROKOP_RUST_CORE" "$@" ;;
+  singbox/runtime)
+    echo "singbox $4" >>"$EVENTS"
+    case "$4" in
+      list-bootstrap-start) [ "${BOOTSTRAP_FAIL:-0}" != 1 ] || exit 1 ;;
+      list-bootstrap-stop) exec "$PROKOP_RUST_CORE" "$@" ;;
+    esac ;;
+  config/validator)
+    echo "validator $4" >>"$EVENTS"
+    [ "$4" != check-requirements ] || [ "${CHECK_PASS:-0}" = 1 ] || exit 1 ;;
+  components/updates)
+    echo "updates $4" >>"$EVENTS"
+    case "$4" in runtime-list-cache-active|restore-list-cache) exit 1 ;; esac ;;
+  core/*) exec "$PROKOP_RUST_CORE" "$@" ;;
+esac
+exit 0
+SH
+chmod +x "$PROKOP_TEST_DRIVER"
 
 # Sing-box doubles: a copy of bash named sing-box; `sing-box run -c <config>
 # -D <dir>` runs the script ./run, which blocks on a FIFO.
@@ -197,7 +171,7 @@ leftover_bootstrap() {
   mkdir -p "$BOOTSTRAP_DIR"
   printf '{}\n' >"$BOOTSTRAP_DIR/config.json"
   start_double run -c "$BOOTSTRAP_DIR/config.json" -D "$BOOTSTRAP_DIR"
-  ucode -L "$REAL_LIB" "$REAL_LIB/core/pidfile_cli.uc" record "$LAST_DOUBLE" "$BOOTSTRAP_DIR/sing-box.pid" ||
+  "$PROKOP_RUST_CORE" router-v1 core/pidfile_cli "$REAL_LIB" record "$LAST_DOUBLE" "$BOOTSTRAP_DIR/sing-box.pid" ||
     fail "could not record the temporary sing-box"
 }
 double_gone() { ! owned_process "$1"; }
@@ -213,11 +187,11 @@ reset_case() {
   rm -rf "$BOOTSTRAP_DIR" "$STATE_DIR/stop.requested"
   [ ! -e "$PROKOP_RELOAD_LOCK_DIR" ] || fail "reload.lock leaked from the previous case"
 }
-state() { ucode -L "$REAL_LIB" "$REAL_LIB/service/state.uc" "$@"; }
+state() { "$PROKOP_RUST_CORE" router-v1 service/state "$REAL_LIB" "$@"; }
 lifecycle() { # lifecycle <mode> [NAME=value...]: exit status
   local rc=0 mode="$1"
   shift
-  env "$@" ucode -L "$LIB" "$LIB/service/lifecycle.uc" "$mode" >>"$EVENTS" 2>&1 || rc=$?
+  env "$@" "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$LIB" "$mode" >>"$EVENTS" 2>&1 || rc=$?
   printf '%s\n' "$rc"
 }
 
@@ -237,7 +211,7 @@ state foreign-sing-box-present || fail "a sing-box the record does not name coun
 reset_case
 mkdir -p "$BOOTSTRAP_DIR"
 start_double run -c "$WORK_DIR/other.json" -D "$BOOTSTRAP_DIR"
-ucode -L "$REAL_LIB" "$REAL_LIB/core/pidfile_cli.uc" record "$LAST_DOUBLE" "$BOOTSTRAP_DIR/sing-box.pid" ||
+"$PROKOP_RUST_CORE" router-v1 core/pidfile_cli "$REAL_LIB" record "$LAST_DOUBLE" "$BOOTSTRAP_DIR/sing-box.pid" ||
   fail "could not record the unrelated sing-box"
 state sing-box-process-conflict || fail "a recorded sing-box with another command line is not a conflict"
 
@@ -295,7 +269,7 @@ bootstrap=$LAST_DOUBLE
 rm -f "$WORK_DIR/doubles/ignore-term"
 printf '#!/bin/sh\nprintf "sleep %%s\\n" "$*" >>"%s"\nexec %s "$@"\n' "$EVENTS" "$(command -v sleep)" >"$WORK_DIR/bin/sleep"
 chmod +x "$WORK_DIR/bin/sleep"
-ucode -L "$REAL_LIB" "$REAL_LIB/singbox/runtime.uc" list-bootstrap-stop || fail "the temporary sing-box that ignores TERM was not stopped"
+"$PROKOP_RUST_CORE" router-v1 singbox/runtime "$REAL_LIB" list-bootstrap-stop || fail "the temporary sing-box that ignores TERM was not stopped"
 rm -f "$WORK_DIR/bin/sleep"
 wait_until 10 double_gone "$bootstrap" || fail "the temporary sing-box that ignores TERM is still running"
 grep -q '^sleep ' "$EVENTS" && fail "the stop forked a sleep for every poll: $(grep -c '^sleep ' "$EVENTS") sleeps"

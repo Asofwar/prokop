@@ -1,6 +1,6 @@
 "use strict";
 
-// Seeded and exhaustive properties of config/domain.uc against UTS46: a
+// Seeded and exhaustive properties of domain.rs against UTS46: a
 // domain written in any case reaches the punycode a DNS query carries, as
 // browsers and the LuCI form (new URL()) process it (UC-087).
 //
@@ -17,14 +17,14 @@
 //   node domain.js --generate <IdnaMappingTable.txt> <DerivedCoreProperties.txt>
 //                                 write the fixture from the Unicode data
 //                                 files of one version and print the
-//                                 UNICODE_FOLD_RANGES of config/domain.uc
+//                                 UNICODE_FOLD_RANGES of domain.rs
 //
-// The folding table of config/domain.uc: every code point that changes under
+// The folding table of domain.rs: every code point that changes under
 // case mapping or case folding (Changes_When_Casemapped,
 // Changes_When_Casefolded) and that UTS46 maps to one other code point. UTS46
 // maps other cased code points to several (ligatures, digraphs, Roman
 // numerals, Greek iota subscript): those are compatibility mappings, not
-// case, and config/domain.uc maps only U+0130 among them, whose case mapping
+// case, and domain.rs maps only U+0130 among them, whose case mapping
 // itself is two code points. ß and ς are deviations, which nontransitional
 // processing keeps.
 
@@ -138,27 +138,17 @@ function loadFixture() {
 
 function run(lib, work) {
   process.env.PROPERTY_WORK = work;
-  const { Rng, seedFrom, casesFrom, ucodeBatch, forAll, exercised } = require("./scaffold");
+  const { Rng, seedFrom, casesFrom, nativeBatch, forAll, exercised } = require("./scaffold");
   const seed = seedFrom(20261003);
   const rng = new Rng(seed);
-  const domain = (inputs) =>
-    ucodeBatch(
-      lib,
-      `let d = require("config.domain");
-function evaluate(input) {
-    if (input.kind == "keyword") return d.keyword_to_ascii(input.value);
-    if (input.kind == "regex") return d.regex_to_ascii(input.value);
-    return d.suffix_to_ascii(input.value);
-}`,
-      inputs,
-    );
+  const domain = (inputs) => nativeBatch(lib, "domain", inputs);
 
   const { uts46, mappings } = loadFixture();
   assert.ok(mappings.length > 1000, "the UTS46 case mappings are read");
-  const source = fs.readFileSync(`${lib}/config/domain.uc`, "utf8");
-  assert.ok(source.includes(`UTS46 ${uts46}`), `config/domain.uc names the UTS46 revision of its table (${uts46})`);
+  const source = fs.readFileSync(path.resolve(__dirname, "../../../rust/src/fold.rs"), "utf8");
+  assert.ok(source.includes(`UTS46 ${uts46}`), `domain.rs names the UTS46 revision of its table (${uts46})`);
 
-  // What config/domain.uc folds, and the reference folding of a text.
+  // What domain.rs folds, and the reference folding of a text.
   const folds = new Map(mappings.filter(([cp, m]) => m.length === 1 || MULTI_FOLDED.has(cp)));
   const compatibility = new Set(mappings.filter(([cp]) => !folds.has(cp)).map(([cp]) => cp));
   const fold = (text) =>
@@ -235,11 +225,11 @@ function evaluate(input) {
   forAll("suffix_to_ascii is idempotent", seed, results.filter((r) => r !== null), (value, i) =>
     assert.equal(again[i], value));
 
-  // config/domain.uc finds a code point's range by binary search: the table
+  // domain.rs finds a code point's range by binary search: the table
   // must be sorted and free of overlaps.
-  const table = source.slice(source.indexOf("const UNICODE_FOLD_RANGES = ["), source.indexOf("];", source.indexOf("const UNICODE_FOLD_RANGES")));
+  const table = source;
   const rows = [...table.matchAll(/\[ (0x[0-9a-f]+), (0x[0-9a-f]+), (-?\d+), (\d+) \]/g)].map((m) => [parseInt(m[1], 16), parseInt(m[2], 16)]);
-  assert.ok(rows.length > 100, "the folding table of config/domain.uc is read");
+  assert.ok(rows.length > 100, "the folding table of domain.rs is read");
   rows.forEach(([first, last], i) => {
     assert.ok(first <= last, `range ${i} is ordered`);
     if (i > 0) assert.ok(first > rows[i - 1][1], `range ${i} starts after range ${i - 1} ends`);

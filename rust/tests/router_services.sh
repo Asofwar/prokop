@@ -66,13 +66,32 @@ jq '.[0].args[0]="/wrong/core"' "$tmp/snapshot" >"$tmp/invalid"
 if provider preflight-runtime "$tmp/invalid"; then exit 1; fi
 jq '.[0].args[8]="/wrong/child.pid"' "$tmp/snapshot" >"$tmp/invalid"
 if provider restore-runtime "$tmp/invalid"; then exit 1; fi
+# No invalid record, including a later one, can replace a healthy instance.
+for filter in '.[0].args[7]=null' '.[0].name="../first"' '.[0].args[4]="worker"' \
+    '.[0].args[5]="other"' '.[0].args[6]="65536"' '.[0].args[6]="-1"' \
+    '.[0].extra=true' '. + .' '.[0].args[7]="\u0000"' '. + [null]' '.[]'; do
+    jq "$filter" "$tmp/snapshot" >"$tmp/invalid"
+    if provider restore-runtime "$tmp/invalid"; then echo "Invalid plan accepted ($filter)" >&2; exit 1; fi
+    kill -0 "$original"
+    kill -0 "$child"
+done
+# A foreign, valid PID record must block replacement while leaving both processes alone.
+foreign="$tmp/byedpi/pid/foreign.pid"
+"$PROKOP_RUST_CORE" router-v1 core/pidfile_cli "$PROKOP_LIB" record "$$" "$foreign"
+if provider snapshot-runtime "$tmp/invalid" || provider restore-runtime "$tmp/snapshot"; then exit 1; fi
+kill -0 "$original"
+kill -0 "$child"
+rm "$foreign"
 # An invalid later section must leave the existing supervisor alone.
 sed -i 's/second.enabled=0/second.enabled=1/' "$tmp/state"
 printf 'prokop.second.byedpi_cmd_opts=-o 2 --debug 1\n' >>"$tmp/state"
 if provider start-runtime; then exit 1; fi
 kill -0 "$original"
 kill -0 "$child"
+# A one-line child record is accepted only for a verified descendant.
+echo "$child" >"$tmp/byedpi/child-pid/first.pid"
 provider stop-owned-runtime
+[[ ! -e "/proc/$child/exe" ]]
 [[ ! -e "$tmp/byedpi/pid/first.pid" && ! -e "$tmp/byedpi/child-pid/first.pid" ]]
 # Restore from the last working snapshot even with broken current settings.
 provider restore-runtime "$tmp/snapshot"
@@ -80,6 +99,23 @@ read -r restored <"$tmp/byedpi/pid/first.pid"
 [[ "$restored" != "$original" ]]
 kill -0 "$restored"
 provider stop-owned-runtime
+# Replace an already running supervisor and prove both old processes exit.
+provider restore-runtime "$tmp/snapshot"
+read -r another <"$tmp/byedpi/pid/first.pid"
+read -r another_child <"$tmp/byedpi/child-pid/first.pid"
+provider restore-runtime "$tmp/legacy"
+[[ ! -e "/proc/$another/exe" && ! -e "/proc/$another_child/exe" ]]
+provider stop-owned-runtime
+# A second child fails its readiness check. The first one must be cleaned up.
+jq --arg child "$tmp/byedpi/child-pid/second.pid" \
+    '. + [.[0] | .name="second" | .args[5]="second" | .args[6]="15551" | .args[8]=$child]' \
+    "$tmp/snapshot" >"$tmp/multi"
+if provider restore-runtime "$tmp/multi"; then exit 1; fi
+for name in first second; do
+    [[ ! -e "$tmp/byedpi/pid/$name.pid" && ! -e "$tmp/byedpi/child-pid/$name.pid" ]]
+done
+# A stale supervisor record cannot block the next valid recovery.
+echo 2147483647 >"$tmp/byedpi/pid/first.pid"
 provider restore-runtime "$tmp/legacy"
 provider stop-owned-runtime
 echo 'Provider lifecycle and rollback: PASS'
@@ -179,41 +215,19 @@ ui service-action-wait-worker "$jobs/done.json" stop "done"
 cmp "$job" "$jobs/done.json"
 echo 'Detached service lock and stale UI waiter: PASS'
 
-# procd repeats the saved argv, without calling start_service again.
-# Switch the worker between spawns to model removal or installation.
+# procd must supervise the installed native worker directly.
 (
-    export PROKOP_RUST_CORE="$tmp/optional-core"
-    cat >"$PROKOP_RUST_CORE" <<'SH'
-#!/bin/sh
-if [ "$2" = supports ]; then
-    echo '{"kind":"service/fw_watch","version":1}'
-elif [ "$1 $2 $4" = 'router-v1 service/fw_watch watch' ]; then
-    echo rust
-else
-    exit 1
-fi
-SH
-    chmod +x "$PROKOP_RUST_CORE"
     procd_open_instance() { :; }
     procd_close_instance() { :; }
     procd_set_param() {
         if [[ $1 == command ]]; then
-            [[ $2 == /bin/sh && $3 == /etc/init.d/prokop && $4 == --supervise ]]
-            saved=("$2" "$PWD/prokop/files$3" "${@:4}")
+            shift
+            printf '%s\n' "$@" >"$tmp/command"
         fi
     }
     # shellcheck source=prokop/files/etc/init.d/prokop-fw-watch
     . prokop/files/etc/init.d/prokop-fw-watch
-    PROKOP_LIB="$tmp/lib"
-    FW_WATCH_UC="$PROKOP_LIB/service/fw_watch.uc"
-    mkdir -p "$PROKOP_LIB/service"
-    printf 'if (ARGV[0] != "watch") exit(2); print("fallback\\n");\n' >"$FW_WATCH_UC"
     start_service
-    [[ $("${saved[@]}") == rust ]]
-    mv "$PROKOP_RUST_CORE" "$tmp/removed"
-    [[ $("${saved[@]}") == fallback ]]
-    start_service
-    mv "$tmp/removed" "$PROKOP_RUST_CORE"
-    [[ $("${saved[@]}") == rust ]]
+    printf '%s\n' /usr/libexec/prokop-core router-v1 service/fw_watch /usr/lib/prokop watch | cmp - "$tmp/command"
 )
-echo 'procd respawn across backend changes: PASS'
+echo 'Direct procd supervision: PASS'

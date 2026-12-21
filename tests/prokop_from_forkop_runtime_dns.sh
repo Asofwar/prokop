@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # dnsmasq after a migration from the product before the rename
-# (core/legacy_forkop.uc): its backups of the original options (forkop_*) and
+# (core/legacy_forkop): its backups of the original options (forkop_*) and
 # its old dnsmasq section are taken over once its package is gone, sing-box's
 # own address is never kept as an original upstream, and while that product
 # runs with its package installed Prokop neither configures nor restores
@@ -8,9 +8,9 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-APPLY="$LIB/dns/apply.uc"
-KS_UC="$LIB/killswitch/runtime.uc"
+LIB="$ROOT_DIR/rust/src/router"
+APPLY=dns/apply
+KS_MODULE=killswitch/runtime
 WORK_DIR="$(mktemp -d)"
 STATE="$WORK_DIR/uci.state"
 LEGACY_ROOT="$WORK_DIR/legacy-root"
@@ -48,12 +48,6 @@ cat >"$WORK_DIR/bin/dnsmasq-init" <<'SH'
 printf '%s\n' "$*" >> "$WORK_DIR/dnsmasq.log"
 SH
 chmod 0755 "$WORK_DIR/bin/"*
-cat >"$WORK_DIR/uci-get.uc" <<'UCODE'
-let uci = require("core.uci");
-if (!uci.exists(ARGV[0]))
-    exit(1);
-print(uci.get(ARGV[0]), "\n");
-UCODE
 
 export WORK_DIR
 export PATH="$WORK_DIR/bin:$PATH"
@@ -66,11 +60,11 @@ export KILLSWITCH_STATE_DIR="$WORK_DIR/ks"
 export PROKOP_LEGACY_FORKOP_ROOT="$LEGACY_ROOT"
 
 dns() {
-  ucode -L "$LIB" "$APPLY" "$@"
+  "$PROKOP_RUST_CORE" router-v1 "$APPLY" "$LIB" "$@"
 }
 
 value() {
-  ucode -L "$LIB" "$WORK_DIR/uci-get.uc" "$1" 2>/dev/null || true
+  "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" uci-get "$1" 2>/dev/null || true
 }
 
 assert_value() {
@@ -78,7 +72,7 @@ assert_value() {
 }
 
 assert_absent() {
-  if ucode -L "$LIB" "$WORK_DIR/uci-get.uc" "$1" >/dev/null 2>&1; then
+  if "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" uci-get "$1" >/dev/null 2>&1; then
     fail "$1 must be absent"
   fi
 }
@@ -165,7 +159,7 @@ assert_value 'dhcp.@dnsmasq[0].noresolv' '0'
 leftovers
 legacy_package
 if dns has-managed-state && [ "$(value 'dhcp.@dnsmasq[0].prokop_server')" = "" ] &&
-  ! ucode -L "$LIB" "$WORK_DIR/uci-get.uc" dhcp.forkop >/dev/null 2>&1; then
+  ! "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" uci-get dhcp.forkop >/dev/null 2>&1; then
   fail "old backups of an installed old package are not Prokop's state"
 fi
 dns configure force || fail "configure next to the stopped old package failed"
@@ -194,7 +188,7 @@ rm -f "$WORK_DIR/tables/ForkopTable" "$LEGACY_ROOT/etc/init.d/forkop"
 #    upstream the old product saved, never to sing-box.
 leftovers
 mkdir -p "$KILLSWITCH_STATE_DIR"
-ucode -L "$LIB" "$KS_UC" standby-config "$WORK_DIR/standby.conf" || fail "standby config failed"
+"$PROKOP_RUST_CORE" router-v1 "$KS_MODULE" "$LIB" standby-config "$WORK_DIR/standby.conf" || fail "standby config failed"
 grep -Fxq 'server=9.9.9.9' "$WORK_DIR/standby.conf" && grep -Fxq 'server=1.0.0.1' "$WORK_DIR/standby.conf" ||
   fail "the standby resolver must use the old backup of the upstream: $(cat "$WORK_DIR/standby.conf")"
 if grep -q '127.0.0.42' "$WORK_DIR/standby.conf"; then fail "the standby resolver must not forward to sing-box"; fi

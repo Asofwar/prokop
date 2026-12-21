@@ -9,8 +9,8 @@ set -euo pipefail
 # accepts the generated inbounds.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-GENERATOR="$PROKOP_LIB/singbox/generator.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+GENERATOR=singbox/generator
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT HUP INT TERM
 
@@ -31,20 +31,20 @@ generate() {
   ]
 }
 JSON
-  ucode -L "$PROKOP_LIB" "$GENERATOR" generate-config-fixture \
+  "$PROKOP_RUST_CORE" router-v1 "$GENERATOR" "$PROKOP_LIB" generate-config-fixture \
     "$WORK_DIR/$name.json" "$WORK_DIR/$name.config.json" 192.0.2.1 0 1 '' "$version" ||
     fail "generator failed for $name"
 }
 
 # Each tproxy inbound as "tag fast_open keep_alive interval udp_timeout".
 tproxy_inbounds() {
-  ucode -e '
-    let c = json(require("fs").readfile(ARGV[0]));
-    function f(v) { return v == null ? "-" : "" + v; }
-    for (let i in c.inbounds)
-      if (i.type == "tproxy")
-        print(join(" ", [ i.tag, f(i.tcp_fast_open), f(i.tcp_keep_alive), f(i.tcp_keep_alive_interval), f(i.udp_timeout) ]), "\n");
-  ' "$WORK_DIR/$1.config.json"
+  node -e '
+let c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+function f(v) {
+  return v == null ? "-" : "" + v;
+}
+for (let i of c.inbounds) if (i.type == "tproxy") process.stdout.write([[i.tag, f(i.tcp_fast_open), f(i.tcp_keep_alive), f(i.tcp_keep_alive_interval), f(i.udp_timeout)].join(" "), "\n"].join(""));
+' -- "$WORK_DIR/$1.config.json"
 }
 
 generate default ""
@@ -65,12 +65,10 @@ done < <(tproxy_inbounds on)
 # sessions of each tproxy inbound (udp_nat_max); older cores refuse the
 # field, and without the mode sing-box picks the cap by memory.
 udp_nat_max() {
-  ucode -e '
-    let c = json(require("fs").readfile(ARGV[0]));
-    for (let i in c.inbounds)
-      if (i.type == "tproxy")
-        print(i.tag, " ", i.udp_nat_max ?? "-", "\n");
-  ' "$WORK_DIR/$1.config.json"
+  node -e '
+let c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+for (let i of c.inbounds) if (i.type == "tproxy") process.stdout.write([i.tag, " ", i.udp_nat_max ?? "-", "\n"].join(""));
+' -- "$WORK_DIR/$1.config.json"
 }
 generate on14 ', "tproxy_low_memory": "1"' 1.14.2
 generate off14 ', "tproxy_low_memory": "0"' 1.14.2
@@ -94,21 +92,25 @@ if [ -z "$SING_BOX" ] || [ ! -x "$SING_BOX" ]; then
   exit 0
 fi
 # The real binary decodes the inbounds strictly: an unknown field fails.
-ucode -e '
-  let c = json(require("fs").readfile(ARGV[0]));
-  let out = [];
-  for (let i in c.inbounds) if (i.type == "tproxy") push(out, i);
-  print(sprintf("%J", { inbounds: out }), "\n");
-' "$WORK_DIR/on.config.json" >"$WORK_DIR/inbounds.json"
+node -e '
+let c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+let out = [];
+for (let i of c.inbounds) if (i.type == "tproxy") out.push(i);
+process.stdout.write([JSON.stringify({
+  inbounds: out
+}), "\n"].join(""));
+' -- "$WORK_DIR/on.config.json" >"$WORK_DIR/inbounds.json"
 "$SING_BOX" check -c "$WORK_DIR/inbounds.json" || fail "real sing-box refused the low memory inbounds"
 case "$("$SING_BOX" version 2>/dev/null | sed -n '1s/.* version //p')" in
   1.1[4-9].*|1.[2-9][0-9].*|[2-9].*)
-    ucode -e '
-      let c = json(require("fs").readfile(ARGV[0]));
-      let out = [];
-      for (let i in c.inbounds) if (i.type == "tproxy") push(out, i);
-      print(sprintf("%J", { inbounds: out }), "\n");
-    ' "$WORK_DIR/on14.config.json" >"$WORK_DIR/inbounds14.json"
+    node -e '
+let c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+let out = [];
+for (let i of c.inbounds) if (i.type == "tproxy") out.push(i);
+process.stdout.write([JSON.stringify({
+  inbounds: out
+}), "\n"].join(""));
+' -- "$WORK_DIR/on14.config.json" >"$WORK_DIR/inbounds14.json"
     "$SING_BOX" check -c "$WORK_DIR/inbounds14.json" || fail "real sing-box refused udp_nat_max" ;;
 esac
 echo "tproxy_low_memory: OK"

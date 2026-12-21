@@ -5,15 +5,15 @@
 # background work on its own (the list worker, the rule-set refresh, the
 # deferred subscription recovery, a queued request, procd's triggers) and a
 # manual reload alike; only a start does (D-15, UC-056). Before
-# that was decided, service/initd.uc had already opened a UI "reload" job:
-# the skipped reload returned 0, service/ui.uc waited for the runtime to run
+# that was decided, service/initd had already opened a UI "reload" job:
+# the skipped reload returned 0, service/ui waited for the runtime to run
 # again, and with the service enabled the stopped Prokop showed as
 # "reloading" for SERVICE_ACTION_TIMEOUT_SECONDS; a UI start was refused as
 # "Another service action is already running", the job then failed as "did
 # not reach expected state", and health recorded a successful reload.
 #
-# service/initd.uc, service/ui.uc, service/state.uc, diagnostics/health.uc
-# and, for a reload after a stop, service/lifecycle.uc are real;
+# service/initd, service/ui, service/state, diagnostics/health
+# and, for a reload after a stop, service/lifecycle are real;
 # init.d runs behind an rc.common stand-in that holds fd 1000 like procd.sh.
 # The service counts as enabled through /etc/rc.d/S99prokop, which exists
 # only in a private user+mount namespace (/etc is an overlay there). The test
@@ -21,7 +21,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 REAL_INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
 NAMESPACE=(unshare --user --map-root-user --mount --propagation private)
 
@@ -74,7 +74,7 @@ WORK_DIR="$(mktemp -d)"
 . "$ROOT_DIR/tests/helpers/wait.sh"
 
 cleanup() {
-  # Waiters and job workers that service/ui.uc detached.
+  # Waiters and job workers that service/ui detached.
   pkill -KILL -f "$WORK_DIR" 2>/dev/null || true
   umount /etc 2>/dev/null || true
   chmod -R u+rwx "$WORK_DIR" 2>/dev/null || true
@@ -130,7 +130,7 @@ export PROKOP_INTERNAL_CONFIG_TRIGGER_GUARD="$WORK_DIR/run/internal-config-chang
 export PROKOP_MANAGED_UPGRADE_SING_BOX_MARKER="$WORK_DIR/run/managed-upgrade-sing-box"
 export PROKOP_HISTORY_FILE="$WORK_DIR/history.jsonl"
 # A regressed lifecycle gate goes on with the reload and takes an automatic
-# snapshot (config/snapshots.uc): never in the host's /var/run or /etc.
+# snapshot (config/snapshots): never in the host's /var/run or /etc.
 export PROKOP_SNAPSHOT_DIR="$WORK_DIR/snapshots"
 export PROKOP_SNAPSHOT_HASH_DIR="$STATE_DIR/snapshot-hash"
 export PROKOP_SNAPSHOT_LOCK_DIR="$STATE_DIR/config-snapshot.lock"
@@ -156,7 +156,7 @@ printf '#!/bin/sh\nexit 0\n' >"$WORK_DIR/bin/ip"
 printf '#!/bin/sh\nexit 1\n' >"$WORK_DIR/bin/ubus"
 
 # `prokop`. A reload after a stop, or of a Prokop not started since boot (no
-# start record), runs the real lifecycle.uc, whose gate returns before it
+# start record), runs the real lifecycle, whose gate returns before it
 # touches anything. Any other reload is only recorded: here it stands for a
 # reload that runs. get_status reports the runtime as running while
 # runtime.up exists.
@@ -167,7 +167,7 @@ case "$1" in
   reload)
     if [ -e "$STOP_MARKER" ] || [ ! -e "$START_RECORD" ]; then
       ev "lifecycle reload ${2:-}"
-      exec ucode -L "$TEST_LIB" "$TEST_LIB/service/lifecycle.uc" reload "${2:-}"
+      exec "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$TEST_LIB" reload "${2:-}"
     fi
     ev "reload ran ${2:-}"
     ;;
@@ -194,7 +194,7 @@ initscript="$REAL_INITD"
 # shellcheck disable=SC1090
 . "$REAL_INITD"
 PROKOP_LIB="$TEST_LIB"
-PROKOP_INITD_UC="$TEST_LIB/service/initd.uc"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 case "$action" in
   reload) reload_service "$@" ;;
   *) exit 64 ;;
@@ -202,7 +202,7 @@ esac
 SH
 chmod +x "$WORK_DIR/bin/"* "$WORK_DIR/rc"
 
-ui() { ucode -L "$LIB" "$LIB/service/ui.uc" "$@"; }
+ui() { "$PROKOP_RUST_CORE" router-v1 service/ui "$LIB" "$@"; }
 
 has_event() { grep -qx "$1" "$EVENTS" 2>/dev/null; }
 
@@ -221,7 +221,10 @@ ui_start_accepted() {
 
 # job_state JOB: "running=<bool> success=<bool> message=<text>"
 job_state() {
-  ucode -e 'let s = json(require("fs").readfile(ARGV[0])); print(sprintf("running=%s success=%s message=%s\n", s.running, s.success, s.message));' \
+  node -e '
+let s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+process.stdout.write([require("node:util").format("running=%s success=%s message=%s\n", s.running, s.success, s.message)].join(""));
+' -- \
     "$PROKOP_UI_SERVICE_ACTION_DIR/$1.json"
 }
 
@@ -230,7 +233,7 @@ no_reload_health_event() {
 }
 
 reset_case() {
-  # Waiters that service/ui.uc left for this test's jobs (never another
+  # Waiters that service/ui left for this test's jobs (never another
   # test's processes: their commands name its own job directory).
   pkill -KILL -f "$PROKOP_UI_SERVICE_ACTION_DIR/" 2>/dev/null || true
   rm -rf "$PROKOP_UI_STATE_DIR" "$STATE_DIR/health-events.json" "$PROKOP_HISTORY_FILE" \
@@ -286,13 +289,13 @@ has_event "lifecycle reload ruleset-cache" || fail "the direct reload did not re
 no_active_service_action || fail "a direct background reload after a stop left a service action running"
 no_reload_health_event || fail "health recorded a direct background reload that a stop skipped"
 
-# 4. A queued reload that service/ui.uc applies in a job of its own keeps its
+# 4. A queued reload that service/ui applies in a job of its own keeps its
 #    reason, so it is skipped after a stop too, and its job ends without
 #    waiting for the stopped runtime: no failure, but no reload either
 #    (UC-061).
 reset_case
 job="$(ui service-action-begin-if-idle reload initd)" || fail "the queued reload job was not opened"
-timeout -s KILL 30 ucode -L "$LIB" "$LIB/service/ui.uc" service-action-worker \
+timeout -s KILL 30 "$PROKOP_RUST_CORE" router-v1 service/ui "$LIB" service-action-worker \
   "$PROKOP_UI_SERVICE_ACTION_DIR/$job.json" reload "$job" pending ||
   fail "the queued reload job worker did not finish in time"
 state="$(job_state "$job")"
@@ -301,7 +304,7 @@ case "$state" in
   *) fail "the queued reload job after a stop did not end as skipped: $state" ;;
 esac
 if grep -q '^reload ran' "$EVENTS"; then
-  fail "the queued reload that service/ui.uc applied after a stop ran as a manual reload"
+  fail "the queued reload that service/ui applied after a stop ran as a manual reload"
 fi
 ui_start_accepted || fail "a UI start was refused after the queued reload job"
 
@@ -351,11 +354,11 @@ no_reload_health_event || fail "health recorded a reload of a Prokop not started
 grep -q "Reload 'ruleset-cache' skipped: Prokop was not started" "$WORK_DIR/syslog" ||
   fail "the lifecycle gate did not skip the reload of a Prokop not started"
 
-# 6c. A queued reload that service/ui.uc applies in a job of its own ends
+# 6c. A queued reload that service/ui applies in a job of its own ends
 #     as skipped without waiting for a runtime that nobody started.
 not_started_case
 job="$(ui service-action-begin-if-idle reload initd)" || fail "the queued reload job was not opened"
-timeout -s KILL 30 ucode -L "$LIB" "$LIB/service/ui.uc" service-action-worker \
+timeout -s KILL 30 "$PROKOP_RUST_CORE" router-v1 service/ui "$LIB" service-action-worker \
   "$PROKOP_UI_SERVICE_ACTION_DIR/$job.json" reload "$job" pending ||
   fail "the queued reload job worker did not finish in time"
 state="$(job_state "$job")"

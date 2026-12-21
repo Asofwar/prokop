@@ -10,11 +10,11 @@ set -euo pipefail
 # "list-update" worker the CLI runs, in the background; a second request
 # while it runs starts nothing.
 #
-# The worker is the real components/updates.uc in a sandbox: curl, dig, nft,
+# The worker is the real components/updates in a sandbox: curl, dig, nft,
 # logger and the init script are stand-ins.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REAL_LIB="$ROOT_DIR/prokop/files/usr/lib"
+REAL_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -100,11 +100,15 @@ updates() {
     PROKOP_LIST_UPDATE_STATE_FILE="$WORK_DIR/cache/list-update.timestamp" \
     PROKOP_SERVICE_INIT="$WORK_DIR/bin/init-prokop" \
     NFT_TABLE_NAME=prokop \
-    ucode -L "$REAL_LIB" "$REAL_LIB/components/updates.uc" "$@"
+    "$PROKOP_RUST_CORE" router-v1 components/updates "$REAL_LIB" "$@"
 }
 
 field() {
-  ucode -e 'let v = json(getenv("JSON")); for (let k in split(ARGV[0], ".")) v = v == null ? null : v[k]; print(type(v) == "array" ? join("\n", v) : v, "\n");' -- "$1"
+  node -e '
+let v = JSON.parse(process.env["JSON"]);
+for (let k of process.argv[1].split(".")) v = v == null ? null : v[k];
+process.stdout.write([Array.isArray(v) ? v.join("\n") : v, "\n"].join(""));
+' -- "$1"
 }
 
 # 1. Before any update: nothing runs and there is no last result.

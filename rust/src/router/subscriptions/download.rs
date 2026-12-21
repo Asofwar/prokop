@@ -2,7 +2,7 @@
 //! credentials live in one 0600 file next to the response, including on
 //! the DNS retry. Never share metadata between two profiles of one URL.
 use super::*;
-use storage::{digest, Identity};
+use storage::Identity;
 
 fn version(value: &str) -> bool {
     value.split('.').count() == 3 && value.split('.').all(|v| decimal(v).is_some())

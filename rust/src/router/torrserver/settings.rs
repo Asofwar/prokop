@@ -20,7 +20,8 @@ fn auth(router: &Router) -> Result<Option<(String, String)>> {
                 .all(|c| c.is_ascii_alphanumeric() || b"._@-".contains(&c))
             && (1..=128).contains(&password.len())
             && !password.bytes().any(|c| c.is_ascii_control()),
-    )?;
+    )
+    .map_err(|_| invalid("TorrServer credentials are missing or invalid"))?;
     Ok(Some((user, password)))
 }
 impl Server {

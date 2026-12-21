@@ -10,16 +10,16 @@ set -euo pipefail
 #   (automatic profiles again).
 # - A value with control characters is refused.
 # - What the backend sends follows the stored value
-#   (config/connections.uc subscription_user_agent).
+#   (config/connections subscription_user_agent).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-node - "$ROOT_DIR/tests/helpers" "$ROOT_DIR/prokop/files/usr/lib" <<'NODE'
+node - "$ROOT_DIR/tests/helpers" <<'NODE'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const [helpers, LIB] = process.argv.slice(2);
+const [helpers] = process.argv.slice(2);
 const { createEnvironment } = require(`${helpers}/luci_form_harness.js`);
 
 const rule = { '.name': 'rule', '.type': 'section', '.anonymous': false, enabled: '1', label: 'VPN',
@@ -35,13 +35,8 @@ function sentUserAgent(data) {
     const fixture = { settings: { '.name': 'settings', '.type': 'settings' }, section: [], subscription_url: [] };
     for (const item of Object.values(data)) (fixture[item['.type']] ??= []).push(item);
     fs.writeFileSync(path.join(work, 'fixture.json'), JSON.stringify(fixture));
-    fs.writeFileSync(path.join(work, 'agent.uc'), `
-      let connections = require("config.connections");
-      let data = json(require("fs").readfile(ARGV[0]));
-      connections.set_item_sections_from_data(data);
-      print(connections.subscription_user_agent(data.section[0], "https://example.com/sub"));
-    `);
-    return execFileSync('ucode', ['-L', LIB, path.join(work, 'agent.uc'), path.join(work, 'fixture.json')]).toString();
+    return JSON.parse(execFileSync(process.env.PROKOP_RUST_CORE,
+      ['router-v1', 'tests/fixtures', '/usr/lib/prokop', 'subscription-sources', path.join(work, 'fixture.json')]).toString())[0].__inputs.sources[0].user_agent;
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }

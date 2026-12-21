@@ -16,9 +16,9 @@
 #                     BASE when it holds '..') and the staged, unstaged and
 #                     untracked files. A test is selected when it changed or
 #                     its text names a changed file by repository path, by
-#                     basename (.uc .js .ts .sh .json under prokop/,
+#                     basename (.rs .js .ts .sh .json under rust/, prokop/,
 #                     luci-app-prokop/, fe-app-prokop/src/, tests/helpers/), by
-#                     ucode module name (core.uci) or by its fixture
+#                     Rust module name (config::uci) or worker name or by its fixture
 #                     directory. A module or helper that requires or sources a
 #                     changed one counts as changed. A safety set always runs.
 #   -v, --verbose     print why each test was selected
@@ -190,21 +190,21 @@ changed_files() { # BASE
   ) | LC_ALL=C sort -u
 }
 
-# Dotted ucode module name of a library file: prokop/files/usr/lib/core/uci.uc
-# is required as "core.uci".
+# Resolve module paths relative to the native router namespace. Keep the
+# file and its consumers, even when a source is removed in this commit.
 module_name() {
   local path=$1
-  [[ $path == prokop/files/usr/lib/*.uc ]] || return 1
-  path=${path#prokop/files/usr/lib/}
-  path=${path%.uc}
-  printf '%s\n' "${path//\//.}"
+  [[ $path == rust/src/router/*.rs ]] || return 1
+  path=${path#rust/src/router/}
+  path=${path%.rs}
+  path=${path%/mod}
+  printf '%s\n' "${path//\//::}"
 }
 
-# Text by which another module, script or helper uses FILE.
 usage_tokens() {
   local file=$1 module
   if module="$(module_name "$file")"; then
-    printf '%s\n' "\"$module\"" "'$module'" "/${file#prokop/files/usr/lib/}"
+    printf '%s\n' "$module::" "::$module;" "mod ${module##*::};"
   fi
   case $file in
     tests/helpers/*) printf '%s\n' "${file#tests/}" ;;
@@ -217,7 +217,7 @@ declare -A CHANGED=()
 expand_changed() {
   local -a frontier=("$@") next tokens scope
   local file user dir
-  for dir in prokop/files luci-app-prokop/root tests/helpers; do
+  for dir in rust/src prokop/files luci-app-prokop/root tests/helpers; do
     [[ -d $ROOT_DIR/$dir ]] && scope+=("$dir")
   done
   ((${#scope[@]})) || return 0
@@ -243,14 +243,21 @@ test_tokens() {
   printf 's\t%s\n' "$file"
   base=${file##*/}
   case $file in
-    prokop/* | luci-app-prokop/* | fe-app-prokop/src/* | tests/helpers/*)
+    rust/src/* | prokop/* | luci-app-prokop/* | fe-app-prokop/src/* | tests/helpers/*)
       case $base in
-        *.uc | *.js | *.ts | *.sh | *.json) printf 's\t%s\n' "$base" ;;
+        *.rs | *.js | *.ts | *.sh | *.json) printf 's\t%s\n' "$base" ;;
       esac
       ;;
     tests/fixtures/*) printf 's\t%s\n' "$base" ;;
   esac
-  module="$(module_name "$file")" && printf 'w\t%s\n' "$module"
+  if module="$(module_name "$file")"; then
+    printf 'w\t%s\n' "$module"
+    if [[ -f $ROOT_DIR/rust/src/router/mod.rs ]]; then
+      awk -v root="${module%%::*}" '$2 == "=>" && index($3, root "::") == 1 && $1 ~ /^"/ {
+          gsub(/"/, "", $1); print "w\t" $1
+      }' "$ROOT_DIR/rust/src/router/mod.rs"
+    fi
+  fi
   case $file in
     tests/fixtures/*/* | tests/helpers/*/*)
       dir=${file%/*}
@@ -373,6 +380,12 @@ fi
 
 # ---------------------------------------------------------------------------
 # Running
+
+if [[ -f $ROOT_DIR/rust/Cargo.toml ]]; then
+  # shellcheck source=tests/helpers/rust.sh
+  . "$ROOT_DIR/tests/helpers/rust.sh"
+  prepare_rust_tests "$ROOT_DIR" || die "cannot prepare Rust test binary" 1
+fi
 
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/prokop-tests.XXXXXX")" || die "cannot create a log directory" 1
 

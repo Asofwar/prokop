@@ -8,7 +8,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 export PROKOP_LIB
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR:?}"' EXIT
@@ -38,7 +38,7 @@ fixture() {
 JSON
 }
 migrate() {
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/config/migration.uc" migrate-fixture "$WORK_DIR/$1.json" >"$WORK_DIR/$1.out.json" ||
+  "$PROKOP_RUST_CORE" router-v1 config/migration "$PROKOP_LIB" migrate-fixture "$WORK_DIR/$1.json" >"$WORK_DIR/$1.out.json" ||
     fail "$1: migration failed"
 }
 
@@ -74,10 +74,10 @@ NODE
 
 # The history keeps the notice; a forged value is dropped.
 PROKOP_HISTORY_FILE="$WORK_DIR/history.jsonl" PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/runtime" \
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/diagnostics/health.uc" record config_migration success "" "" \
+  "$PROKOP_RUST_CORE" router-v1 diagnostics/health "$PROKOP_LIB" record config_migration success "" "" \
   '{"notices":[{"code":"client_dns_intercept_off","section":"settings","values":["intercept_client_dns"],"from":"auto","to":"0"},{"code":"client_dns_intercept_off","section":"settings","values":["intercept_client_dns"],"from":"<b>","to":"0"}]}'
 PROKOP_HISTORY_FILE="$WORK_DIR/history.jsonl" PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/runtime" \
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/diagnostics/health.uc" history >"$WORK_DIR/history.json"
+  "$PROKOP_RUST_CORE" router-v1 diagnostics/health "$PROKOP_LIB" history >"$WORK_DIR/history.json"
 node - "$WORK_DIR/history.json" <<'NODE'
 const assert = require('node:assert/strict');
 const history = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));

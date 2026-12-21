@@ -1,10 +1,7 @@
 use super::*;
 fn snapshot(router: &Router) -> Option<Vec<Value>> {
-    let raw = capture(&mut router.subcommand(
-        "diagnostics/runtime",
-        &["clash-api", "get_connections"],
-        router.installed(),
-    ))?;
+    let raw =
+        capture(&mut router.module("diagnostics/runtime", &["clash-api", "get_connections"]))?;
     let mut data = parsed(&raw);
     data.get_mut("connections")?
         .as_array_mut()

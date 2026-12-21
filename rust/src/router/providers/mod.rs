@@ -1,5 +1,5 @@
 //! Per-rule service ownership. Keep supervisor snapshots compatible with
-//! the ucode release. Never execute a program path supplied by a snapshot.
+//! earlier releases. Never execute a program path supplied by a snapshot.
 pub(super) mod check;
 mod ownership;
 pub(super) mod queue;

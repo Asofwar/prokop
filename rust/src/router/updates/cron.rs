@@ -402,7 +402,7 @@ pub(super) fn action(router: &Router, mode: &str, args: &[&str]) -> Result<u8> {
                 seconds,
             )));
         }
-        _ => return Err(invalid("Usage: components/updates.uc <operation> ...")),
+        _ => return Err(invalid("Usage: components/updates <operation> ...")),
     }
     Ok(0)
 }

@@ -6,4 +6,4 @@ action=${1:-}
 if [ -z "$action" ] && [ "${PKG_UPGRADE:-}" != 1 ]; then action=remove; fi
 version=${2:-}
 case "$version" in *[!A-Za-z0-9.~+_-]*) version= ;; esac
-/usr/bin/prokop package_prerm "$action" "$version" >/dev/null 2>&1 || true
+/usr/bin/prokop package_prerm ${action:+"$action"} ${version:+"$version"} >/dev/null 2>&1 || true

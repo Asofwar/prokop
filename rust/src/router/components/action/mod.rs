@@ -5,6 +5,8 @@ use std::cmp::Ordering;
 use std::time::{Duration, Instant};
 
 mod core_install;
+mod installer;
+pub(in crate::router) use installer::install;
 pub(super) mod download;
 mod optional;
 pub(in crate::router) use optional::manager_installed;
@@ -118,6 +120,7 @@ struct Action<'a> {
     dir: String,
     progress: progress::Progress,
     apk: bool,
+    offline: bool,
     report: Report,
     running: bool,
     stopped: bool,
@@ -153,6 +156,7 @@ impl<'a> Action<'a> {
             dir: String::new(),
             progress: progress::Progress::default(),
             apk: which("apk").is_some(),
+            offline: false,
             report: Report::default(),
             running: false,
             stopped: false,
@@ -224,8 +228,7 @@ impl<'a> Action<'a> {
         self.path(&format!("{name}.{}", stamp()))
     }
     fn cmd(&self, module: &str, args: &[&str]) -> Command {
-        self.router
-            .subcommand(module, args, self.router.installed())
+        self.router.module(module, args)
     }
     fn has(&self, module: &str) -> bool {
         self.router.has_module(module)
@@ -337,8 +340,10 @@ impl<'a> Action<'a> {
         {
             self.upgrading = true;
             self.progress.begin(self.name, self.op, "rollback");
-            self.recover_opkg()?;
-            self.report.current = self.installed_version("prokop");
+            self.recover_set()?;
+            self.report.current =
+                bundle::Version::from_installed(&self.installed_version("prokop"), self.ext())
+                    .unwrap_or_default();
             self.report.status = "recovered".into();
             return Ok("Prokop package-set recovery completed; no new update was attempted, and a fresh invocation is required".into());
         }
@@ -409,6 +414,15 @@ pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     let mut job = Action::new(router, args);
     match mode {
         "component-action" => return Ok(job.run()),
+        #[cfg(feature = "test-fixtures")]
+        "test-restart" => return job.test_restart(a, b),
+        #[cfg(feature = "test-fixtures")]
+        "fetch-extended" => {
+            job.apk = b == "apk";
+            println!("{}", job.test_extended(a == "compressed", c)?);
+        }
+        #[cfg(feature = "test-fixtures")]
+        "manager-present" => require(manager_installed())?,
         "available-kib-fixture" => println!(
             "{}",
             download::available(a).map_or_else(|| "-1".into(), |n| n.to_string())
@@ -465,4 +479,51 @@ pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
         _ => return Ok(1),
     }
     Ok(0)
+}
+
+#[cfg(feature = "test-fixtures")]
+pub(in crate::router) fn check_list_update(router: &Router, apk: bool) -> Result<u8> {
+    let mut action = Action::new(router, &[]);
+    action.apk = apk;
+    action.tmp().map_err(|_| failed())?;
+    require(action.update_packages("refresh"))?;
+    Ok(0)
+}
+
+#[cfg(feature = "test-fixtures")]
+impl Action<'_> {
+    fn test_restart(&mut self, scenario: &str, mode: &str) -> Result<u8> {
+        self.tmp().map_err(|_| failed())?;
+        self.running = self.running_now();
+        let yes = |b| if b { "yes" } else { "no" };
+        match scenario {
+            "restart" => println!("restarted={}", yes(self.restart())),
+            "failed-upgrade" | "restore-service" => {
+                self.stop_for_upgrade().map_err(|m| Failure(1, m))?;
+                if scenario == "restore-service" {
+                    println!("restored={}", yes(self.test_restore_service()));
+                } else {
+                    self.restart_failed();
+                }
+            }
+            "failed-sing-box" | "failed-sing-box-start" | "sing-box-stray" => {
+                self.stop_core().map_err(|m| Failure(1, m))?;
+                let root = env::var_os("TEST_WORK").ok_or_else(failed)?;
+                let file = |name: &str| Path::new(&root).join(name);
+                if scenario == "failed-sing-box" {
+                    fs::write(file("start.status"), "1\n")?;
+                    fs::write(file("stop.status"), "1\n")?;
+                } else if scenario == "sing-box-stray" {
+                    fs::write(file("stray"), "")?;
+                }
+                if mode == "successful" {
+                    println!("restarted={}", yes(self.restart()));
+                } else {
+                    self.restart_failed();
+                }
+            }
+            _ => return Err(failed()),
+        }
+        Ok(0)
+    }
 }

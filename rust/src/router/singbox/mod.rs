@@ -37,11 +37,11 @@ pub(super) fn cache_env(router: &Router) -> BTreeMap<&'static str, String> {
         ("TMP_SING_BOX_FOLDER", temp),
         (
             "PROKOP_RUNTIME_CACHE_FORMAT",
-            env_or("PROKOP_RUNTIME_CACHE_FORMAT", "11"),
+            subscriptions::runtime_format().to_string(),
         ),
         (
             "PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_FORMAT",
-            env_or("PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_FORMAT", "10"),
+            subscriptions::persistent_format(),
         ),
         (
             "PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_FORMAT_FILE",

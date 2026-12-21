@@ -94,32 +94,10 @@ impl Ui<'_> {
         )) else {
             return false;
         };
-        let root = self.router.modules();
-        let path = root.join("service/lifecycle.uc");
-        if id.matches(
-            "ucode",
-            &[
-                "ucode",
-                "-L",
-                &root.to_string_lossy(),
-                &path.to_string_lossy(),
-            ],
-            false,
-            false,
-        ) {
-            return true;
-        }
         !id.ticks.is_empty()
-            && ["start", "main"].iter().any(|op| {
-                id.module(
-                    self.router,
-                    "service/lifecycle",
-                    &path.to_string_lossy(),
-                    op,
-                    false,
-                    false,
-                )
-            })
+            && ["start", "main"]
+                .iter()
+                .any(|op| id.module(self.router, "service/lifecycle", op, false, false))
     }
     fn dns(&self) -> Result<(bool, bool, bool)> {
         let mut cursor = self.router.cursor()?;

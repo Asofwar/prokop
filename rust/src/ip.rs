@@ -1,4 +1,4 @@
-//! Address spelling and acceptance rules of core/ip.uc. The mixed-list
+//! Address spelling and acceptance rules. The mixed-list
 //! splitter accepts decimal IPv4 with leading zeros. nft requires strict
 //! octets, but accepts a trailing dot on a bare IPv4 address.
 use std::net::{Ipv4Addr, Ipv6Addr};

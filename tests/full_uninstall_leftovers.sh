@@ -3,7 +3,7 @@
 # the package manager left it behind (UC-001 added /usr/libexec/prokop-ro).
 set -eu
 REPO="$(CDPATH="" cd -- "$(dirname -- "$0")/.." && pwd)"
-SCRIPT="$REPO/prokop/files/usr/lib/full-uninstall.sh"
+CORE=$(realpath "${PROKOP_RUST_CORE:-$REPO/rust/target/release/prokop-core}")
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 ROOT="$WORK/root"
@@ -43,7 +43,7 @@ printf '#!/bin/sh\nexit 1\n' > "$ROOT/bin/nft"
 printf '#!/bin/sh\nexit 0\n' > "$ROOT/bin/ip"
 chmod +x "$ROOT/bin/opkg" "$ROOT/bin/nft" "$ROOT/bin/ip"
 
-PROKOP_UNINSTALL_ROOT="$ROOT" PATH="$ROOT/bin:$PATH" sh "$SCRIPT" start > "$ROOT/response"
+PROKOP_UNINSTALL_ROOT="$ROOT" PATH="$ROOT/bin:$PATH" "$CORE" cli full_uninstall > "$ROOT/response"
 count=0
 while :; do
     status="$(cat "$ROOT"/www/prokop-uninstall.*.json)"

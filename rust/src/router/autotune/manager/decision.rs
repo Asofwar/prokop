@@ -135,9 +135,14 @@ pub(super) fn observe(
             pending = Value::Null;
         }
     }
+    // An observation without a rule ID must not erase the last known ID.
+    // Otherwise an intervening probe can silently transfer a confirmation.
+    if !group["fingerprint"].is_null() {
+        g["fingerprint"] = group["fingerprint"].clone();
+    }
     update(
         &mut g,
-        json!({"fingerprint":group["fingerprint"],"label":group["label"],"targets":group["targets"],"current":group["current"],
+        json!({"label":group["label"],"targets":group["targets"],"current":group["current"],
         "source_scoped":group["source_scoped"],"pending":pending,"events":events,"ready":pending.number("count",0)>=required,
         "ready_auto":pending.number("scheduled",0)>=required,"required":required,"result":obs,
         "last":{"status":obs["status"],"candidate":obs["candidate"],"confidence":obs["confidence"],"reason":obs["reason"],"at":now,"trigger":trigger}}),
@@ -226,4 +231,31 @@ pub(super) fn outcome(r: &Value) -> Value {
         _ => (true, true, true, Some("failure")),
     };
     json!({"status":status,"counted":counted,"cooldown":cooldown,"reset":reset,"history":history})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_fingerprint_cannot_carry_confirmations_to_a_new_rule() {
+        let policy =
+            json!({"confirmations":2, "min_confidence":"high", "apply_min_confidence":"high"});
+        let sample = json!({"status":"recommendation","candidate":"fake","confidence":"high"});
+        let mut group = empty();
+        for (i, key) in [Some("old"), None, Some("new")].iter().enumerate() {
+            group = observe(
+                &group,
+                &sample,
+                &json!({"fingerprint":key}),
+                &policy,
+                1000 + i as u64,
+                "schedule",
+            );
+        }
+        assert_eq!(group["fingerprint"], "new");
+        assert_eq!(group["pending"]["count"], 1);
+        assert_eq!(group["ready_auto"], false);
+        assert_eq!(group["events"][0]["event"], "reset_rule_changed");
+    }
 }

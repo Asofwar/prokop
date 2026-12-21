@@ -4,8 +4,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-UI_UC="$PROKOP_LIB/service/ui.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+UI_MODULE=service/ui
 WORK_DIR="$(mktemp -d)"
 PROBE_BIN="$WORK_DIR/sing-box"
 PROBE_COUNT="$WORK_DIR/probe-count"
@@ -79,7 +79,7 @@ ui_capabilities() {
   BYEDPI_BIN="$WORK_DIR/missing-ciadpi" \
   PROKOP_TEST_SING_BOX_PROBE_COUNT="$PROBE_COUNT" \
   PROKOP_TEST_SING_BOX_PROBE_PIDS="$PROBE_PIDS" \
-  ucode -L "$PROKOP_LIB" "$UI_UC" get-ui-capabilities
+  "$PROKOP_RUST_CORE" router-v1 "$UI_MODULE" "$PROKOP_LIB" get-ui-capabilities
 }
 
 fast_first="$(PROKOP_TEST_SING_BOX_PROBE_MODE=fast ui_capabilities)"

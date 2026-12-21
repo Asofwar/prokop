@@ -95,10 +95,7 @@ impl Lifecycle<'_> {
         }
         remove_file(record)
     }
-    // Also recognize pre-upgrade workers. The path of this installation,
-    // role, PID and start time must all still agree when sending TERM.
     pub(super) fn stop_refresh(&self) {
-        let root = &self.vars["PROKOP_LIB"];
         let mut stopped = false;
         for file in fs::read_dir(worker_dir()).into_iter().flatten().flatten() {
             let name = file.file_name();
@@ -112,8 +109,7 @@ impl Lifecycle<'_> {
                     (RULESET, "refresh-and-reload"),
                     (RULESET, "refresh-if-due-and-reload"),
                 ] {
-                    let path = format!("{root}/{module}.uc");
-                    if id.module(self.router, module, &path, action, false, true) {
+                    if id.module(self.router, module, action, false, true) {
                         stopped = true;
                         break;
                     }

@@ -10,7 +10,7 @@ export interface ListUpdateSummary {
   failedSources: string[];
 }
 
-// Who the source is, after its kind (components/updates.uc
+// Who the source is, after its kind (components/updates
 // safe_remote_source_identity): a host and path stay as they are.
 function sourceIdentity(identity: string) {
   if (identity === 'configured remote source') {
@@ -38,7 +38,7 @@ const SOURCE_KINDS: Array<[RegExp, () => string]> = [
 ];
 
 // A source the router could not download, as it names it in English
-// (components/updates.uc), in the UI's language (FE-15).
+// (components/updates), in the UI's language (FE-15).
 export function failedSourceText(source: string) {
   const builtIn = source.match(/^built-in (\S+) subnet list$/);
   if (builtIn) {

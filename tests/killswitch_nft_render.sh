@@ -2,8 +2,8 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-NFT_RUNTIME="$PROKOP_LIB/nft/apply.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+NFT_RUNTIME=nft/apply
 WORK_DIR="$(mktemp -d)"
 NFT_LOG="$WORK_DIR/nft.log"
 OUT="$WORK_DIR/killswitch.nft"
@@ -98,7 +98,7 @@ cat >"$WORK_DIR/fixture.json" <<'JSON'
 }
 JSON
 
-summary="$(ucode -L "$PROKOP_LIB" "$NFT_RUNTIME" killswitch-render-fixture "$WORK_DIR/fixture.json" ProkopTable ProkopKillswitch "$OUT" 198.18.0.0/15 fc00::/18)" ||
+summary="$("$PROKOP_RUST_CORE" router-v1 "$NFT_RUNTIME" "$PROKOP_LIB" killswitch-render-fixture "$WORK_DIR/fixture.json" ProkopTable ProkopKillswitch "$OUT" 198.18.0.0/15 fc00::/18)" ||
   fail "render failed: $summary"
 # One listing of the live table for all sets (audit optimization 23).
 [ "$(grep -c '^nft list' "$NFT_LOG")" = 1 ] || fail "the render listed the live table $(grep -c '^nft list' "$NFT_LOG") times"
@@ -145,7 +145,7 @@ assert_not_contains "$OUT" "priority_output_rules" "router-originated rules not 
 assert_not_contains "$OUT" "meta mark set" "no Prokop marks in the kill-switch"
 
 # A live set that does not exist means the runtime does not match the config.
-if NFT_MISSING_SETS="prokop_rule_vpn_main_subnets6" ucode -L "$PROKOP_LIB" "$NFT_RUNTIME" killswitch-render-fixture "$WORK_DIR/fixture.json" ProkopTable ProkopKillswitch "$WORK_DIR/partial.nft" >"$WORK_DIR/partial.json"; then
+if NFT_MISSING_SETS="prokop_rule_vpn_main_subnets6" "$PROKOP_RUST_CORE" router-v1 "$NFT_RUNTIME" "$PROKOP_LIB" killswitch-render-fixture "$WORK_DIR/fixture.json" ProkopTable ProkopKillswitch "$WORK_DIR/partial.nft" >"$WORK_DIR/partial.json"; then
   fail "missing live set must fail the render"
 fi
 grep -Fq 'prokop_rule_vpn_main_subnets6 is missing' "$WORK_DIR/partial.json" || fail "missing set must be reported"
@@ -161,7 +161,7 @@ assert_contains "$OUT" "add set $T dns_intercept_skip4 { type ipv4_addr; flags i
 assert_contains "$OUT" "add set $T dns_intercept_lan6 { type ipv6_addr; flags interval; auto-merge; }" "intercept IPv6 prefix set"
 sed 's/"source_network_interfaces": "br-lan awg_server"/"source_network_interfaces": "br-lan awg_server", "intercept_client_dns": "1", "intercept_client_dns_exclude": [ "185.10.20.30", "2001:db8:53::1" ]/' \
   "$WORK_DIR/fixture.json" > "$WORK_DIR/intercept.json"
-ucode -L "$PROKOP_LIB" "$NFT_RUNTIME" killswitch-render-fixture "$WORK_DIR/intercept.json" ProkopTable ProkopKillswitch "$WORK_DIR/intercept.nft" >/dev/null ||
+"$PROKOP_RUST_CORE" router-v1 "$NFT_RUNTIME" "$PROKOP_LIB" killswitch-render-fixture "$WORK_DIR/intercept.json" ProkopTable ProkopKillswitch "$WORK_DIR/intercept.nft" >/dev/null ||
   fail "render with intercept_client_dns=1 failed"
 INTERCEPT_OUT="$WORK_DIR/intercept.nft"
 assert_contains "$INTERCEPT_OUT" "add chain $T ks_dns_intercept { type nat hook prerouting priority -100; policy accept; }" "client DNS intercept chain"
@@ -174,20 +174,20 @@ assert_contains "$INTERCEPT_OUT" "add element $T dns_intercept_skip6 { 2001:db8:
 # and Prokop routes, and refuses to render what it is not.
 sed 's/"source_network_interfaces": "br-lan awg_server"/"source_network_interfaces": "br-lan lan+guest wg0:1 br-*"/' \
   "$WORK_DIR/fixture.json" > "$WORK_DIR/ifnames.json"
-ucode -L "$PROKOP_LIB" "$NFT_RUNTIME" killswitch-render-fixture "$WORK_DIR/ifnames.json" ProkopTable ProkopKillswitch "$WORK_DIR/ifnames.nft" >/dev/null ||
+"$PROKOP_RUST_CORE" router-v1 "$NFT_RUNTIME" "$PROKOP_LIB" killswitch-render-fixture "$WORK_DIR/ifnames.json" ProkopTable ProkopKillswitch "$WORK_DIR/ifnames.nft" >/dev/null ||
   fail "render with lan+guest and wg0:1 failed"
 grep -Fqx "add element $T ks_interfaces { \"br-lan\", \"lan+guest\", \"wg0:1\", \"br-*\" }" "$WORK_DIR/ifnames.nft" ||
   fail "every source interface must be protected: $(grep ks_interfaces "$WORK_DIR/ifnames.nft")"
 sed 's/"source_network_interfaces": "br-lan awg_server"/"source_network_interfaces": "br-lan bad\/name"/' \
   "$WORK_DIR/fixture.json" > "$WORK_DIR/badname.json"
-if ucode -L "$PROKOP_LIB" "$NFT_RUNTIME" killswitch-render-fixture "$WORK_DIR/badname.json" ProkopTable ProkopKillswitch "$WORK_DIR/badname.nft" >"$WORK_DIR/badname.out"; then
+if "$PROKOP_RUST_CORE" router-v1 "$NFT_RUNTIME" "$PROKOP_LIB" killswitch-render-fixture "$WORK_DIR/badname.json" ProkopTable ProkopKillswitch "$WORK_DIR/badname.nft" >"$WORK_DIR/badname.out"; then
   fail "an invalid interface name must fail the render, not be left out"
 fi
 grep -Fq 'invalid source network interface' "$WORK_DIR/badname.out" || fail "the invalid interface must be reported: $(cat "$WORK_DIR/badname.out")"
 
 sed 's/"source_network_interfaces": "br-lan awg_server"/"source_network_interfaces": "br-lan awg_server", "exclude_ntp": "1"/' \
   "$WORK_DIR/fixture.json" > "$WORK_DIR/ntp.json"
-ucode -L "$PROKOP_LIB" "$NFT_RUNTIME" killswitch-render-fixture "$WORK_DIR/ntp.json" ProkopTable ProkopKillswitch "$WORK_DIR/ntp.nft" >/dev/null ||
+"$PROKOP_RUST_CORE" router-v1 "$NFT_RUNTIME" "$PROKOP_LIB" killswitch-render-fixture "$WORK_DIR/ntp.json" ProkopTable ProkopKillswitch "$WORK_DIR/ntp.nft" >/dev/null ||
   fail "render with exclude_ntp failed"
 grep -Fqx "add rule $T ks_forward udp dport 123 return" "$WORK_DIR/ntp.nft" || fail "excluded NTP must never be rejected"
 assert_before "$WORK_DIR/ntp.nft" "add rule $T ks_forward udp dport 123 return" "add rule $T ks_forward jump priority_rules" "NTP exclusion before the policy"
@@ -196,7 +196,7 @@ assert_not_contains "$OUT" "dport 123" "NTP is only excluded when configured"
 cat >"$WORK_DIR/none.json" <<'JSON'
 { "section": [ { ".name": "z", "action": "zapret", "kill_switch": "1", "ip_cidr": [ "1.1.1.1" ] } ] }
 JSON
-if ucode -L "$PROKOP_LIB" "$NFT_RUNTIME" killswitch-render-fixture "$WORK_DIR/none.json" ProkopTable ProkopKillswitch "$WORK_DIR/none.nft" >"$WORK_DIR/none.out"; then
+if "$PROKOP_RUST_CORE" router-v1 "$NFT_RUNTIME" "$PROKOP_LIB" killswitch-render-fixture "$WORK_DIR/none.json" ProkopTable ProkopKillswitch "$WORK_DIR/none.nft" >"$WORK_DIR/none.out"; then
   fail "kill_switch on a non-connection action must not render a policy"
 fi
 grep -Fq 'no protected sections' "$WORK_DIR/none.out" || fail "non-connection section must not count as protected"

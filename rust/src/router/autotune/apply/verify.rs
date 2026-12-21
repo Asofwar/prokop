@@ -203,12 +203,7 @@ impl Apply<'_> {
                 && owner["queue"] == p["owner"]["queue"],
             detail,
         );
-        let runtime = tool(&mut optional_module(
-            self.router,
-            "PROKOP_AUTOTUNE_ZAPRET_RUNTIME",
-            "providers/zapret/runtime",
-            &["status"],
-        ));
+        let runtime = tool(&mut self.router.module("providers/zapret/runtime", &["status"]));
         let count = runtime.number("expected_process_count", 0);
         let running = runtime.number("running_process_count", 0);
         let supervisors = runtime.number("supervisor_process_count", 0);

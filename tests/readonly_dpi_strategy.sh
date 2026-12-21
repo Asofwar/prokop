@@ -3,8 +3,8 @@ set -eu
 # The read-only section view names a DPI rule's strategy (provider, known
 # strategy id or "default", custom flag) without ever returning the raw
 # nfqws_opt / nfqws2_opt / byedpi_cmd_opts text.
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+LIB="$ROOT/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT HUP INT TERM
 
@@ -41,7 +41,7 @@ prokop.vpn.action=vpn
 STATE
 
 PROKOP_CONFIG="$WORK_DIR/prokop" PROKOP_UCI_STATE_FILE="$WORK_DIR/state" \
-  ucode -L "$LIB" "$LIB/diagnostics/runtime.uc" get-readonly-config-sections >"$WORK_DIR/sections.json"
+  "$PROKOP_RUST_CORE" router-v1 diagnostics/runtime "$LIB" get-readonly-config-sections >"$WORK_DIR/sections.json"
 
 node - "$WORK_DIR/sections.json" <<'NODE'
 const assert = require('node:assert/strict');

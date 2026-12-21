@@ -8,11 +8,11 @@ set -eo pipefail
 # extended version, Tailscale support and no Tiny limits for a binary that
 # was gone. A package present means the marker is stale.
 #
-# singbox/runtime.uc and core/packages.uc run for real; apk and sing-box
+# singbox/runtime and core/packages run for real; apk and sing-box
 # are stubs.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
@@ -42,7 +42,7 @@ printf '1.14.1-extended-2.7.2\n' >"$WORK_DIR/version"
 runtime() {
   PATH="$WORK_DIR/bin:$PATH" INSTALLED="$WORK_DIR/installed" PROKOP_LIB="$LIB" \
     SB_VARIANT_STATE_FILE="$WORK_DIR/variant" SB_VERSION_STATE_FILE="$WORK_DIR/version" \
-    ucode -L "$LIB" "$LIB/singbox/runtime.uc" "$@"
+    "$PROKOP_RUST_CORE" router-v1 singbox/runtime "$LIB" "$@"
 }
 
 # The compressed binary as Prokop installed it: no package owns sing-box.

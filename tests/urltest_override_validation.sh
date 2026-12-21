@@ -13,10 +13,8 @@ set -eo pipefail
 # never applied and never refuses the configuration (UC-151).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-VALIDATOR="$PROKOP_LIB/config/validator.uc"
-# The last commit before the validator read the overrides.
-BASELINE_REF="${PROKOP_URLTEST_OVERRIDE_BASELINE_REF:-5eaa93491b4d4435a474708dc0670416305ebc8a}"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+VALIDATOR=config/validator
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
@@ -60,7 +58,7 @@ JS
 
 validate() {
   : >"$LOGGER_LOG"
-  PATH="$WORK_DIR/bin:$PATH" ucode -L "$PROKOP_LIB" "$VALIDATOR" validate-runtime-fixture "$WORK_DIR/$1.json" '{}'
+  PATH="$WORK_DIR/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$VALIDATOR" "$PROKOP_LIB" validate-runtime-fixture "$WORK_DIR/$1.json" '{}'
 }
 
 # accepts <fixture>: valid, and no warning about an override.
@@ -202,27 +200,20 @@ JS
 # below: canonicalizing both lists first would erase the offset under test.
 URLTEST_START_SEED="prokop-test"
 
-# The baseline reads the same sections from the pre-rename config name.
-sed 's/^prokop\./forkop./' "$WORK_DIR/existing.state" >"$WORK_DIR/existing-forkop.state"
-
 generate() {
-  local lib="$1" dir="$WORK_DIR/$2"
+  local dir="$WORK_DIR/current"
   mkdir -p "$dir/subscriptions" "$dir/config.json.section-cache"
-  ucode -L "$lib" "$lib/subscription/parser.uc" normalize-content \
+  "$PROKOP_RUST_CORE" router-v1 "subscription/parser" "$PROKOP_LIB" normalize-content \
     "$WORK_DIR/subscription.json" "$dir/subscriptions/subs-subscription-1.json"
   printf '%s\n' 'https://singbox.example/sub' >"$dir/subscriptions/subs-subscription-1.url"
   : >"$dir/subscriptions/subs-subscription-1.user_agent"
-  # The baseline predates the Forkop -> Prokop rename and reads FORKOP_*.
   PROKOP_UCI_STATE_FILE="$WORK_DIR/existing.state" \
-    FORKOP_UCI_STATE_FILE="$WORK_DIR/existing-forkop.state" \
     PROKOP_URLTEST_START_SEED="$URLTEST_START_SEED" \
-    FORKOP_URLTEST_START_SEED="$URLTEST_START_SEED" \
     TMP_SUBSCRIPTION_FOLDER="$dir/subscriptions" \
     PROKOP_SUBSCRIPTION_METADATA_DIR="$dir/metadata" \
-    FORKOP_SUBSCRIPTION_METADATA_DIR="$dir/metadata" \
-    ucode -L "$lib" "$lib/singbox/generator.uc" generate-config-fixture \
+    "$PROKOP_RUST_CORE" router-v1 "singbox/generator" "$PROKOP_LIB" generate-config-fixture \
     "$WORK_DIR/existing.json" "$dir/config.json" 127.0.0.1 ||
-    fail "$2: the config must be generated"
+    fail "the config must be generated"
   node -e '
 const fs = require("fs");
 const config = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
@@ -232,61 +223,20 @@ process.stdout.write(JSON.stringify(groups) + "\n");
 ' "$dir/config.json" >"$dir/urltest.json"
 }
 
-generate "$PROKOP_LIB" current
-node - "$WORK_DIR/current/urltest.json" <<'JS' || fail "the generated URLTest groups must keep the override values"
+generate
+# Complete output is pinned, including all fields and the node order.
+# The dashboard group keeps its declared order. The provider rotates by
+# exactly one position for this seed. This check also runs in shallow clones.
+node - "$WORK_DIR/current/urltest.json" <<'JS' || fail "the URLTest overrides or their ordering changed"
 const assert = require('assert/strict');
-const groups = Object.fromEntries(JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'))
-  .map((group) => [group.tag, group]));
-const pick = ({ url, interval, tolerance, idle_timeout, interrupt_exist_connections }) =>
-  ({ url, interval, tolerance, idle_timeout, interrupt_exist_connections });
-assert.deepEqual(pick(groups['legacy-urltest-out']), { url: 'https://example.com/generate_204',
-  interval: '70s', tolerance: 65535, idle_timeout: '30m', interrupt_exist_connections: false });
-assert.deepEqual(groups['Native Group'].outbounds, ['Native B', 'Native C', 'Native A']);
-assert.deepEqual(pick(groups['Native Group']), { url: 'http:///generate_204',
-  interval: '2m', tolerance: 20000, idle_timeout: '45m', interrupt_exist_connections: true });
+const groups = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));
+assert.deepEqual(groups, [
+  { type: 'urltest', tag: 'legacy-urltest-out', outbounds: ['legacy-1-out', 'legacy-2-out'],
+    url: 'https://example.com/generate_204', interval: '70s', tolerance: 65535,
+    idle_timeout: '30m', interrupt_exist_connections: false },
+  { type: 'urltest', tag: 'Native Group', outbounds: ['Native B', 'Native C', 'Native A'],
+    url: 'http:///generate_204', interval: '2m', tolerance: 20000,
+    idle_timeout: '45m', interrupt_exist_connections: true },
+]);
 JS
-
-if git -C "$ROOT_DIR" rev-parse --verify --quiet "$BASELINE_REF^{commit}" >/dev/null; then
-  mkdir -p "$WORK_DIR/baseline-tree"
-  baseline_package=prokop
-  git -C "$ROOT_DIR" cat-file -e "$BASELINE_REF:prokop/files/usr/lib" 2>/dev/null || baseline_package=forkop
-  git -C "$ROOT_DIR" archive "$BASELINE_REF" "$baseline_package/files/usr/lib" | tar -x -C "$WORK_DIR/baseline-tree" ||
-    fail "failed to materialize $BASELINE_REF"
-  generate "$WORK_DIR/baseline-tree/$baseline_package/files/usr/lib" baseline
-  # Every group and every field as the baseline generated it. The only
-  # difference allowed is where a provider group (from the subscription)
-  # starts: its nodes keep their cyclic order, and a URLTest the rule
-  # assembled itself keeps its order exactly.
-  node - "$WORK_DIR/baseline/urltest.json" "$WORK_DIR/current/urltest.json" <<'JS' || {
-const assert = require('assert/strict');
-const fs = require('fs');
-const [baseline, current] = process.argv.slice(2).map((file) => JSON.parse(fs.readFileSync(file, 'utf8')));
-const providerGroups = new Set(['Native Group']);
-assert.deepEqual(current.map((group) => group.tag), baseline.map((group) => group.tag));
-let rotated = 0;
-baseline.forEach((base, index) => {
-  const { outbounds: baseNodes, ...baseFields } = base;
-  const { outbounds: nodes, ...fields } = current[index];
-  assert.deepEqual(fields, baseFields, `group ${base.tag}`);
-  if (!providerGroups.has(base.tag)) {
-    assert.deepEqual(nodes, baseNodes, `group ${base.tag} must keep its order`);
-    return;
-  }
-  const start = baseNodes.indexOf(nodes[0]);
-  assert.ok(start >= 0, `group ${base.tag} starts at a node it did not have`);
-  assert.deepEqual(nodes, [...baseNodes.slice(start), ...baseNodes.slice(0, start)],
-    `group ${base.tag} must be a rotation of the baseline nodes`);
-  if (start > 0) rotated++;
-});
-// Otherwise the pinned seed checks the baseline order only.
-assert.ok(rotated > 0, 'the pinned seed must rotate a provider group');
-JS
-    printf 'baseline: %s\ncurrent:  %s\n' "$(cat "$WORK_DIR/baseline/urltest.json")" \
-      "$(cat "$WORK_DIR/current/urltest.json")" >&2
-    fail "the URLTest groups must be generated as by $BASELINE_REF"
-  }
-else
-  printf 'SKIP: %s is not in this clone; the URLTest groups are checked against fixed values only\n' "$BASELINE_REF"
-fi
-
 printf 'URLTest override validation checks passed\n'

@@ -217,6 +217,16 @@ impl Cursor {
     }
     pub fn delete(&mut self, path: &str) -> Result<bool> {
         if !self.exists(path)? {
+            // Deleting an absent option is idempotent, but an unresolved
+            // anonymous selector means we did not address the requested row.
+            if let Some((section, _)) = path.rsplit_once('.') {
+                if section
+                    .split_once('.')
+                    .is_some_and(|(_, id)| id.starts_with('@'))
+                {
+                    return self.exists(section);
+                }
+            }
             return Ok(true);
         }
         self.put(path, None)
@@ -264,6 +274,21 @@ impl Cursor {
         }
         saved
     }
+    pub fn remove_if(&mut self, file: &str, path: &str, values: &[&str]) -> Result<bool> {
+        let (name, _) = path.split_once('.').ok_or_else(failed)?;
+        for _ in 0..5 {
+            require(self.open(name, file))?;
+            if !values.contains(&self.get(path)?.as_str()) {
+                self.edit = None;
+                return Ok(false);
+            }
+            if self.delete(path)? && self.save() {
+                return Ok(true);
+            }
+            require(self.conflict)?;
+        }
+        Err(failed())
+    }
     pub fn set_if_empty(&mut self, file: &str, path: &str, value: &str) -> Result<bool> {
         let (name, _) = path.split_once('.').ok_or_else(failed)?;
         for _ in 0..5 {
@@ -283,7 +308,7 @@ impl Cursor {
     }
 }
 
-fn words(value: &Value) -> Vec<String> {
+pub(super) fn words(value: &Value) -> Vec<String> {
     if value.is_array() {
         strings(value)
     } else {
@@ -295,44 +320,4 @@ fn words(value: &Value) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::os::unix::fs::symlink;
-
-    #[test]
-    fn private_edit_resists_races_and_keeps_symlinks() {
-        let dir = env::temp_dir().join(format!("prokop-uci-{}", stamp()));
-        fs::create_dir(&dir).unwrap();
-        let file = dir.join("real");
-        let link = dir.join("dhcp");
-        let path = link.to_str().unwrap();
-        let key = "dhcp.@dnsmasq[0].server";
-        fs::write(&file, "config dnsmasq\n list server 'one two'\n").unwrap();
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
-        symlink(&file, &link).unwrap();
-        let mut first = Cursor::default();
-        let mut second = Cursor::default();
-        assert!(first.open("dhcp", path) && second.open("dhcp", path));
-        assert!(first.add_list(key, "three").unwrap() && second.delete(key).unwrap());
-        assert!(first.save());
-        assert!(!second.save() && second.conflict);
-        assert!(link.is_symlink());
-        assert_eq!(
-            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
-            0o640
-        );
-        assert!(second.open("dhcp", path));
-        assert_eq!(second.value(key), Some(json!(["one two", "three"])));
-        assert!(second.set(key, json!(["one two", "three"])).unwrap());
-        assert!(!second.changed() && second.save());
-        assert!(first.open("dhcp", path));
-        assert!(first.delete(key).unwrap());
-        assert!(!first.set("dhcp.missing.option", "bad").unwrap());
-        assert!(!first.save());
-        assert!(second.open("dhcp", path));
-        assert_eq!(second.get(key).unwrap(), "one two three");
-        fs::remove_file(link).unwrap();
-        fs::remove_file(file).unwrap();
-        fs::remove_dir(dir).unwrap();
-    }
-}
+mod tests;

@@ -8,10 +8,9 @@ set -euo pipefail
 # No marker may reach any read-only output.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CLI_UC="$ROOT_DIR/prokop/files/usr/bin/prokop"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-STATUS_UC="$PROKOP_LIB/diagnostics/status.uc"
-SNAPSHOTS_UC="$PROKOP_LIB/config/snapshots.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+STATUS_MODULE=diagnostics/status
+SNAPSHOTS_MODULE=config/snapshots
 FIXTURES="$ROOT_DIR/tests/fixtures/readonly_secrets"
 ACL="$ROOT_DIR/luci-app-prokop/root/usr/share/rpcd/acl.d/luci-app-prokop.json"
 WORK_DIR="$(mktemp -d)"
@@ -22,7 +21,6 @@ fail() {
   exit 1
 }
 
-UCODE_BIN="$(command -v ucode)" || fail "ucode is required"
 command -v node >/dev/null || fail "node is required"
 TIMEOUT_BIN="$(command -v timeout)" || fail "timeout is required"
 
@@ -45,7 +43,7 @@ sed "s|@SING_BOX_CONFIG@|$WORK_DIR/sing-box.json|" "$FIXTURES/prokop" >"$WORK_DI
 sed "s|@WAN_PROTO@|pppoe|" "$FIXTURES/network" >"$WORK_DIR/etc/network"
 [ "$(grep -o 'SECRET_MARKER_[0-9]*' "$WORK_DIR/etc/prokop" | sort -u | wc -l)" -ge 49 ] || fail "fixture config lost its markers"
 
-# The backend reads UCI through core/uci.uc; the committed fixture state file
+# The backend reads UCI through core/uci; the committed fixture state file
 # carries the same data (lists joined by spaces, as the fixture reader
 # expects), so the test does not need the uci CLI (Backend CI has none).
 # Where the CLI exists, the state file must match the UCI fixtures.
@@ -105,10 +103,9 @@ case "$1" in
 esac
 SH
 chmod 0755 "$WORK_DIR/bin/sing-box"
-ln -s "$UCODE_BIN" "$WORK_DIR/bin/ucode"
 cat >"$WORK_DIR/bin/prokop" <<EOF
 #!/bin/sh
-exec "$UCODE_BIN" "$CLI_UC" "\$@"
+exec "$PROKOP_RUST_CORE" cli "\$@"
 EOF
 chmod 0755 "$WORK_DIR/bin/prokop"
 
@@ -136,7 +133,7 @@ export PATH="$WORK_DIR/bin:$PATH"
 
 # Snapshot of an empty configuration, so the diff lists every fixture option.
 : >"$WORK_DIR/empty"
-snapshot_id="$(PROKOP_CONFIG_FILE="$WORK_DIR/empty" "$UCODE_BIN" -L "$PROKOP_LIB" "$SNAPSHOTS_UC" create manual |
+snapshot_id="$(PROKOP_CONFIG_FILE="$WORK_DIR/empty" "$PROKOP_RUST_CORE" router-v1 "$SNAPSHOTS_MODULE" "$PROKOP_LIB" create manual |
   node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).snapshot.id))')" ||
   fail "could not create the baseline snapshot"
 
@@ -179,7 +176,7 @@ grep -qx 'global_check masked' "$WORK_DIR/commands" || fail "global_check masked
 while IFS= read -r command; do
   out="$WORK_DIR/out.$(printf '%s' "$command" | tr -c 'A-Za-z0-9_' '_')"
   # shellcheck disable=SC2086 # the command line is split on purpose
-  "${ISOLATE[@]}" "$TIMEOUT_BIN" 60 "$UCODE_BIN" "$CLI_UC" $command >"$out" 2>&1 </dev/null || true
+  "${ISOLATE[@]}" "$TIMEOUT_BIN" 60 "$PROKOP_RUST_CORE" cli $command >"$out" 2>&1 </dev/null || true
   check_output "$command" "$out"
 done <"$WORK_DIR/commands"
 
@@ -195,7 +192,7 @@ printf '%s\n' 'prokop.settings=settings' 'prokop.settings.dns_type=doh' \
   'prokop.settings.dns_server=https://SECRET_MARKER_150@dns.example:0/SECRET_MARKER_151' \
   'prokop.settings.bootstrap_dns_server=77.88.8.8' >"$WORK_DIR/uci-state-invalid"
 PROKOP_CONFIG="$WORK_DIR/etc/prokop-invalid" PROKOP_UCI_STATE_FILE="$WORK_DIR/uci-state-invalid" \
-  "${ISOLATE[@]}" "$TIMEOUT_BIN" 60 "$UCODE_BIN" "$CLI_UC" global_check masked >"$WORK_DIR/invalid.out" 2>&1 </dev/null || true
+  "${ISOLATE[@]}" "$TIMEOUT_BIN" 60 "$PROKOP_RUST_CORE" cli global_check masked >"$WORK_DIR/invalid.out" 2>&1 </dev/null || true
 grep -Fq 'Prokop configuration validation failed' "$WORK_DIR/invalid.out" ||
   fail "global_check masked must report the failed validation"
 check_output "global_check masked (validation failure)" "$WORK_DIR/invalid.out"
@@ -239,7 +236,7 @@ grep -Fq '"option": "outbound_jsons"' "$WORK_DIR/out.config_snapshot_diff_$snaps
 for proto in static pppoe pppoa l2tp pptp 3g qmi ncm mbim modemmanager wireguard openvpn dhcp; do
   sed "s|@WAN_PROTO@|$proto|" "$FIXTURES/network" >"$WORK_DIR/network.$proto"
   out="$WORK_DIR/wan.$proto"
-  "$UCODE_BIN" -L "$PROKOP_LIB" "$STATUS_UC" wan-config-masked "$WORK_DIR/network.$proto" >"$out" 2>&1 || true
+  "$PROKOP_RUST_CORE" router-v1 "$STATUS_MODULE" "$PROKOP_LIB" wan-config-masked "$WORK_DIR/network.$proto" >"$out" 2>&1 || true
   check_output "wan-config-masked ($proto)" "$out"
   grep -Fq "option proto '$proto'" "$out" || fail "masked WAN config lost the protocol ($proto)"
   grep -Fq "option device 'eth1'" "$out" || fail "masked WAN config lost the device ($proto)"
@@ -257,7 +254,7 @@ config settings 'settings'
 	list rule_set 'https://cdn.example/gh/user/repo@main/rules.srs'
 	list rule_set '/etc/prokop/local.srs'
 EOF
-"$UCODE_BIN" -L "$PROKOP_LIB" "$STATUS_UC" prokop-config-masked "$WORK_DIR/hand-edited" >"$WORK_DIR/backend-hand-edited" ||
+"$PROKOP_RUST_CORE" router-v1 "$STATUS_MODULE" "$PROKOP_LIB" prokop-config-masked "$WORK_DIR/hand-edited" >"$WORK_DIR/backend-hand-edited" ||
   fail "prokop-config-masked failed on the hand-edited config"
 check_output "prokop-config-masked (hand-edited)" "$WORK_DIR/backend-hand-edited"
 grep -Fxq "	option enabled '1'" "$WORK_DIR/backend-hand-edited" || fail "safe option lost its value"
@@ -270,11 +267,11 @@ grep -Fq "list rule_set '/etc/prokop/local.srs'" "$WORK_DIR/backend-hand-edited"
 for server in SECRET_MARKER_185.dns.controld.com tls://SECRET_MARKER_186.d.adguard-dns.com:853 \
   https://SECRET_MARKER_187.dns.controld.com/x quic://SECRET_MARKER_188.d.adguard-dns.com; do
   out="$WORK_DIR/dns-server.out"
-  "$UCODE_BIN" -L "$PROKOP_LIB" "$STATUS_UC" mask-dns-server "$server" >"$out" 2>&1 || true
+  "$PROKOP_RUST_CORE" router-v1 "$STATUS_MODULE" "$PROKOP_LIB" mask-dns-server "$server" >"$out" 2>&1 || true
   check_output "mask-dns-server ($server)" "$out"
 done
 for server in 1.1.1.1 dns.adguard-dns.com tls://dns.google 2001:4860:4860::8888; do
-  [ "$("$UCODE_BIN" -L "$PROKOP_LIB" "$STATUS_UC" mask-dns-server "$server")" = "$server" ] ||
+  [ "$("$PROKOP_RUST_CORE" router-v1 "$STATUS_MODULE" "$PROKOP_LIB" mask-dns-server "$server")" = "$server" ] ||
     fail "public DNS server $server must stay visible"
 done
 
@@ -282,9 +279,9 @@ done
 # backend. Node imports the TypeScript module directly when it can strip
 # types (Node >= 22.18); older Node skips this comparison.
 MASK_TS="$ROOT_DIR/fe-app-prokop/src/prokop/tabs/diagnostic/helpers/maskDiagnostics.ts"
-"$UCODE_BIN" -L "$PROKOP_LIB" "$STATUS_UC" prokop-config-masked "$PROKOP_CONFIG" >"$WORK_DIR/backend-prokop" ||
+"$PROKOP_RUST_CORE" router-v1 "$STATUS_MODULE" "$PROKOP_LIB" prokop-config-masked "$PROKOP_CONFIG" >"$WORK_DIR/backend-prokop" ||
   fail "prokop-config-masked failed"
-"$UCODE_BIN" -L "$PROKOP_LIB" "$STATUS_UC" mask-sing-box-config "$WORK_DIR/sing-box.json" >"$WORK_DIR/backend-sing-box" ||
+"$PROKOP_RUST_CORE" router-v1 "$STATUS_MODULE" "$PROKOP_LIB" mask-sing-box-config "$WORK_DIR/sing-box.json" >"$WORK_DIR/backend-sing-box" ||
   fail "mask-sing-box-config failed"
 if node -e 'import(process.argv[1]).then(() => process.exit(0), () => process.exit(1))' "$MASK_TS" 2>/dev/null; then
   node --input-type=module - "$MASK_TS" "$WORK_DIR" <<'NODE' || fail "frontend masking differs from the backend"

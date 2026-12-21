@@ -69,7 +69,7 @@ export function validateVlessUrl(url: string): ValidationResult {
     const params = parseQueryString(queryString);
 
     // The transports the backend builds an outbound for
-    // (subscription/parser.uc add_transport); a link with another one (kcp,
+    // (subscription/parser add_transport); a link with another one (kcp,
     // quic) is skipped at start, so it is refused here.
     const validTypes = [
       'tcp',

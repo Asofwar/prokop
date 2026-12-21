@@ -70,7 +70,7 @@ describe('canUseDirectClashApi', () => {
 });
 
 describe('getClashApiSecretFromSettings', () => {
-  // Same predicate as clash_api_secret() in core/common.uc: the secret
+  // Same predicate as clash_api_secret() in core/common: the secret
   // applies whenever it is set, whatever YACD and WAN access say.
   it('returns the trimmed secret regardless of YACD and WAN access', () => {
     expect(

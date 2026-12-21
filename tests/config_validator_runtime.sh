@@ -2,8 +2,8 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-VALIDATOR="$PROKOP_LIB/config/validator.uc"
+export PROKOP_LIB="$ROOT_DIR/rust/src/router"
+VALIDATOR=config/validator
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -24,7 +24,8 @@ context="$(cat "$WORK_DIR/context.json")"
 
 validate_fixture() {
   local source="$1"
-  local normalized="$WORK_DIR/normalized-$(basename "$source")"
+  local normalized
+  normalized="$WORK_DIR/normalized-$(basename "$source")"
   node - "$source" "$normalized" <<'JS'
 const fs = require('fs');
 const input = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
@@ -34,7 +35,7 @@ if (input.settings.bootstrap_dns_server === undefined) input.settings.bootstrap_
 if (input.settings.yacd_secret_key === undefined) input.settings.yacd_secret_key = 'test-clash-secret';
 fs.writeFileSync(process.argv[3], JSON.stringify(input));
 JS
-  PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$VALIDATOR" validate-runtime-fixture "$normalized" "$context"
+  "$PROKOP_RUST_CORE" router-v1 "$VALIDATOR" "$PROKOP_LIB" validate-runtime-fixture "$normalized" "$context"
 }
 
 assert_rejects() {
@@ -467,7 +468,7 @@ cat >"$WORK_DIR/bad-byedpi.json" <<'JSON'
   ]
 }
 JSON
-if output="$(PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$VALIDATOR" validate-runtime-fixture "$WORK_DIR/bad-byedpi.json" "$provider_context" 2>/dev/null)"; then
+if output="$("$PROKOP_RUST_CORE" router-v1 "$VALIDATOR" "$PROKOP_LIB" validate-runtime-fixture "$WORK_DIR/bad-byedpi.json" "$provider_context" 2>/dev/null)"; then
   fail "bad byedpi should be rejected"
 fi
 printf '%s\n' "$output" | grep -Fq "ByeDPI listen address and port are assigned" ||
@@ -507,7 +508,7 @@ env \
   NFT_FAKEIP_MARK="0x00000800" \
   NFT_OUTBOUND_MARK="0x00000400" \
   PROKOP_LIB="$runtime_lib" \
-  ucode -L "$runtime_lib" "$VALIDATOR" validate-runtime-fixture "$WORK_DIR/bad-byedpi-runtime-state.json" "{}"
+  "$PROKOP_RUST_CORE" router-v1 "$VALIDATOR" "$runtime_lib" validate-runtime-fixture "$WORK_DIR/bad-byedpi-runtime-state.json" "{}"
 chmod 755 "$WORK_DIR/ciadpi-provider"
 if output="$(env \
   COMMUNITY_SERVICES="discord" \
@@ -525,7 +526,7 @@ if output="$(env \
   NFT_FAKEIP_MARK="0x00000800" \
   NFT_OUTBOUND_MARK="0x00000400" \
   PROKOP_LIB="$runtime_lib" \
-  ucode -L "$runtime_lib" "$VALIDATOR" validate-runtime-fixture "$WORK_DIR/bad-byedpi-runtime-state.json" "{}" 2>/dev/null)"; then
+  "$PROKOP_RUST_CORE" router-v1 "$VALIDATOR" "$runtime_lib" validate-runtime-fixture "$WORK_DIR/bad-byedpi-runtime-state.json" "{}" 2>/dev/null)"; then
   fail "executable byedpi provider should enable strategy validation"
 fi
 printf '%s\n' "$output" | grep -Fq "ByeDPI listen address and port are assigned" ||

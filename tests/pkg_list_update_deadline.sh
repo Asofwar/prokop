@@ -5,12 +5,9 @@ set -euo pipefail
 # for a lock another opkg held, or for a feed that never answered, and the
 # component action hung with it. It now has a deadline, and a held package
 # database lock is retried.
-#
-# pkg_list_update_command is components/action.uc's own, extracted; opkg and
-# apk are stand-ins.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
@@ -18,27 +15,6 @@ fail() {
   printf 'FAIL: %s\n' "$1" >&2
   exit 1
 }
-
-python3 - "$LIB/components/action.uc" "$WORK_DIR/probe.uc" <<'PY'
-import re
-import sys
-
-source = open(sys.argv[1], encoding='utf-8').read()
-parts = []
-for name in ('PKG_LIST_UPDATE_TIMEOUT', 'PKG_LOCK_RETRIES'):
-    match = re.search(r'^const ' + name + r' = [^\n]*;$', source, re.M)
-    if match is None:
-        raise SystemExit('missing production constant: ' + name)
-    parts.append(match.group())
-for name in ('as_string', 'shell_quote', 'command_from_args', 'pkg_list_update_command'):
-    match = re.search(r'^function ' + name + r'\([^\n]*\) \{\n.*?^\}', source, re.M | re.S)
-    if match is None:
-        raise SystemExit('missing production function: ' + name)
-    parts.append(match.group())
-prefix = 'function is_apk() { return getenv("APK") == "1"; }\n'
-open(sys.argv[2], 'w', encoding='utf-8').write(prefix + '\n\n'.join(parts) + '\nprint(pkg_list_update_command());\n')
-PY
-
 mkdir -p "$WORK_DIR/bin"
 # Fails with a lock error $LOCKED times, then succeeds; or never returns.
 for tool in opkg apk; do
@@ -54,13 +30,12 @@ fi
 echo "Updated list of available packages"
 SH
 done
+printf '#!/bin/sh\necho "$*"\n' >"$WORK_DIR/bin/logger"
 chmod +x "$WORK_DIR/bin/"*
-
-run_update() { # run_update <apk 0|1>, environment as given
-  local command
-  command="$(APK="$1" PROKOP_PKG_LIST_UPDATE_TIMEOUT="${TIMEOUT:-180}" PROKOP_PKG_LOCK_RETRIES="${RETRIES:-15}" \
-    ucode "$WORK_DIR/probe.uc")"
-  PATH="$WORK_DIR/bin:$PATH" COUNT="$WORK_DIR/count" sh -c "$command" >"$WORK_DIR/out" 2>&1
+run_update() {
+  PROKOP_PKG_LIST_UPDATE_TIMEOUT="${TIMEOUT:-180}" PROKOP_PKG_LOCK_RETRIES="${RETRIES:-15}" \
+    PATH="$WORK_DIR/bin:$PATH" COUNT="$WORK_DIR/count" \
+    "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" package-lists "$1" >"$WORK_DIR/out" 2>&1
 }
 
 # A held opkg lock is waited out.

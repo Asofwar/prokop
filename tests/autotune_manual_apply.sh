@@ -15,7 +15,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/tests/helpers/autotune_scheduler/setup.sh"
 
 ACL="$ROOT_DIR/luci-app-prokop/root/usr/share/rpcd/acl.d/luci-app-prokop.json"
-CLI="$ROOT_DIR/prokop/files/usr/bin/prokop"
+CLI="$ROOT_DIR/rust/src/router/commands.rs"
 
 # The catalog validates candidates with the installed nfqws: a stand-in that
 # accepts every option set unless told to reject.
@@ -91,7 +91,7 @@ grep -Fxq 'apply youtube fake 192.0.2.53' "$WORK/tune/apply.log" || fail "Stage 
 [ "$(json_get "$PROKOP_AUTOTUNE_STATE_FILE" groups.youtube.pending)" = null ] || fail "confirmations start over"
 [ "$(json_get "$PROKOP_AUTOTUNE_STATE_FILE" worker.kind)" != '"apply"' ] || fail "the last run stays the worker record"
 [ "$(apply_events)" = "success:manual:fake" ] || fail "history: $(apply_events)"
-ucode -L "$LIB" "$LIB/diagnostics/health.uc" history >"$WORK/history.json"
+"$PROKOP_RUST_CORE" router-v1 diagnostics/health "$LIB" history >"$WORK/history.json"
 node -e 'const h=require(process.argv[1]);const e=h.events.filter(x=>x.kind=="autotune_apply");if(e.length!=1||e[0].trigger!="manual"||e[0].candidate!="fake")throw Error(JSON.stringify(h))' "$WORK/history.json" ||
   fail "history view keeps the trigger and the candidate"
 if find "$WORK/tmp" -name 'prokop-autotune-apply.*' | grep -q .; then fail "selection and plan files are removed"; fi
@@ -228,11 +228,11 @@ if grep -E 'dpi-desync|nfqws_opt' "$PROKOP_AUTOTUNE_STATE_FILE" >/dev/null; then
 
 # ---- the client cannot choose the candidate --------------------------------------
 confirm_youtube
-PROKOP_LIB="$LIB" ucode "$CLI" autotune_apply youtube multisplit >"$WORK/inject.json" || true
+PROKOP_LIB="$LIB" "$PROKOP_RUST_CORE" cli autotune_apply youtube multisplit >"$WORK/inject.json" || true
 [ "$(got inject candidate)" = '"fake"' ] || fail "injected candidate ignored: $(cat "$WORK/inject.json")"
 grep -q '^apply youtube multisplit' "$WORK/tune/apply.log" && fail "a client candidate is never planned"
-grep -Fq 'autotune_apply: [ "autotune/manager.uc", "apply", 1 ]' "$CLI" || fail "the CLI passes the group only"
-grep -Fq 'autotune_apply_async: [ "autotune/manager.uc", "apply-async", 1 ]' "$CLI" || fail "the async CLI passes the group only"
+grep -Fq '("autotune_apply", "autotune/manager", "apply", 1, false)' "$CLI" || fail "the CLI passes the group only"
+grep -Fq '("autotune_apply_async", "autotune/manager", "apply-async", 1, false)' "$CLI" || fail "the async CLI passes the group only"
 
 # ---- read-only role ---------------------------------------------------------------
 node - "$ACL" <<'NODE'
@@ -289,7 +289,7 @@ before_events="$(apply_events)"; before_applies="$(applies)"
 # tree: the manager, the Stage 5 stand-in and the stand-in's sleep, which
 # inherited the worker lock as a real apply would. Never a process matched by
 # name, which may belong to another test or to the host.
-STUB_APPLY_SLEEP=10 setsid ucode -L "$LIB" "$LIB/autotune/manager.uc" apply youtube >/dev/null &
+STUB_APPLY_SLEEP=10 setsid "$PROKOP_RUST_CORE" router-v1 autotune/manager "$LIB" apply youtube >/dev/null &
 pid=$!
 for _ in $(seq 100); do [ "$(applies)" != "$before_applies" ] && break; sleep 0.1; done
 [ "$(json_get "$PROKOP_AUTOTUNE_STATE_FILE" worker.phase)" = '"applying"' ] || fail "the apply is marked applying"

@@ -7,11 +7,11 @@ set -eo pipefail
 # the URL with its token and the HWID were in curl's argv, readable by every
 # user in /proc. A gzip body unpacked into memory whole.
 #
-# subscription/cache.uc and parser.uc run for real; curl is a stub.
+# subscription/cache and parser run for real; curl is a stub.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-CACHE_UC="$PROKOP_LIB/subscription/cache.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+CACHE_MODULE=subscription/cache
 WORK_DIR="$(mktemp -d)"
 
 cleanup() { rm -rf "$WORK_DIR"; }
@@ -47,7 +47,7 @@ printf 'prokop.settings=settings\n' >"$WORK_DIR/uci.state"
 
 download() {
   PROKOP_UCI_STATE_FILE="$WORK_DIR/uci.state" \
-    ucode -L "$PROKOP_LIB" "$CACHE_UC" download-subscription-fixture "$1" "$WORK_DIR/result" "" "" "" "hwid-secret-42"
+    "$PROKOP_RUST_CORE" router-v1 "$CACHE_MODULE" "$PROKOP_LIB" download-subscription-fixture "$1" "$WORK_DIR/result" "" "" "" "hwid-secret-42"
 }
 
 url='https://sub.example/api/sub?token=tok-secret-77'
@@ -81,17 +81,17 @@ fi
 head -c 3000000 /dev/zero | gzip >"$WORK_DIR/bomb.gz"
 cp "$WORK_DIR/bomb.gz" "$WORK_DIR/bomb.orig"
 if PROKOP_SUBSCRIPTION_MAX_BYTES=1000000 \
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/subscription/parser.uc" try-decode-gzip-content "$WORK_DIR/bomb.gz" 2>"$WORK_DIR/gzip.err"; then
+  "$PROKOP_RUST_CORE" router-v1 subscription/parser "$PROKOP_LIB" try-decode-gzip-content "$WORK_DIR/bomb.gz" 2>"$WORK_DIR/gzip.err"; then
   fail "a gzip body over the limit must not be unpacked"
 fi
 cmp -s "$WORK_DIR/bomb.gz" "$WORK_DIR/bomb.orig" || fail "a refused gzip body must stay as it was"
 grep -Fq "unpacks to more than 1000000 bytes" "$WORK_DIR/gzip.err" || fail "a refused gzip body must be reported"
 printf 'vless://x\n' | gzip >"$WORK_DIR/ok.gz"
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/subscription/parser.uc" try-decode-gzip-content "$WORK_DIR/ok.gz" ||
+"$PROKOP_RUST_CORE" router-v1 subscription/parser "$PROKOP_LIB" try-decode-gzip-content "$WORK_DIR/ok.gz" ||
   fail "a small gzip body must be unpacked"
 [ "$(cat "$WORK_DIR/ok.gz")" = 'vless://x' ] || fail "the gzip body must be unpacked in place"
 printf 'plain\n' >"$WORK_DIR/plain.txt"
-if ucode -L "$PROKOP_LIB" "$PROKOP_LIB/subscription/parser.uc" try-decode-gzip-content "$WORK_DIR/plain.txt"; then
+if "$PROKOP_RUST_CORE" router-v1 subscription/parser "$PROKOP_LIB" try-decode-gzip-content "$WORK_DIR/plain.txt"; then
   fail "a plain body is not gzip"
 fi
 

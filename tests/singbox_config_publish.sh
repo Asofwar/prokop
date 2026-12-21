@@ -21,8 +21,8 @@ set -euo pipefail
 # and mount namespaces (unshare -rm) and are skipped without them.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-RUNTIME="$LIB/singbox/runtime.uc"
+LIB="$ROOT_DIR/rust/src/router"
+RUNTIME=singbox/runtime
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -58,7 +58,7 @@ prokop.settings.dns_server=1.1.1.1 8.8.8.8
 prokop.settings.bootstrap_dns_server=77.88.8.8 9.9.9.9
 EOF
 
-runtime() { ucode -L "$LIB" "$RUNTIME" "$@"; }
+runtime() { "$PROKOP_RUST_CORE" router-v1 "$RUNTIME" "$LIB" "$@"; }
 # The file config.json is now: inode and modification time.
 stamp() { stat -c '%i %y' "$CONFIG"; }
 mode_of() { stat -c '%a' "$1"; }
@@ -88,7 +88,7 @@ ok "a new config replaces config.json by a rename, private and whole"
 
 # ---- 2. a full overlay keeps the previous config ------------------------------
 
-# on_full_overlay <mode> <args...>: runs runtime.uc with the config directory
+# on_full_overlay <mode> <args...>: runs runtime with the config directory
 # on its own small filesystem (as /etc on the overlay is, apart from /tmp),
 # filled up after config.json was written. STATUS is the exit status;
 # $WORK/after.json what config.json then holds.
@@ -104,7 +104,7 @@ on_full_overlay() {
     chmod 0600 "$dir/config.json"
     dd if=/dev/zero of="$dir/fill" bs=1k 2>/dev/null || true
     status=0
-    ucode -L "$LIB" "$RUNTIME" "$@" || status=$?
+    "$PROKOP_RUST_CORE" router-v1 "$RUNTIME" "$LIB" "$@" || status=$?
     [ ! -e "$dir/config.json" ] || cp "$dir/config.json" "$WORK/after.json"
     find "$dir" -mindepth 1 ! -name config.json ! -name fill -printf "%f " >"$WORK/after.list"
     exit "$status"
@@ -165,25 +165,17 @@ JSON
   # generated config stays in /tmp only until published.
   STUB_LIB="$WORK/stub-lib"
   mkdir -p "$STUB_LIB/singbox" "$STUB_LIB/config"
-  for entry in "$LIB"/*; do
-    case "${entry##*/}" in singbox | config) ;; *) ln -s "$entry" "$STUB_LIB/${entry##*/}" ;; esac
-  done
-  for entry in "$LIB"/singbox/* "$LIB"/config/*; do
-    rel="${entry#"$LIB"/}"
-    ln -s "$entry" "$STUB_LIB/$rel"
-  done
-  rm -f "$STUB_LIB/singbox/generator.uc" "$STUB_LIB/singbox/ruleset_cache.uc" "$STUB_LIB/config/validator.uc"
-  cat >"$STUB_LIB/singbox/generator.uc" <<'UC'
-let fs = require("fs");
-let path = ARGV[1];
-exit(fs.writefile(path, fs.readfile(getenv("WORK") + "/generated.json")) == null ? 1 : 0);
-UC
-  printf 'exit(0);\n' >"$STUB_LIB/singbox/ruleset_cache.uc"
-  printf 'exit(1);\n' >"$STUB_LIB/config/validator.uc"
+  cat >"$STUB_LIB/singbox/generator" <<'SH'
+#!/bin/sh
+cp "$WORK/generated.json" "$2"
+SH
+  printf '#!/bin/sh\nexit 0\n' >"$STUB_LIB/singbox/ruleset_cache"
+  printf '#!/bin/sh\nexit 1\n' >"$STUB_LIB/config/validator"
+  chmod +x "$STUB_LIB"/*/*
   printf '{"generated":"%s"}\n' "$(bytes 2000)" >"$WORK/generated.json"
   printf 'prokop.settings.service_listen_address=192.0.2.1\n' >>"$WORK/uci.state"
   : >"$WORK/log"
-  PROKOP_LIB="$STUB_LIB" SB_VARIANT_STATE_FILE="$WORK/variant" on_full_overlay init-config 0 1 1 main
+  PROKOP_TEST_MODULES="$STUB_LIB" SB_VARIANT_STATE_FILE="$WORK/variant" on_full_overlay init-config 0 1 1 main
   [ "$STATUS" != 0 ] || fail "a start on a full overlay reported success"
   cmp -s "$WORK/old.json" "$WORK/after.json" || fail "a start on a full overlay changed config.json"
   [ -z "$(ls -A "$WORK/tmp")" ] || fail "a start on a full overlay left in /tmp: $(ls -A "$WORK/tmp")"
@@ -259,7 +251,7 @@ ok "each DNS failover switch rewrites config.json once, a decision without a swi
 # ---- a symlink that points to nothing -----------------------------------------
 
 # config.json as a symlink into a directory that a reboot cleared: the
-# publish keeps the symlink and fails (core/durable.uc), and the log says
+# publish keeps the symlink and fails (core/durable), and the log says
 # why, not that the overlay may be full (S5 integration review).
 rm -f "$CONFIG"
 ln -s "$WORK/cleared/config.json" "$CONFIG"

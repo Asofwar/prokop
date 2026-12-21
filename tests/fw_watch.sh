@@ -6,7 +6,7 @@ set -euo pipefail
 # process: nft is asked only after a firewall change or on the periodic
 # check.
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -56,7 +56,7 @@ fw4_restart() {
 # first few.
 watch() {
   PATH="$WORK/bin:$PATH" PROKOP_FW_WATCH_ITERATIONS="$1" \
-    ucode -L "$LIB" "$LIB/service/fw_watch.uc" watch &
+    "$PROKOP_RUST_CORE" router-v1 service/fw_watch "$LIB" watch &
   local pid=$!
   if [ -n "${2:-}" ]; then
     sleep 0.3
@@ -118,29 +118,29 @@ PROKOP_FW_WATCH_SWEEP_PASSES=2 PROKOP_FW_WATCH_BACKOFF_PASSES=20 watch 20 fw4_re
 reset
 mv "$WORK/init" "$WORK/init.gone"
 PATH="$WORK/bin:$PATH" PROKOP_FW_WATCH_ITERATIONS=0 timeout 10 \
-  ucode -L "$LIB" "$LIB/service/fw_watch.uc" watch || fail "an orphaned watcher did not end"
+  "$PROKOP_RUST_CORE" router-v1 service/fw_watch "$LIB" watch || fail "an orphaned watcher did not end"
 grep -q '^ubus call service delete .*"prokop-fw-watch"' "$WORK/calls" || fail "the orphaned watcher left its service: $(cat "$WORK/calls")"
 mv "$WORK/init.gone" "$WORK/init"
 
 # 9. Once an hour (here every 5 passes) the traffic accounting drops the
 # addresses idle for a week, only while it is set up (its state file).
 mkdir -p "$WORK/lib/diagnostics"
-printf 'system("echo traffic " + join(" ", ARGV) + " >>%s/calls");\n' "$WORK" >"$WORK/lib/diagnostics/traffic.uc"
+cat >"$WORK/lib/diagnostics/traffic" <<SH
+#!/bin/sh
+echo "traffic \$*" >>"$WORK/calls"
+SH
+chmod +x "$WORK/lib/diagnostics/traffic"
 reset
-PROKOP_LIB="$WORK/lib" PROKOP_FW_WATCH_TRAFFIC_PASSES=5 watch 12
+PROKOP_TEST_MODULES="$WORK/lib" PROKOP_FW_WATCH_TRAFFIC_PASSES=5 watch 12
 [ "$(count '^traffic ')" = 0 ] || fail "the traffic expiry ran without the accounting: $(cat "$WORK/calls")"
 reset
 printf '{}\n' >"$WORK/run/traffic.json"
-PROKOP_LIB="$WORK/lib" PROKOP_FW_WATCH_TRAFFIC_PASSES=5 watch 12
+PROKOP_TEST_MODULES="$WORK/lib" PROKOP_FW_WATCH_TRAFFIC_PASSES=5 watch 12
 [ "$(count '^traffic expire$')" = 2 ] || fail "the traffic expiry did not run every 5 passes: $(cat "$WORK/calls")"
 rm -f "$WORK/run/traffic.json"
 
-# 8. The service script runs the watcher and is enabled with the package.
-# shellcheck disable=SC2016
-if ! grep -q '^FW_WATCH_UC="$PROKOP_LIB/service/fw_watch.uc"$' "$ROOT_DIR/prokop/files/etc/init.d/prokop-fw-watch" ||
-  ! grep -q '"$FW_WATCH_UC" watch$' "$ROOT_DIR/prokop/files/etc/init.d/prokop-fw-watch"; then
-  fail "prokop-fw-watch does not run the watcher"
-fi
-grep -q 'fw_watch_postinst();' "$LIB/service/package.uc" || fail "postinst does not enable the watcher"
+# Check the actual worker used by procd and the postinstall hook.
+grep -Fq 'router-v1 service/fw_watch /usr/lib/prokop watch' "$ROOT_DIR/prokop/files/etc/init.d/prokop-fw-watch" || fail "watch service missing"
+grep -Fq 'quiet(&self.watch, &["enable"])' "$LIB/package/restore.rs" || fail "watcher not enabled"
 
 echo "fw_watch: OK"

@@ -140,7 +140,7 @@ export function dpiProviderLabel(provider?: string) {
   }
 }
 
-// DPI by sing-box (singbox/dpi.uc strategy_label): "record", "tcp+spoof:
+// DPI by sing-box (singbox/dpi strategy_label): "record", "tcp+spoof:
 // wrong-ack", ... in words, never the raw values.
 function singboxDpiStrategyLabel(strategy: string) {
   return strategy

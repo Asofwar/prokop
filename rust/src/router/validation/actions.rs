@@ -168,3 +168,34 @@ pub(super) fn sources(s: &Value, name: &str) -> Check {
     }
     Ok(())
 }
+
+#[test]
+fn tls_fragmentation_checks_feature_and_version_together() {
+    let tcp = json!({"singbox_dpi_fragment":"tcp"});
+    let current = "1.14.2";
+    assert!(dpi(&tcp, "r", "1.11.15").is_err());
+    assert!(dpi(&tcp, "r", "1.12.0").is_ok());
+    let spoof = json!({"singbox_dpi_spoof_sni":"vk.com"});
+    for old in ["", "1.13.4"] {
+        assert!(dpi(&spoof, "r", old).is_err());
+    }
+    for method in [
+        "wrong-sequence",
+        "wrong-checksum",
+        "wrong-ack",
+        "wrong-md5",
+        "wrong-timestamp",
+    ] {
+        let mut s = spoof.clone();
+        s["singbox_dpi_spoof_method"] = method.into();
+        assert!(dpi(&s, "r", current).is_ok(), "{method}");
+    }
+    for s in [
+        json!({}),
+        json!({"singbox_dpi_fragment":"tcp","singbox_dpi_fragment_fallback_delay":"1min"}),
+        json!({"singbox_dpi_spoof_sni":"VK.com"}),
+        json!({"singbox_dpi_fragment":"record","singbox_dpi_spoof_method":"wrong-ack"}),
+    ] {
+        assert!(dpi(&s, "r", current).is_err(), "{s}");
+    }
+}

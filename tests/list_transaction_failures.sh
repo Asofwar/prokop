@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
@@ -87,7 +87,7 @@ UCI
     PROKOP_PERSISTENT_LIST_CACHE_DIR="$case_dir/cache" \
     PROKOP_SERVICE_INIT="$WORK_DIR/bin/init-prokop" \
     NFT_TABLE_NAME=prokop \
-    ucode -L "$PROKOP_LIB" "$PROKOP_LIB/components/updates.uc" list-update >"$case_dir/output.log" 2>&1 || status="$?"
+    "$PROKOP_RUST_CORE" router-v1 components/updates "$PROKOP_LIB" list-update >"$case_dir/output.log" 2>&1 || status="$?"
   [ "$status" -eq 1 ] || fail "$phase failure must abort the update"
   [ -s "$case_dir/network.log" ] || fail "$phase did not reach source download"
   cmp "$case_dir/before.json" "$case_dir/rulesets/alpha-remote-domains-ruleset.json" || fail "$phase changed active rules"
@@ -131,7 +131,7 @@ env PATH="$WORK_DIR/bin:$PATH" TMPDIR="$case_dir/tmp" \
   PROKOP_PERSISTENT_LIST_CACHE_DIR="$case_dir/cache" \
   PROKOP_SERVICE_INIT="$WORK_DIR/bin/init-prokop" \
   NFT_TABLE_NAME=prokop \
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/components/updates.uc" list-update >"$case_dir/output.log" 2>&1 || status="$?"
+  "$PROKOP_RUST_CORE" router-v1 components/updates "$PROKOP_LIB" list-update >"$case_dir/output.log" 2>&1 || status="$?"
 [ "$status" -eq 1 ] || fail "a failed generation commit must abort the update"
 if grep -Eq '^(-f|add|insert|delete|flush|replace|create)( |$)' "$case_dir/nft.log" 2>/dev/null; then
   fail "the aborted list update changed live nftables: $(cat "$case_dir/nft.log")"

@@ -1,39 +1,5 @@
 #!/usr/bin/env bash
-# The backend package of the OpenWrt SDK recipe (prokop/Makefile) is the
-# package build.sh builds for the releases (D-21 (a), UC-082): the same
-# files with the same modes and contents, the same conffiles, and package
-# scripts that do the same.
-#
-# Before, the SDK package lacked /etc/init.d/prokop-torrserver-direct
-# (TorrServer Direct could not be enabled), installed the configuration
-# 0600 where build.sh installed it 0644 (both install it 0600 now: it holds
-# secrets), copied the library with whatever modes the checkout had, refused an
-# x.y.z-N release version (so did the LuCI app's recipe), never stopped
-# Prokop before an apk upgrade (apk runs no pre-upgrade script of a package
-# without Package/preinst), and OpenWrt's default package scripts, which
-# the SDK wraps around a package's own, enabled Prokop on its first install
-# and started it after every install and upgrade: also a Prokop the user
-# had stopped (D-15) and, on apk, before its configuration was migrated.
-# Their prerm disables Prokop on a removal: a reinstall (opkg install
-# --force-reinstall, remove and install) must keep Prokop's autostart, as
-# build.sh's packages do, once their postinst no longer enables it. Their
-# prerm also stopped Prokop a second time on an opkg upgrade and on a
-# removal (on apk before package_prerm), as the user, besides
-# package_prerm's stops: after a removal and a new install Prokop showed as
-# stopped by the user where build.sh's shows it not started; and the SDK
-# prerm took an
-# opkg prerm without an action (service/package.uc remember_upgrade_state)
-# for a removal also on an upgrade (PKG_UPGRADE=1), where build.sh's let
-# package_prerm decide by the service's state, while build.sh's took it for
-# an upgrade also on a removal, which left the kill-switch, the explicit
-# start and a restart for the next install behind.
-#
-# The SDK recipe runs through GNU make against a stand-in of the SDK's
-# rules.mk and package.mk with OpenWrt's install commands and its way of
-# writing a package script (shexport, echo); the default package scripts
-# follow OpenWrt's lib/functions.sh and include/package-pack.mk (24.10
-# ipk, 25.12 apk); the init script is the real one, with its rc.d moved
-# into a scratch root, behind an rc.common stand-in.
+# Compare release and SDK payloads under a restrictive umask, then run their hooks.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -100,24 +66,24 @@ stage:
 	chmod 0755 $(STAGE)/control/preinst $(STAGE)/control/postinst-pkg $(STAGE)/control/prerm-pkg
 	printf '%s|%s\n' '$(PKG_VERSION)' '$(PKG_RELEASE)' > $(STAGE)/version
 MK
-# Both recipes build from a checkout whose modes are not the package's (a
-# umask of 077, a checkout that marks files executable): an executable and
-# a private file in the library, a private library directory, a private
-# configuration.
+# Keep this checkout separate from the source under test.
 SRC="$WORK_DIR/src"
 mkdir -p "$SRC"
 cp -R "$BUILD_SCRIPT" "$ROOT_DIR/prokop" "$SRC/"
-chmod 0755 "$SRC/prokop/files/usr/lib/core/constants.uc"
-chmod 0600 "$SRC/prokop/files/usr/lib/service/package.uc"
-chmod 0700 "$SRC/prokop/files/usr/lib/core" "$SRC/prokop/files/usr/lib"
+mkdir -p "$SRC/rust"
+cp "$ROOT_DIR/rust/"{version.mk,versions.sh,Cargo.toml} "$SRC/rust/"
+cp -R "$ROOT_DIR/luci-app-prokop" "$SRC/"
+chmod 0600 "$SRC/prokop/files/usr/bin/prokop"
+chmod 0700 "$SRC/prokop/files/etc/init.d"
 chmod 0600 "$SRC/prokop/files/etc/config/prokop"
 sdk_stage() {
   local version="$1" out="$2"
+  printf 'version = "%s"\n' "$version" >"$SRC/rust/Cargo.toml"
   (umask 077 && make -s -C "$SRC/prokop" -f "$WORK_DIR/sdk/stage.mk" TOPDIR="$WORK_DIR/sdk" \
-    STAGE="$out" PROKOP_PACKAGE_VERSION="$version" stage) >"$WORK_DIR/make.log" 2>&1
+    STAGE="$out" stage) >"$WORK_DIR/make.log" 2>&1
 }
-sdk_stage 1.2.3 "$WORK_DIR/sdk-stage" || fail "make could not build the SDK recipe: $(cat "$WORK_DIR/make.log")"
-(umask 077 && build_recipe_root "$SRC/build.sh" 1.2.3 "$WORK_DIR/build-root") ||
+sdk_stage 3.2.3 "$WORK_DIR/sdk-stage" || fail "make could not build the SDK recipe: $(cat "$WORK_DIR/make.log")"
+(umask 077 && build_recipe_root "$SRC/build.sh" 3.2.3 "$WORK_DIR/build-root") ||
   fail "could not build build.sh's backend root"
 build_recipe_scripts "$BUILD_SCRIPT" "$WORK_DIR/build-scripts" || fail "could not write build.sh's package scripts"
 SDK="$WORK_DIR/sdk-stage"
@@ -140,13 +106,12 @@ grep -Fxq 'f 600 ./etc/config/prokop' "$WORK_DIR/build.list" ||
   fail "the packages install /etc/config/prokop $(grep -F ' ./etc/config/prokop' "$WORK_DIR/build.list"), not 0600"
 grep -Fxq 'f 644 ./usr/share/prokop/defaults/prokop' "$WORK_DIR/build.list" ||
   fail "the packages install the default configuration $(grep -F ' ./usr/share/prokop/defaults/prokop' "$WORK_DIR/build.list"), not 0644"
-grep -Fq '1.2.3' "$SDK/root/usr/lib/prokop/core/constants.uc" ||
-  fail "the SDK package does not carry its version in core/constants.uc"
+grep -Fxq '3.2.3-1|' "$SDK/version" || fail "wrong internal IPK version"
 cmp -s "$BUILD/ipk/conffiles" "$SDK/control/conffiles" ||
   fail "the SDK package's conffiles differ: $(cat "$SDK/control/conffiles")"
 
-# x.y.z only, as build.sh, the updater and the installer (UPD-8).
-for version in 1.2 1.2.3-4 1.2.3-r4 1.2.3-; do
+# The Rust workspace is the only version source.
+for version in 3.2 3.2.3-4 3.2.3-r4 3.2.3- 3.2.3-dev.0; do
   if sdk_stage "$version" "$WORK_DIR/sdk-invalid"; then
     fail "the SDK recipe must refuse the release version $version"
   fi
@@ -161,12 +126,14 @@ version:
 	printf '%s|%s|%s\n' '$(PKG_VERSION)' '$(PKG_RELEASE)' '$(PROKOP_COMPILED_VERSION)'
 MK
 luci_version() {
-  make -s -C "$ROOT_DIR/luci-app-prokop" -f "$WORK_DIR/sdk/version.mk" TOPDIR="$WORK_DIR/sdk" \
-    PROKOP_PACKAGE_VERSION="$1" version 2>"$WORK_DIR/make.log"
+  printf 'version = "%s"\n' "$1" >"$SRC/rust/Cargo.toml"
+  make -s -C "$SRC/luci-app-prokop" -f "$WORK_DIR/sdk/version.mk" TOPDIR="$WORK_DIR/sdk" \
+    CONFIG_USE_APK="${2:-}" version 2>"$WORK_DIR/make.log"
 }
-actual="$(luci_version 1.2.3)" || fail "the LuCI app's recipe refused 1.2.3: $(cat "$WORK_DIR/make.log")"
-[ "$actual" = "1.2.3||1.2.3" ] || fail "the LuCI app's recipe reads 1.2.3 as $actual, not 1.2.3||1.2.3"
-for version in 1.2.3-4 1.2.3-r4; do
+[[ $(luci_version 3.2.3) == '3.2.3-1||3.2.3' ]]
+[[ $(luci_version 3.2.3-dev.9) == '3.2.3~dev9-1||3.2.3-dev.9' ]]
+[[ $(luci_version 3.2.3-dev.9 y) == '3.2.3_pre9-r1||3.2.3-dev.9' ]]
+for version in 3.2.3-4 3.2.3-r4; do
   if luci_version "$version" >/dev/null; then
     fail "the LuCI app's recipe must refuse the release version $version"
   fi
@@ -186,17 +153,13 @@ cat >"$WORK_DIR/bin/prokop" <<'SH'
 printf 'prokop %s\n' "$*" >>"$EVENTS"
 exit "${PROKOP_PRERM_STATUS:-0}"
 SH
-cat >"$WORK_DIR/bin/mirror-migration" <<'SH'
-#!/bin/sh
-printf 'mirror-migration\n' >>"$EVENTS"
-SH
 cat >"$WORK_DIR/bin/logger" <<'SH'
 #!/bin/sh
 printf 'logger %s\n' "$*" >>"$EVENTS"
 SH
 chmod 0755 "$WORK_DIR/bin/"*
 local_paths() {
-  sed -e "s#/usr/share/prokop/mirror-migration.sh#$WORK_DIR/bin/mirror-migration#g" \
+  sed -e "s#/usr/libexec/prokop-core#$WORK_DIR/bin/core#g" \
     -e "s#/usr/bin/prokop#$WORK_DIR/bin/prokop#g" \
     -e "s#/usr/lib/prokop#$WORK_DIR/no-lib#g" "$1" >"$2"
   chmod 0755 "$2"
@@ -224,7 +187,7 @@ called() {
 # opkg runs the installed "prerm upgrade <new>" with PKG_UPGRADE=1 or
 # "prerm remove" with PKG_UPGRADE=0, and sets PKG_ROOT (libopkg
 # pkg_run_script); the ipk's prerm sources prerm-pkg from default_prerm
-# with its own $0 first. A prerm without an action (service/package.uc
+# with its own $0 first. A prerm without an action (service/package
 # remember_upgrade_state) is an upgrade under PKG_UPGRADE=1, as
 # default_prerm takes it: both recipes pass no action on, and
 # package_prerm decides by the service's state; a removal would leave a
@@ -237,7 +200,7 @@ called() {
 for run in "1|upgrade 1.2.4|upgrade 1.2.4" "0|remove|remove" "1||" "0||remove"; do
   IFS='|' read -r pkg_upgrade args action <<<"$run"
   # shellcheck disable=SC2086 # the package manager's arguments
-  expected="$(called env PKG_ROOT=/ PKG_UPGRADE="$pkg_upgrade" ucode "$WORK_DIR/ipk-prerm" $args)"
+  expected="$(called env PKG_ROOT=/ PKG_UPGRADE="$pkg_upgrade" sh "$WORK_DIR/ipk-prerm" $args)"
   [ "$expected" = "0|prokop package_prerm${action:+ $action};" ] ||
     fail "build.sh's prerm ${args:-without an action} (PKG_UPGRADE=$pkg_upgrade): $expected"
   # shellcheck disable=SC2016,SC2086 # expanded by sh; the package manager's arguments
@@ -261,14 +224,14 @@ sdk="$(called sh "$WORK_DIR/sdk-preinst" install)"
 # apk runs the incoming "pre-upgrade <new> <old>", whose failure keeps the
 # installed release (UC-197), and "pre-deinstall <old>" for a removal.
 for status in 0 3; do
-  expected="$(PROKOP_PRERM_STATUS=$status called ucode "$WORK_DIR/apk-pre-upgrade" 1.2.4 1.2.3)"
+  expected="$(PROKOP_PRERM_STATUS=$status called sh "$WORK_DIR/apk-pre-upgrade" 1.2.4 1.2.3)"
   [ "$expected" = "$status|prokop package_prerm upgrade 1.2.4;" ] || fail "build.sh's pre-upgrade: $expected"
   sdk="$(PROKOP_PRERM_STATUS=$status called env APK_SCRIPT=pre-upgrade sh "$WORK_DIR/sdk-pre-upgrade" 1.2.4 1.2.3)"
   [ "$sdk" = "$expected" ] || fail "the SDK apk pre-upgrade does not do what build.sh's does: $sdk"
 done
 sdk="$(called env APK_SCRIPT=pre-install sh "$WORK_DIR/sdk-preinst" 1.2.4)"
 [ "$sdk" = "0|" ] || fail "the SDK apk pre-install must do nothing: $sdk"
-expected="$(called ucode "$WORK_DIR/apk-pre-deinstall" 1.2.3)"
+expected="$(called sh "$WORK_DIR/apk-pre-deinstall" 1.2.3)"
 [ "$expected" = "0|prokop package_prerm remove;" ] || fail "build.sh's pre-deinstall: $expected"
 sdk="$(called env APK_SCRIPT=pre-deinstall sh "$WORK_DIR/sdk-prerm-pkg" 1.2.3)"
 [ "$sdk" = "$expected" ] || fail "the SDK apk pre-deinstall does not do what build.sh's does: $sdk"
@@ -277,13 +240,24 @@ sdk="$(called env APK_SCRIPT=pre-deinstall sh "$WORK_DIR/sdk-prerm-pkg" 1.2.3)"
 
 # The SDK package's init scripts in an installed root. /etc/init.d/prokop
 # is the real one, its rc.d moved into that root, behind an rc.common
-# stand-in that records what reaches service/initd.uc; the others record
+# stand-in that records what reaches service/initd; the others record
 # their actions.
 INSTALLED="$WORK_DIR/installed"
 RC_D="$INSTALLED/etc/rc.d"
 mkdir -p "$INSTALLED/etc/init.d" "$INSTALLED/real" "$INSTALLED/opkg-info" "$RC_D"
-sed "s#/etc/rc\\.d#$RC_D#g" "$SDK/root/etc/init.d/prokop" >"$INSTALLED/real/prokop"
-grep -Fq "$RC_D" "$INSTALLED/real/prokop" || fail "could not move the init script's rc.d into the installed root"
+export PROKOP_RC_D_DIR="$RC_D" PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/state"
+mkdir -p "$PROKOP_RUNTIME_STATE_DIR"
+cp "$SDK/root/etc/init.d/prokop" "$INSTALLED/real/prokop"
+cat >"$WORK_DIR/bin/core" <<'SH'
+#!/bin/sh
+case "$4" in
+  package-action|links) exec "$PROKOP_RUST_CORE" "$@" ;;
+  restart-plan) echo fallback; exit 0 ;;
+esac
+shift 3
+printf 'initd %s\n' "$*" >>"$EVENTS"
+SH
+chmod +x "$WORK_DIR/bin/core"
 cat >"$WORK_DIR/rc.common" <<'SH'
 #!/bin/sh
 # OpenWrt's /etc/rc.common as far as enable, disable and a procd script's
@@ -305,11 +279,7 @@ disable() {
 	rm -f "$IPKG_INSTROOT$RC_D"/K??$name
 }
 . "$initscript"
-initd_ucode() {
-	printf 'initd %s\n' "$*" >>"$EVENTS"
-	# No sing-box of another program blocks a restart.
-	[ "$1" != restart-blocked ]
-}
+PROKOP_CORE="$WORK_DIR/bin/core"
 start() {
 	start_service "$@"
 	service_started "$@"
@@ -497,7 +467,7 @@ autostart_enabled || fail "ipk remove without an action: OpenWrt's default packa
 # An opkg upgrade stops Prokop once, as build.sh's packages do: package_prerm
 # stops it for the upgrade (PROKOP_STOP_SOURCE=package), and the default
 # prerm's plain stop that follows must not stop it again. That second stop
-# would be the user's (service/initd.uc stop_request_source): it would end
+# would be the user's (service/initd stop_request_source): it would end
 # the explicit start and show a Prokop that package_postinst did not start
 # again as stopped by the user, not as failed or not started, and its
 # explicit stop would take down the interception that a refused stop for
@@ -573,12 +543,12 @@ initd_started "$INSTALLED/etc/init.d/prokop" start ||
   fail "a start outside a package manager must start Prokop"
 set_autostart disabled
 PATH="$WORK_DIR/bin:$PATH" "$INSTALLED/etc/init.d/prokop" enable >/dev/null 2>&1 || true
+echo "invalid" >"$PROKOP_RUNTIME_STATE_DIR/start-retry.pid"
 autostart_enabled || fail "an enable outside a package manager must enable Prokop"
 : >"$EVENTS"
 PATH="$WORK_DIR/bin:$PATH" "$INSTALLED/etc/init.d/prokop" disable >/dev/null 2>&1 || true
 ! autostart_enabled || fail "a disable outside a package manager must disable Prokop"
-grep -Fxq 'initd cancel-scheduled-start-retry' "$EVENTS" ||
-  fail "a disable outside a package manager must cancel the retry of a failed start"
+[ ! -e "$PROKOP_RUNTIME_STATE_DIR/start-retry.pid" ] || fail "disable kept a retry marker"
 IMAGE_RC_D="$WORK_DIR/image$RC_D"
 mkdir -p "$IMAGE_RC_D"
 PATH="$WORK_DIR/bin:$PATH" env PKG_ROOT="$WORK_DIR/image" IPKG_INSTROOT="$WORK_DIR/image" \

@@ -3,12 +3,12 @@ set -euo pipefail
 
 # DPI autotune isolation: production bypass contract and mark flow.
 #
-# 1. The contract (autotune/contract.uc) accepts the real Prokop setup and
+# 1. The contract (autotune/contract) accepts the real Prokop setup and
 #    refuses every system where the probe-mark bypass is missing, ambiguous,
 #    preceded by an unsafe rule or scheduled before the probe chains, where
 #    another table, legacy iptables, policy routing or production inbound
 #    rules could still touch the probe or its replies.
-# 2. The temporary chains (isolation.uc model) give the probe connection the
+# 2. The temporary chains (isolation model) give the probe connection the
 #    canonical probe mark in a route chain that accepts (so it is re-routed
 #    with it) and normalize nfqws-injected packets (desync | probe mark =
 #    0x48000000) back to 0x08000000, so production only ever sees that mark.
@@ -19,16 +19,16 @@ set -euo pipefail
 #    are evaluated on the same rulesets to show they leak exactly where the
 #    old rule-order dependency is removed.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
+LIB="$ROOT/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-PROKOP_LIB="$LIB" ucode -L "$LIB" "$LIB/autotune/isolation.uc" model 172.217.20.163 > "$WORK/model.json"
-PROKOP_LIB="$LIB" ucode -L "$LIB" "$LIB/autotune/isolation.uc" model 172.217.20.163 direct > "$WORK/model-direct.json"
+PROKOP_LIB="$LIB" "$PROKOP_RUST_CORE" router-v1 autotune/isolation "$LIB" model 172.217.20.163 > "$WORK/model.json"
+PROKOP_LIB="$LIB" "$PROKOP_RUST_CORE" router-v1 autotune/isolation "$LIB" model 172.217.20.163 direct > "$WORK/model-direct.json"
 # The candidate queue limited to the first 9 packets of a connection
-# (settings.nfqws_first_packets, providers/nfqueue/queue_limit.uc).
-PROKOP_AUTOTUNE_MODEL_PACKETS=9 PROKOP_LIB="$LIB" ucode -L "$LIB" "$LIB/autotune/isolation.uc" model 172.217.20.163 > "$WORK/model-limited.json"
-PROKOP_AUTOTUNE_MODEL_PACKETS=9 PROKOP_LIB="$LIB" ucode -L "$LIB" "$LIB/autotune/isolation.uc" model 172.217.20.163 tune > "$WORK/model-limited-tune.json"
+# (settings.nfqws_first_packets, providers/nfqueue/queue_limit).
+PROKOP_AUTOTUNE_MODEL_PACKETS=9 PROKOP_LIB="$LIB" "$PROKOP_RUST_CORE" router-v1 autotune/isolation "$LIB" model 172.217.20.163 > "$WORK/model-limited.json"
+PROKOP_AUTOTUNE_MODEL_PACKETS=9 PROKOP_LIB="$LIB" "$PROKOP_RUST_CORE" router-v1 autotune/isolation "$LIB" model 172.217.20.163 tune > "$WORK/model-limited-tune.json"
 
 ROOT="$ROOT" LIB="$LIB" WORK="$WORK" node <<'JS'
 const fs = require('fs');
@@ -98,7 +98,7 @@ function contract(listing, ipRules = IPRULES, options = {}) {
   fs.writeFileSync(path.join(WORK, 'ruleset.json'), JSON.stringify({ nftables: listing }));
   fs.writeFileSync(path.join(WORK, 'context.json'), JSON.stringify({ ip_rules: ipRules, options: { ...OPTIONS, ...options } }));
   let out;
-  try { out = execFileSync('ucode', ['-L', LIB, path.join(LIB, 'autotune/contract.uc'), 'evaluate',
+  try { out = execFileSync(process.env.PROKOP_RUST_CORE, ["router-v1", "autotune/contract", LIB, 'evaluate',
     path.join(WORK, 'ruleset.json'), path.join(WORK, 'context.json')], { encoding: 'utf8' }); }
   catch (e) { out = e.stdout; }
   return JSON.parse(out);

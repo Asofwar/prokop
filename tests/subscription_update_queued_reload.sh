@@ -16,8 +16,8 @@ set -eo pipefail
 # before the update or while it ran; without one the update records it.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-UPDATES_UC="$ROOT_DIR/prokop/files/usr/lib/components/updates.uc"
-REAL_LIB="$ROOT_DIR/prokop/files/usr/lib"
+UPDATES_MODULE=components/updates
+REAL_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 : >"$WORK_DIR/start.explicit"
 
@@ -32,101 +32,6 @@ fail() {
   exit 1
 }
 
-write_stub() {
-  mkdir -p "$(dirname "$1")"
-  printf '%s\n' "$2" >"$1"
-}
-
-stub_header='#!/usr/bin/env ucode
-let fs = require("fs");
-
-function as_string(value) {
-    return value == null ? "" : "" + value;
-}
-
-function record(line) {
-    let path = getenv("FAKE_CALL_LOG") || "";
-    let old = path == "" ? null : fs.readfile(path);
-    if (path != "")
-        fs.writefile(path, (old == null ? "" : old) + line + "\n");
-}
-'
-
-FAKE_LIB="$WORK_DIR/lib"
-
-# One subscription changed.
-write_stub "$FAKE_LIB/subscription/cache.uc" "$stub_header"'
-let mode = as_string(ARGV[0]);
-record("subscription/cache:" + mode);
-if (mode == "ensure-runtime-dirs")
-    exit(0);
-if (mode == "update-request") {
-    print("1 0 0 0\n");
-    exit(0);
-}
-exit(64);
-'
-
-# The reload state this update records as applied: $FAKE_RELOAD_STATE.
-write_stub "$FAKE_LIB/service/state.uc" "$stub_header"'
-let mode = as_string(ARGV[0]);
-record("service/state:" + mode);
-if (mode == "write-current-reload-state-clean") {
-    fs.writefile(getenv("FAKE_RELOAD_STATE"), "current\n");
-    exit(0);
-}
-if (mode == "acquire-runtime-dir-lock" ||
-    mode == "acquire-runtime-dir-lock-wait" ||
-    mode == "release-runtime-dir-lock" ||
-    mode == "stop-managed-sing-box-runtime" ||
-    mode == "start-managed-sing-box-runtime" ||
-    mode == "wait-single-ready-sing-box-runtime" ||
-    mode == "run-pending-reload-if-requested" ||
-    mode == "runtime-apply-allowed")
-    exit(0);
-exit(64);
-'
-
-write_stub "$FAKE_LIB/config/validator.uc" "$stub_header"'
-record("config/validator:" + as_string(ARGV[0]));
-exit(ARGV[0] == "validate-runtime" ? 0 : 64);
-'
-
-# With $FAKE_QUEUE_DURING_UPDATE set, a reload is queued while the update
-# publishes the new sing-box configuration (init.d, for a configuration
-# change that arrives meanwhile).
-write_stub "$FAKE_LIB/singbox/runtime.uc" "$stub_header"'
-let mode = as_string(ARGV[0]);
-record("singbox/runtime:" + mode);
-if (mode == "commit-config-stage") {
-    if (as_string(ARGV[2]) != "")
-        fs.writefile(ARGV[2], "backup\n");
-    if (getenv("FAKE_QUEUE_DURING_UPDATE") == "1")
-        fs.writefile(getenv("PROKOP_PENDING_RELOAD_FILE"), "reason=on_config_change\nupdated_at=1\nrequest=2\n");
-    exit(0);
-}
-if (mode == "configure-service" || mode == "prepare-config-stage" ||
-    mode == "discard-config-stage" || mode == "restore-config-stage")
-    exit(0);
-exit(64);
-'
-
-# Exercise a normal restart with hot updates disabled explicitly. A missing
-# provider module also returns failure but would hide a broken test setup.
-write_stub "$FAKE_LIB/singbox/providers.uc" "$stub_header"'
-let mode = as_string(ARGV[0]);
-record("singbox/providers:" + mode);
-exit(mode == "requested" ? 1 : 64);
-'
-
-for module in priority dns_failover; do
-  write_stub "$FAKE_LIB/singbox/$module.uc" "$stub_header"'
-let mode = as_string(ARGV[0]);
-record("singbox/'"$module"':" + mode);
-exit(mode == "stop-runtime" || mode == "start-runtime" ? 0 : 64);
-'
-done
-
 RUN="$WORK_DIR/run"
 PENDING="$RUN/reload.pending"
 RELOAD_STATE="$WORK_DIR/reload-state"
@@ -136,7 +41,7 @@ run_update() {
   mkdir -p "$WORK_DIR/tmp" "$RUN"
   env \
     TMPDIR="$WORK_DIR/tmp" \
-    PROKOP_LIB="$FAKE_LIB" \
+    PROKOP_TEST_DRIVER="$ROOT_DIR/tests/helpers/subscription_peer.sh" \
     PROKOP_RUNTIME_STATE_DIR="$RUN" \
     PROKOP_EXPLICIT_START_FILE="$WORK_DIR/start.explicit" \
     PROKOP_SUBSCRIPTION_UPDATE_LOCK_DIR="$RUN/subscription-update.lock" \
@@ -155,7 +60,7 @@ run_update() {
     PROKOP_RULE_CONDITION_CACHE_DIR="$RUN/rule-condition-cache" \
     FAKE_RELOAD_STATE="$RELOAD_STATE" \
     FAKE_CALL_LOG="$WORK_DIR/calls.log" \
-    ucode -L "$REAL_LIB" "$UPDATES_UC" subscription-update-if-due
+    "$PROKOP_RUST_CORE" router-v1 "$UPDATES_MODULE" "$REAL_LIB" subscription-update-if-due
 }
 
 applied() {

@@ -1,285 +1,99 @@
 #!/bin/sh /etc/rc.common
-# OpenWrt rc.common reads these variables and requires ash's local builtin.
-# shellcheck disable=SC2034,SC3043
-
-# Private procd entry point, invoked with /bin/sh directly. procd keeps
-# argv across respawns. Resolve the optional package at each start and
-# replace this shell so procd supervises the worker's actual PID.
-if [ -z "${initscript:-}" ] && [ "${1:-}" = --supervise ] && [ "$#" = 5 ]; then
-    shift
-    core=$1
-    lib=$2
-    script=$3
-    mode=$4
-    module=${script#"$lib"/}
-    module=${module%.uc}
-
-    case "$core" in
-        /*)
-            if [ -x "$core" ] && cap=$("$core" router-v1 supports "$module" 2>/dev/null) &&
-                [ "$cap" = "{\"kind\":\"$module\",\"version\":1}" ]; then
-                export PROKOP_RUST_CORE="$core"
-                exec "$core" router-v1 "$module" "$lib" "$mode"
-            fi
-            ;;
-    esac
-    export PROKOP_RUST_CORE=off
-    exec ucode -L "$lib" "$script" "$mode"
-fi
-
+# rc.common supplies action, initscript, local and the procd functions.
+# shellcheck disable=SC2034,SC3043,SC2154
 START=99
-# Only a shutdown hook (shutdown below): a reboot runs no stop of Prokop.
 STOP=01
 USE_PROCD=1
 EXTRA_COMMANDS="retry_start_on_wan_up handle_wan_up"
 EXTRA_HELP="        retry_start_on_wan_up Retry failed cold start after WAN comes up\n        handle_wan_up Reload or retry after monitored WAN comes up\n"
+NAME=prokop
+PROKOP_CORE=/usr/libexec/prokop-core
 
-script=$(readlink "$initscript")
-NAME="$(basename "${script:-$initscript}")"
-PROKOP_LIB="/usr/lib/prokop"
-PROKOP_INITD_UC="$PROKOP_LIB/service/initd.uc"
-
-initd_ucode() {
-    [ -r "$PROKOP_INITD_UC" ] || return 1
-    env PROKOP_LIB="$PROKOP_LIB" \
-        PROKOP_SERVICE_NAME="$NAME" \
-        ucode -L "$PROKOP_LIB" "$PROKOP_INITD_UC" "$@"
+initd_command() {
+    PROKOP_SERVICE_NAME="$NAME" PKG_ROOT="${PKG_ROOT:-}" APK_SCRIPT="${APK_SCRIPT:-}" \
+        "$PROKOP_CORE" router-v1 service/initd /usr/lib/prokop "$@"
 }
 
-sync_service_triggers() {
-    _procd_call sync_service_triggers_payload
-}
+# During firmware image construction rc.common owns offline links.
+if [ -z "${IPKG_INSTROOT:-}" ]; then
+    enable() { initd_command links enable; }
+    disable() { initd_command links disable; }
+fi
+status_service() { initd_command status-service; }
+retry_start_on_wan_up() { initd_command retry-start-on-wan-up "$$"; }
+handle_wan_up() { initd_command handle-wan-up "$$"; }
 
+# rc_procd holds descriptor 1000. Return before the worker needs another
+# init script so the child cannot inherit a lock it will wait for.
+transition() {
+    [ -x "$PROKOP_CORE" ] || return 1
+    if [ -e "/proc/$$/fd/1000" ]; then
+        # shellcheck disable=SC3023
+        initd_command "$1" "${2:-}" </dev/null >/dev/null 2>&1 1000>&- &
+        return 0
+    fi
+    initd_command "$1" "${2:-}" "$$"
+}
+start_service() {
+    if [ "${action:-}" = start ] && initd_command package-action "${1:-}"; then exit 0; fi
+    transition start-service "${1:-}"
+    PROKOP_LAST_START_STATUS=$?
+    return "$PROKOP_LAST_START_STATUS"
+}
+service_started() { return "${PROKOP_LAST_START_STATUS:-0}"; }
+stop_service() {
+    if [ "${action:-}" = stop ] && [ -z "${PROKOP_STOP_SOURCE:-}" ] && initd_command package-action "${1:-}"; then exit 0; fi
+    initd_command stop-service "$$" || exit "$?"
+}
+shutdown() {
+    "$PROKOP_CORE" router-v1 service/lifecycle /usr/lib/prokop capture-selector-state </dev/null >/dev/null 2>&1 || :
+}
+restart() {
+    local plan
+    plan="$(initd_command restart-plan)" || return 1
+    if [ "$plan" = restart ]; then
+        rc_procd true
+        transition restart-service "${1:-}"
+    else
+        trap '' TERM
+        stop "$@"
+        trap - TERM
+        start "$@"
+    fi
+}
 sync_service_triggers_payload() {
     json_init
     json_add_string name "$NAME"
     service_triggers
-    _procd_ubus_call set >/dev/null 2>&1 || true
+    _procd_ubus_call set >/dev/null 2>&1 || :
 }
-
-start_service() {
-    # The start of OpenWrt's default package script starts nothing; the
-    # exit leaves procd without a registration of Prokop, as the package
-    # operation found it (package_default_action). A restart is never that
-    # script's.
-    if [ "${action:-}" = start ] && package_default_action "$1"; then
-        exit 0
-    fi
-
-    # rcS/procd keeps its service transaction on fd 1000. Prokop starts and
-    # verifies the separate sing-box procd service, so doing the full workflow
-    # inside that transaction deadlocks nested service control until procd's
-    # timeout. Detach the tracked worker and let rcS continue; LuCI reports the
-    # action as "starting" until service/initd.uc completes it. This shell
-    # exits as soon as start_service returns, so the worker owns reload.lock
-    # and the UI job under its own identity, not under $$. Its outcome is not
-    # known here: callers that act on it use service/initd.uc start-and-wait.
-    # Only a worker that cannot be launched at all fails this call.
-    if [ -e "/proc/$$/fd/1000" ]; then
-        if [ ! -r "$PROKOP_INITD_UC" ]; then
-            PROKOP_LAST_START_STATUS=1
-            return 1
-        fi
-        # shellcheck disable=SC3023 # BusyBox ash closes the procd lock.
-        initd_ucode start-service "$1" </dev/null >/dev/null 2>&1 1000>&- &
-        PROKOP_LAST_START_STATUS=0
-        return 0
-    fi
-
-    initd_ucode start-service "$1" "$$"
-    PROKOP_LAST_START_STATUS="$?"
-    return "$PROKOP_LAST_START_STATUS"
-}
-
-service_started() {
-    return "${PROKOP_LAST_START_STATUS:-0}"
-}
-
-# OpenWrt's default package scripts (lib/functions.sh default_postinst and
-# default_prerm), which a package built with the SDK runs around its own
-# (prokop/Makefile), enable every init script of the package on a first
-# install and start it after every install and upgrade, and disable it on
-# a removal. For Prokop that is package_postinst's decision
-# (service/package.uc): it starts again a Prokop that ran before the
-# upgrade, once its configuration is migrated, and leaves a new install and
-# a Prokop the user stopped down (D-15). Autostart stays as the user left
-# it, also across a removal and a new install (opkg install
-# --force-reinstall, the in-app rollback of a failed upgrade): no package
-# script enables Prokop again. So it is with build.sh's packages, which run
-# no default script. A package manager runs its scripts with PKG_ROOT
-# (opkg) or APK_SCRIPT (apk) set: there a plain "enable", "disable" or
-# "start" is that default script. Prokop's own start passes
-# PROKOP_START_REQUEST (service/initd.uc start-and-wait), a deferred or
-# triggered start its reason, and an image build (IPKG_INSTROOT) enables and
-# disables Prokop as every other init script. The default prerm's plain
-# stop stops nothing: package_prerm's own stops name their source
-# (stop_service).
-package_default_action() {
-    [ -z "${IPKG_INSTROOT:-}" ] &&
-        [ -n "${PKG_ROOT:-}${APK_SCRIPT:-}" ] &&
-        [ -z "${PROKOP_START_REQUEST:-}" ] &&
-        [ -z "${1:-}" ]
-}
-
-enable() {
-    package_default_action && return 0
-
-    # rc.common's enable.
-    local name err=1
-    name="$(basename "$initscript")"
-    [ "$START" ] &&
-        ln -sf "../init.d/$name" "$IPKG_INSTROOT/etc/rc.d/S${START}${name##S[0-9][0-9]}" &&
-        err=0
-    [ "$STOP" ] &&
-        ln -sf "../init.d/$name" "$IPKG_INSTROOT/etc/rc.d/K${STOP}${name##K[0-9][0-9]}" &&
-        err=0
-    return "$err"
-}
-
-disable() {
-    package_default_action && return 0
-
-    # A failed start schedules a delayed retry.  Removing only the rc.d link
-    # leaves that worker alive, so an explicit disable must cancel it first.
-    # A deferred start is no autostart: its retry stays (service/initd.uc).
-    [ -n "${IPKG_INSTROOT:-}" ] || initd_ucode cancel-scheduled-start-retry >/dev/null 2>&1 || true
-
-    local name
-    name="$(basename "$initscript")"
-    rm -f "$IPKG_INSTROOT"/etc/rc.d/S??"$name"
-    rm -f "$IPKG_INSTROOT"/etc/rc.d/K??"$name"
-}
-
-stop_service() {
-    # The plain stop of OpenWrt's default prerm stops nothing:
-    # package_prerm stops Prokop for the upgrade or the removal
-    # (PROKOP_STOP_SOURCE=package) and reports a stop that failed or was
-    # refused; for a removal it takes down what that stop left with an
-    # explicit stop of its own (PROKOP_STOP_SOURCE=user). The default
-    # prerm's stop runs after it (opkg) or before it (apk's pre-deinstall),
-    # and a second, plain stop would be the user's (service/initd.uc
-    # stop_request_source): a new install would show Prokop stopped by the
-    # user, not as not started. build.sh's packages run no default script.
-    # The exit leaves procd as package_prerm's stop left it.
-    if [ "${action:-}" = stop ] && [ -z "${PROKOP_STOP_SOURCE:-}" ] && package_default_action "$1"; then
-        exit 0
-    fi
-
-    initd_ucode stop-service "$$"
-    local status="$?"
-    # rc.common calls procd_kill even when stop_service returns an error.
-    # Abort this invocation when Stop fails, so procd does not unregister a
-    # service whose runtime is still up and then report success.
-    [ "$status" -eq 0 ] || exit "$status"
-}
-
-# rcS runs this at a reboot (the K01 link). It stops nothing: the next boot
-# starts from scratch, and a full stop would only add DNS and nft changes
-# and flash writes to every reboot. It keeps the selection, also one made on
-# an external dashboard, for the start after the reboot (C4, LC-9).
-shutdown() {
-    [ -r "$PROKOP_LIB/service/lifecycle.uc" ] || return 0
-    env PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$PROKOP_LIB/service/lifecycle.uc" capture-selector-state \
-        </dev/null >/dev/null 2>&1 || true
-    return 0
-}
-
-restart() {
-    # A sing-box of another program outlives the stop, and the start after it
-    # refuses the ambiguous runtime: refuse the restart before the stop
-    # instead of taking Prokop down (service/initd.uc restart-blocked).
-    if initd_ucode restart-blocked; then
-        return 1
-    fi
-    # A running Prokop restarts in one transition that keeps dnsmasq
-    # forwarding to sing-box (service/initd.uc restart-service), detached
-    # from procd's service transaction as start_service's worker is. The
-    # service stays registered, as a start registers it. A package script's
-    # restart (PKG_ROOT, APK_SCRIPT) stops and starts as before: the upgrade
-    # replaced the files the running Prokop was started from.
-    if [ -z "${PKG_ROOT:-}${APK_SCRIPT:-}" ] && initd_ucode restart-applies; then
-        if command -v rc_procd >/dev/null 2>&1; then
-            rc_procd true
-        fi
-        if [ -e "/proc/$$/fd/1000" ]; then
-            # shellcheck disable=SC3023 # BusyBox ash closes the procd lock.
-            initd_ucode restart-service "$1" </dev/null >/dev/null 2>&1 1000>&- &
-            return 0
-        fi
-        initd_ucode restart-service "$1" "$$"
-        return "$?"
-    fi
-    trap '' TERM
-    stop "$@"
-    trap - TERM
-    start "$@"
-}
-
 reload_service() {
-    local reason="$1"
     local result status
-
-    trap 'initd_ucode reload-release "$$" >/dev/null 2>&1 || true' INT TERM
-    result="$(initd_ucode reload-service "$reason" "$$")"
-    status="$?"
+    trap 'initd_command reload-release "$$" >/dev/null 2>&1 || :' INT TERM
+    result="$(initd_command reload-service "${1:-}" "$$")"
+    status=$?
     trap - INT TERM
-
     case "$result" in
-        sync)
-            sync_service_triggers
-            ;;
-        # Keep the queue acknowledgement visible to its callers (list worker,
-        # snapshot restore, autotune apply).  The status stays 0: they tell an
-        # accepted-but-not-applied request from a completed lifecycle by this
-        # token, so the list worker retains its durable apply marker and a
-        # restore never confirms a configuration the runtime has not loaded.
-        queued)
-            printf '%s\n' queued
-            ;;
-        # An explicit stop holds the runtime down: the reload was skipped
-        # (snapshot restore, autotune apply; D-15, UC-056).
-        stopped)
-            printf '%s\n' stopped
-            ;;
+        sync) _procd_call sync_service_triggers_payload ;;
+        queued|stopped) printf '%s\n' "$result" ;;
     esac
     return "$status"
 }
-
-status_service() {
-    initd_ucode status-service
-}
-
-retry_start_on_wan_up() {
-    initd_ucode retry-start-on-wan-up "$$"
-}
-
-handle_wan_up() {
-    initd_ucode handle-wan-up "$$"
-}
-
 service_triggers() {
-    local plan kind event target init action reason
-
-    plan="$(initd_ucode trigger-plan)" || return 0
-
+    local plan kind event target init op reason
+    plan="$(initd_command trigger-plan)" || return 0
     procd_open_trigger
-    while IFS="$(printf '\t')" read -r kind event target init action reason; do
+    while IFS="$(printf '\t')" read -r kind event target init op reason; do
         case "$kind" in
-        delay)
-            PROCD_RELOAD_DELAY="$event"
-            ;;
-        config)
-            procd_add_config_trigger "$event" "$target" "$init" "$action" "$reason"
-            ;;
-        interface)
-            if [ -n "$reason" ]; then
-                procd_add_interface_trigger "$event" "$target" "$init" "$action" "$reason"
-            else
-                procd_add_interface_trigger "$event" "$target" "$init" "$action"
-            fi
-            ;;
+            delay) PROCD_RELOAD_DELAY="$event" ;;
+            config) procd_add_config_trigger "$event" "$target" "$init" "$op" "$reason" ;;
+            interface)
+                set -- "$event" "$target" "$init" "$op"
+                [ -z "$reason" ] || set -- "$@" "$reason"
+                procd_add_interface_trigger "$@"
+                ;;
         esac
-    done << EOF
+    done <<EOF
 $plan
 EOF
     procd_close_trigger

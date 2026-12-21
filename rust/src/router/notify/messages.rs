@@ -40,7 +40,7 @@ fn bytes(n: u64) -> String {
 pub(super) fn health(router: &Router) -> &'static str {
     let path = env_or("PROKOP_NOTIFY_HEALTH_FILE", "");
     let h = if path.is_empty() {
-        capture(&mut router.subcommand("diagnostics/health", &["get"], router.installed()))
+        capture(&mut router.module("diagnostics/health", &["get"]))
             .and_then(|v| serde_json::from_str(&v).ok())
             .unwrap_or_default()
     } else {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Which `ip` sets the TPROXY route and fwmark rule (core/ip_command.uc, #28).
+# Which `ip` sets the TPROXY route and fwmark rule (core/ip_command, #28).
 # An update of BusyBox can point /sbin/ip at BusyBox's applet
 # (openwrt/openwrt#6431), which cannot set Prokop's rules. Three cases:
 #  1. `ip` in PATH is iproute2: it is used, as before;
@@ -11,13 +11,12 @@ set -euo pipefail
 #     changes, and stop leaves the running rule in place.
 # The environment diagnostics row names the program and the reason.
 #
-# nft/apply.uc runs for real; every `ip` is a double with the kernel's answers.
+# nft/apply runs for real; every `ip` is a double with the kernel's answers.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-UCODE="$(command -v ucode)"
 NODE="$(command -v node || true)"
 
 fail() {
@@ -94,9 +93,9 @@ export PROKOP_RUNTIME_STATE_DIR="$WORK/run" PROKOP_LEGACY_FORKOP_ROOT="$WORK/leg
 export PROKOP_IP_FULL_PATH="$WORK/libexec/ip-full"
 MARK=0x00100000
 
-nft() { PATH="$WORK/bin:$WORK/tools" "$UCODE" -L "$LIB" "$LIB/nft/apply.uc" "$@"; }
+nft() { PATH="$WORK/bin:$WORK/tools" "$PROKOP_RUST_CORE" router-v1 nft/apply "$LIB" "$@"; }
 environment() { PATH="$WORK/bin:$WORK/tools" PROKOP_IF_INET6_FILE="$WORK/none" PROKOP_ENV_SING_BOX_PID=0 \
-  "$UCODE" -L "$LIB" "$LIB/diagnostics/environment.uc" check; }
+  "$PROKOP_RUST_CORE" router-v1 diagnostics/environment "$LIB" check; }
 row() {
   [ -n "$NODE" ] || return 0
   local got

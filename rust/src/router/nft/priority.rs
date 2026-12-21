@@ -2,8 +2,8 @@
 //! Output packets have neither a client interface nor a link-layer source.
 use super::*;
 
-pub(super) const V4: &str = "198.18.0.0/15";
-pub(super) const V6: &str = "fc00::/18";
+pub(super) const V4: &str = FAKEIP_IPV4;
+pub(super) const V6: &str = FAKEIP_IPV6;
 const FAMILIES: [(&str, &str, usize); 2] = [("ip", "", 0), ("ip6", "6", 1)];
 pub(super) struct Priority<'a> {
     pub interfaces: &'a str,

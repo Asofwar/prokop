@@ -110,7 +110,7 @@ pub(super) fn evaluate(listing: &[Value], routes: &Value, o: &Value, c: &Value) 
 pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     if arg(args, 0) != "evaluate" {
         return Err(invalid(
-            "Usage: autotune/contract.uc evaluate <nft-json> [context-json]",
+            "Usage: autotune/contract evaluate <nft-json> [context-json]",
         ));
     }
     let listing = read_json(arg(args, 1));

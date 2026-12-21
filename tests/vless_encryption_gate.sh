@@ -2,8 +2,8 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-SINGBOX_GENERATOR_UC="$PROKOP_LIB/singbox/generator.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+SINGBOX_GENERATOR_MODULE=singbox/generator
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -21,7 +21,7 @@ generate() {
   mkdir -p "$2.section-cache" "$2.rulesets"
   TMP_SUBSCRIPTION_FOLDER="$WORK_DIR/subscriptions" \
     PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK_DIR/persistent" \
-    ucode -L "$PROKOP_LIB" "$SINGBOX_GENERATOR_UC" generate-config-fixture \
+    "$PROKOP_RUST_CORE" router-v1 "$SINGBOX_GENERATOR_MODULE" "$PROKOP_LIB" generate-config-fixture \
       "$1" "$2" "127.0.0.1" "0" "$3"
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Service check from the router (diagnostics/service_probe.uc, issue #27):
+# Service check from the router (diagnostics/service_probe, issue #27):
 # every target asks its own public path with its own method and compares the
 # HTTP code with the codes that confirm the service.
 #  * an API without a key answering 401 is reachable (ok);
@@ -14,10 +14,9 @@ set -euo pipefail
 # dig, curl and the Clash API reader are doubles; nothing leaves the machine.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-UCODE="$(command -v ucode)"
 export WORK PROKOP_LIB="$LIB"
 
 fail() {
@@ -68,13 +67,14 @@ case " $* " in *" --max-filesize "*) exit 63 ;; esac
 exit 0
 SH
 # The Clash API reader: no connection matches this request.
-cat >"$WORK/bin/ucode" <<'SH'
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat >"$WORK/bin/peer" <<'SH'
 #!/bin/sh
 echo '{"connections":[]}'
 SH
 chmod 0755 "$WORK/bin/"*
 
-probe() { : >"$WORK/curl.log"; PATH="$WORK/bin:$PATH" "$UCODE" -L "$LIB" "$LIB/diagnostics/service_probe.uc" "$@" >"$WORK/out"; }
+probe() { : >"$WORK/curl.log"; PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "diagnostics/service_probe" "$LIB" "$@" >"$WORK/out"; }
 field() {
   node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
     const v = process.argv[1].split(".").reduce((o, k) => o == null ? o : o[k], d);

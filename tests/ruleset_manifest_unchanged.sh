@@ -15,8 +15,8 @@ set -euo pipefail
 # is skipped without them.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-RULESET_CACHE_UC="$LIB/singbox/ruleset_cache.uc"
+LIB="$ROOT_DIR/rust/src/router"
+RULESET_CACHE_MODULE=singbox/ruleset_cache
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -31,7 +31,7 @@ stamp() { stat -c '%i %Y.%y %s' "$1"; }
 CACHE="$WORK/cache"
 MANIFEST="$CACHE/manifest.json"
 mkdir -p "$WORK/bin" "$CACHE"
-export LIB RULESET_CACHE_UC WORK
+export LIB RULESET_CACHE_MODULE WORK
 export PROKOP_RULESET_CACHE_DIR="$CACHE"
 export PROKOP_RULESET_CACHE_MANIFEST="$MANIFEST"
 export PROKOP_RULESET_RUNTIME_CACHE_DIR="$WORK/runtime-cache"
@@ -68,7 +68,7 @@ plain_config() {
   printf '{"route":{"rule_set":[]}}\n' >"$WORK/config.json"
 }
 materialize() {
-  ucode -L "$LIB" "$RULESET_CACHE_UC" materialize-config "$WORK/config.json" "$@" >/dev/null 2>&1
+  "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$LIB" materialize-config "$WORK/config.json" "$@" >/dev/null 2>&1
 }
 
 # ---- 1. no remote rule set: the empty manifest is written once -----------------
@@ -123,7 +123,7 @@ else
     cp -a "$PROKOP_RULESET_CACHE_DIR/." "$WORK/full/"
     mount --bind "$WORK/full" "$PROKOP_RULESET_CACHE_DIR"
     dd if=/dev/zero of="$PROKOP_RULESET_CACHE_DIR/filler" bs=1k count=64 2>/dev/null || true
-    ucode -L "$LIB" "$RULESET_CACHE_UC" materialize-config "$WORK/config.json" cache-only >/dev/null 2>&1 || exit 3
+    "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$LIB" materialize-config "$WORK/config.json" cache-only >/dev/null 2>&1 || exit 3
     cat "$PROKOP_RULESET_CACHE_MANIFEST" >"$WORK/after"
     ls -a "$PROKOP_RULESET_CACHE_DIR" >"$WORK/listing"
   ' || status=$?

@@ -2,10 +2,10 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-GENERATOR_UC="$PROKOP_LIB/singbox/generator.uc"
-PARSER_UC="$PROKOP_LIB/subscription/parser.uc"
-VALIDATOR_UC="$PROKOP_LIB/config/validator.uc"
+export PROKOP_LIB="$ROOT_DIR/rust/src/router"
+GENERATOR_MODULE=singbox/generator
+PARSER_MODULE=subscription/parser
+VALIDATOR_MODULE=config/validator
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -109,73 +109,38 @@ JSON
 runtime_config="$WORK_DIR/runtime-config.json"
 mkdir -p "$runtime_config.section-cache"
 TMP_SUBSCRIPTION_FOLDER="$WORK_DIR/subscriptions" \
-  ucode -L "$PROKOP_LIB" "$GENERATOR_UC" generate-config-fixture \
+  "$PROKOP_RUST_CORE" router-v1 "$GENERATOR_MODULE" "$PROKOP_LIB" generate-config-fixture \
     "$WORK_DIR/runtime-tags.json" "$runtime_config" "127.0.0.1" "0"
 
-ucode -e '
+node -e '
 let fs = require("fs");
-let config = json(fs.readfile(ARGV[0]));
-let proxy_cache = json(fs.readfile(ARGV[1]));
-let backup_cache = json(fs.readfile(ARGV[2]));
+let config = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+let proxy_cache = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+let backup_cache = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
 let by_tag = {};
 let count = 0;
-for (let outbound in config.outbounds || []) {
-    if (by_tag[outbound.tag])
-        die("duplicate generated outbound tag: " + outbound.tag + "\n");
-    by_tag[outbound.tag] = outbound;
-    count++;
+for (let outbound of config.outbounds || []) {
+  if (by_tag[outbound.tag]) throw new Error("duplicate generated outbound tag: " + outbound.tag + "\n");
+  by_tag[outbound.tag] = outbound;
+  count++;
 }
-if (length(keys(by_tag)) != count)
-    die("generated outbound tags are not globally unique\n");
-
-for (let tag in [
-    "direct-out", "bypass-out", "proxy-out", "backup-out",
-    "germany", "germany-1", "germany-2", "germany-3",
-    "bypass-out-1", "dns-server-1", "service-mixed-in-1",
-    "proxy-urltest-ut_name-out-1", "proxy-priority-pg_main-out-1",
-    "proxy-interface-1-out", "direct-out-1", "json-hop", "json-hop-1", "json-hop-2",
-    "json-group", "proxy-urltest-ut_name-out", "proxy-urltest-ut_regex-out",
-    "proxy-priority-pg_main-out"
-])
-    if (!by_tag[tag])
-        die("missing allocated outbound tag: " + tag + "\n");
-
+if (Object.keys(by_tag).length != count) throw new Error("generated outbound tags are not globally unique\n");
+for (let tag of ["direct-out", "bypass-out", "proxy-out", "backup-out", "germany", "germany-1", "germany-2", "germany-3", "bypass-out-1", "dns-server-1", "service-mixed-in-1", "proxy-urltest-ut_name-out-1", "proxy-priority-pg_main-out-1", "proxy-interface-1-out", "direct-out-1", "json-hop", "json-hop-1", "json-hop-2", "json-group", "proxy-urltest-ut_name-out", "proxy-urltest-ut_regex-out", "proxy-priority-pg_main-out"]) if (!by_tag[tag]) throw new Error("missing allocated outbound tag: " + tag + "\n");
 let json_group = by_tag["json-group"];
-if (length(json_group.outbounds || []) != 2 ||
-    json_group.outbounds[0] != "json-hop-1" || json_group.outbounds[1] != "direct-out-1")
-    die("JSON outbound references were not rewritten to allocated tags\n");
-if (json_group.default != "json-hop-1")
-    die("JSON selector default was not rewritten to its allocated tag\n");
-
+if ((json_group.outbounds || []).length != 2 || json_group.outbounds[0] != "json-hop-1" || json_group.outbounds[1] != "direct-out-1") throw new Error("JSON outbound references were not rewritten to allocated tags\n");
+if (json_group.default != "json-hop-1") throw new Error("JSON selector default was not rewritten to its allocated tag\n");
 let name_group = by_tag["proxy-urltest-ut_name-out"];
 let regex_group = by_tag["proxy-urltest-ut_regex-out"];
-if (length(name_group.outbounds || []) != 7)
-    die("display-name filter did not select duplicate subscription, JSON and interface outbounds\n");
-for (let tag in [ "germany", "germany-1", "germany-2", "germany-3", "proxy-interface-1-out", "json-hop", "json-hop-1" ])
-    if (index(name_group.outbounds, tag) < 0)
-        die("display-name filter is missing " + tag + "\n");
-if (length(regex_group.outbounds || []) != 4)
-    die("display-name regex did not collapse runtime suffixes\n");
-for (let tag in [ "germany", "germany-1", "germany-2", "germany-3" ])
-    if (index(regex_group.outbounds, tag) < 0)
-        die("display-name regex is missing " + tag + "\n");
-
+if ((name_group.outbounds || []).length != 7) throw new Error("display-name filter did not select duplicate subscription, JSON and interface outbounds\n");
+for (let tag of ["germany", "germany-1", "germany-2", "germany-3", "proxy-interface-1-out", "json-hop", "json-hop-1"]) if (name_group.outbounds.indexOf(tag) < 0) throw new Error("display-name filter is missing " + tag + "\n");
+if ((regex_group.outbounds || []).length != 4) throw new Error("display-name regex did not collapse runtime suffixes\n");
+for (let tag of ["germany", "germany-1", "germany-2", "germany-3"]) if (regex_group.outbounds.indexOf(tag) < 0) throw new Error("display-name regex is missing " + tag + "\n");
 let names = proxy_cache.outboundMetadata.names || {};
-for (let tag in [ "germany", "germany-1", "germany-2", "germany-3" ])
-    if (names[tag] != "germany")
-        die("runtime suffix leaked into display name for " + tag + "\n");
-if (names["proxy-interface-1-out"] != "wg0" ||
-    names["json-hop"] != "json-hop" || names["json-hop-1"] != "json-hop")
-    die("interface or JSON display tag metadata is missing\n");
-if (names["bypass-out-1"] != "bypass-out" ||
-    names["dns-server-1"] != "dns-server" ||
-    names["service-mixed-in-1"] != "service-mixed-in" ||
-    names["proxy-urltest-ut_name-out-1"] != "proxy-urltest-ut_name-out" ||
-    names["proxy-priority-pg_main-out-1"] != "proxy-priority-pg_main-out")
-    die("system-tag collision suffix leaked into display metadata\n");
-if ((backup_cache.outboundMetadata.names || {})["json-hop-2"] != "json-hop")
-    die("cross-section JSON tag allocation or display metadata is invalid\n");
-' "$runtime_config" "$runtime_config.section-cache/proxy.json" \
+for (let tag of ["germany", "germany-1", "germany-2", "germany-3"]) if (names[tag] != "germany") throw new Error("runtime suffix leaked into display name for " + tag + "\n");
+if (names["proxy-interface-1-out"] != "wg0" || names["json-hop"] != "json-hop" || names["json-hop-1"] != "json-hop") throw new Error("interface or JSON display tag metadata is missing\n");
+if (names["bypass-out-1"] != "bypass-out" || names["dns-server-1"] != "dns-server" || names["service-mixed-in-1"] != "service-mixed-in" || names["proxy-urltest-ut_name-out-1"] != "proxy-urltest-ut_name-out" || names["proxy-priority-pg_main-out-1"] != "proxy-priority-pg_main-out") throw new Error("system-tag collision suffix leaked into display metadata\n");
+if ((backup_cache.outboundMetadata.names || {})["json-hop-2"] != "json-hop") throw new Error("cross-section JSON tag allocation or display metadata is invalid\n");
+' -- "$runtime_config" "$runtime_config.section-cache/proxy.json" \
   "$runtime_config.section-cache/backup.json" || fail "runtime outbound tag allocation"
 
 cat >"$WORK_DIR/duplicate-json-tags.json" <<'JSON'
@@ -217,7 +182,8 @@ validate_rejects() {
   local fixture="$1"
   local expected="$2"
   local output
-  local normalized="$WORK_DIR/validator-$(basename "$fixture")"
+  local normalized
+  normalized="$WORK_DIR/validator-$(basename "$fixture")"
   node - "$fixture" "$normalized" <<'JS'
 const fs = require('fs');
 const input = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
@@ -226,7 +192,7 @@ input.settings.bootstrap_dns_server = ['77.88.8.8'];
 input.settings.yacd_secret_key ??= 'test-clash-secret';
 fs.writeFileSync(process.argv[3], JSON.stringify(input));
 JS
-  if output="$(PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$VALIDATOR_UC" \
+  if output="$("$PROKOP_RUST_CORE" router-v1 "$VALIDATOR_MODULE" "$PROKOP_LIB" \
       validate-runtime-fixture "$normalized" '{}' 2>/dev/null)"; then
     fail "validator accepted $fixture"
   fi
@@ -260,17 +226,15 @@ cat >"$WORK_DIR/xray-duplicates.json" <<'JSON'
 ]
 JSON
 
-ucode -L "$PROKOP_LIB" "$PARSER_UC" normalize-content \
+"$PROKOP_RUST_CORE" router-v1 "$PARSER_MODULE" "$PROKOP_LIB" normalize-content \
   "$WORK_DIR/xray-duplicates.json" "$WORK_DIR/xray-normalized.json"
-ucode -e '
+node -e '
 let fs = require("fs");
-let value = json(fs.readfile(ARGV[0]));
+let value = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
 let outbounds = value.outbounds || [];
-if (length(outbounds) != 2 || outbounds[0].tag != "germany" || outbounds[1].tag != "germany-1")
-    die("Xray duplicate runtime tags were not allocated\n");
-if (outbounds[0].remark != "germany" || outbounds[1].remark != "germany")
-    die("Xray runtime suffix leaked into user-visible names\n");
-' "$WORK_DIR/xray-normalized.json" || fail "Xray duplicate display names"
+if (outbounds.length != 2 || outbounds[0].tag != "germany" || outbounds[1].tag != "germany-1") throw new Error("Xray duplicate runtime tags were not allocated\n");
+if (outbounds[0].remark != "germany" || outbounds[1].remark != "germany") throw new Error("Xray runtime suffix leaked into user-visible names\n");
+' -- "$WORK_DIR/xray-normalized.json" || fail "Xray duplicate display names"
 
 cat >"$WORK_DIR/xray-unsupported-flow.json" <<'JSON'
 {
@@ -290,24 +254,17 @@ cat >"$WORK_DIR/xray-unsupported-flow.json" <<'JSON'
 }
 JSON
 
-ucode -L "$PROKOP_LIB" "$PARSER_UC" normalize-content \
+"$PROKOP_RUST_CORE" router-v1 "$PARSER_MODULE" "$PROKOP_LIB" normalize-content \
   "$WORK_DIR/xray-unsupported-flow.json" "$WORK_DIR/xray-supported.json"
-ucode -e '
+node -e '
 let fs = require("fs");
-let outbounds = json(fs.readfile(ARGV[0])).outbounds || [];
+let outbounds = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).outbounds || [];
 let good = false;
-for (let outbound in outbounds) {
-    if (outbound.flow == "xtls-rprx-vision-udp443" || outbound.tag == "proxy-bad")
-        die("unsupported Xray VLESS flow was retained\n");
-    if (outbound.type == "urltest")
-        for (let tag in outbound.outbounds || [])
-            if (tag == "proxy-bad")
-                die("URLTest retained a reference to an unsupported Xray VLESS outbound\n");
-            else if (tag == "proxy-good")
-                good = true;
+for (let outbound of outbounds) {
+  if (outbound.flow == "xtls-rprx-vision-udp443" || outbound.tag == "proxy-bad") throw new Error("unsupported Xray VLESS flow was retained\n");
+  if (outbound.type == "urltest") for (let tag of outbound.outbounds || []) if (tag == "proxy-bad") throw new Error("URLTest retained a reference to an unsupported Xray VLESS outbound\n");else if (tag == "proxy-good") good = true;
 }
-if (!good)
-    die("supported Xray outbound was removed with the unsupported flow\n");
-' "$WORK_DIR/xray-supported.json" || fail "Xray unsupported VLESS flow filtering"
+if (!good) throw new Error("supported Xray outbound was removed with the unsupported flow\n");
+' -- "$WORK_DIR/xray-supported.json" || fail "Xray unsupported VLESS flow filtering"
 
 printf 'outbound tag checks passed\n'

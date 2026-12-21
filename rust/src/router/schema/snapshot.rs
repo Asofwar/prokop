@@ -348,3 +348,20 @@ pub(super) fn network(db: &mut Cursor, request: &Value, c: &Value) -> Result<Val
     }
     Ok(result)
 }
+
+#[test]
+fn discord_shares_cloudflare_only_on_media_ports() {
+    let mut v = json!({});
+    network_defaults(&mut v).unwrap();
+    let ranges = v.items("__shared_cidrs");
+    for shared in ["104.16.0.0/12", "162.159.0.0/16", "2606:4700::/32"] {
+        assert!(ranges.iter().any(|c| c == shared), "{shared}");
+    }
+    for other in ["66.22.192.0/18", "35.214.0.0/16", "1.2.3.4/32", ""] {
+        assert!(!ranges.iter().any(|c| c == other), "{other}");
+    }
+    let ports = v.s("__voice_ports");
+    for port in ["3478", "50000-65535", "5000-5020", "19294-19344"] {
+        assert!(ports.split(',').any(|s| s == port));
+    }
+}

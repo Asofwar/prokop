@@ -88,7 +88,7 @@ const EVENT_OUTCOMES: Record<string, EventOutcome> = {
   stale: 'cancelled',
   refused: 'cancelled',
   cancelled: 'cancelled',
-  // A restore while Prokop was stopped by the user (diagnostics/health.uc).
+  // A restore while Prokop was stopped by the user (diagnostics/health).
   not_started: 'not_started',
 };
 
@@ -120,7 +120,7 @@ export function eventOutcomeView(outcome: EventOutcome): {
   }
 }
 
-// What a recorded event was about (diagnostics/health.uc event kinds).
+// What a recorded event was about (diagnostics/health event kinds).
 export function eventKindLabel(kind: string): string {
   switch (kind) {
     case 'start':

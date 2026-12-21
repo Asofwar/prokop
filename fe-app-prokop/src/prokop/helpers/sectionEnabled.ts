@@ -1,4 +1,4 @@
-// The enabled flag of a rule as the backend reads it (core/common.uc
+// The enabled flag of a rule as the backend reads it (core/common
 // section_enabled, UC-105): unset is on; 1, true, yes or on in any letter
 // case is on; any other value is off.
 export function isSectionEnabled(value?: string | null) {

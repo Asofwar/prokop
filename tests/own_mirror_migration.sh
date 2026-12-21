@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+export PROKOP_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
@@ -26,7 +26,7 @@ const fixture = {
 console.log(JSON.stringify(fixture));
 NODE
 
-PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$PROKOP_LIB/config/migration.uc" \
+"$PROKOP_RUST_CORE" router-v1 config/migration "$PROKOP_LIB" \
   migrate-fixture "$WORK_DIR/fixture.json" > "$WORK_DIR/result.json"
 
 node - "$WORK_DIR/fixture.json" "$WORK_DIR/result.json" "$WORK_DIR/again.json" <<'NODE'
@@ -53,7 +53,7 @@ assert(out.config.settings.applied_migrations.includes('fork_mirror_opt_in_v1'))
 fs.writeFileSync(process.argv[4], JSON.stringify(out.config));
 NODE
 
-PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$PROKOP_LIB/config/migration.uc" \
+"$PROKOP_RUST_CORE" router-v1 config/migration "$PROKOP_LIB" \
   migrate-fixture "$WORK_DIR/again.json" > "$WORK_DIR/again-result.json"
 node - "$WORK_DIR/again.json" "$WORK_DIR/again-result.json" <<'NODE'
 const fs = require('fs');
@@ -64,7 +64,7 @@ NODE
 
 sed 's#https://mirror.51343.ru/#https://custom-mirror.example/#g' \
   "$WORK_DIR/fixture.json" > "$WORK_DIR/custom.json"
-PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$PROKOP_LIB/config/migration.uc" \
+"$PROKOP_RUST_CORE" router-v1 config/migration "$PROKOP_LIB" \
   migrate-fixture "$WORK_DIR/custom.json" > "$WORK_DIR/custom-result.json"
 node - "$WORK_DIR/custom-result.json" <<'NODE'
 const fs = require('fs');

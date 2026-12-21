@@ -1,6 +1,7 @@
 //! Component selection, package and binary update transactions.
 pub(super) mod action;
 mod arch;
+pub(in crate::router) mod bundle;
 mod progress;
 mod release;
 use super::*;
@@ -33,8 +34,12 @@ pub(super) fn updater(_: &Router, args: &[&str]) -> Result<u8> {
         "string-remove-suffix" => println!("{}", a.strip_suffix(b).unwrap_or(a)),
         "github-response-ok" => require(release::ok(&document()?))?,
         "prokop-release-plan" => {
-            let assets = release::plan(&document()?, a, b, yes(c)).ok_or_else(failed)?;
-            println!("{}", release::plan_tsv(&assets));
+            let platform = bundle::Platform::detect(b).map_err(invalid)?;
+            let asset = platform.select(&document()?, a).ok_or_else(failed)?;
+            println!(
+                "{}\t{}\t{}\t{}",
+                asset.page, asset.name, asset.url, asset.hash
+            );
         }
         "release-metadata-tsv" => {
             let doc = document()?;
@@ -60,10 +65,10 @@ pub(super) fn updater(_: &Router, args: &[&str]) -> Result<u8> {
         "updates-normalize-sing-box-version" | "updates-normalize-zapret-version" => {
             println!("{}", arch::normalize(a, mode.contains("zapret")))
         }
-        "prokop-release-version-valid" => require(arch::stable(a).is_some())?,
+        "prokop-release-version-valid" => require(bundle::Version::parse(a).is_some())?,
         "prokop-release-version-compare" => {
-            let l = arch::stable(a).ok_or_else(failed)?;
-            let r = arch::stable(b).ok_or_else(failed)?;
+            let l = bundle::Version::parse(a).ok_or_else(failed)?;
+            let r = bundle::Version::parse(b).ok_or_else(failed)?;
             println!("{}", l.cmp(&r) as i8);
         }
         "updates-zip-inner-package-path" => emit(arch::zip(&input()?, a, b, c)),

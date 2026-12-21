@@ -23,6 +23,7 @@ const files = await glob([
 ], {
     ignore: [
         '**/*.test.ts',
+        '**/*.d.ts',
         '**/main.js',
         '../luci-app-prokop/htdocs/luci-static/resources/view/prokop/main.js',
     ],

@@ -85,3 +85,39 @@ impl Progress {
         self.save(&mut v);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recovery_keeps_a_single_rollback_stage_and_the_original_failure() {
+        let path = env::temp_dir().join(format!(
+            "prokop-progress-{}-{}",
+            std::process::id(),
+            now().as_nanos()
+        ));
+        fs::create_dir(&path).unwrap();
+        let file = path.join("progress");
+        let progress = Progress {
+            file: file.to_string_lossy().into_owned(),
+            value: RefCell::new(json!({"stages":[],"outcome":""})),
+        };
+        for stage in ["resolve", "install", "rollback", "download", "restart"] {
+            progress.stage(stage);
+        }
+        progress.finish(false);
+        progress.finish(true);
+        let report = read_json(&file);
+        fs::remove_file(file).unwrap();
+        fs::remove_dir(path).unwrap();
+        let stages: Vec<_> = report["stages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(stages, ["resolve", "install", "rollback"]);
+        assert_eq!(report["outcome"], "failed");
+    }
+}

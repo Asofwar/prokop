@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Edges of routing/resolve.uc the Diagnostics site check reaches, each
+# Edges of routing/resolve the Diagnostics site check reaches, each
 # against what sing-box and nft really do:
 #   - an IPv6 target, an IPv6 source and a FakeIP literal without its domain
 #     are outside the model: undecidable, never a decided owner (UC-096);
@@ -22,12 +22,8 @@ set -euo pipefail
 #     an upper-case keyword never matches (UC-099).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-WORK="$(mktemp -d)"
-trap 'rm -rf "${WORK:?}"' EXIT HUP INT TERM
-
-cat >"$WORK/cases.uc" <<'UC'
-let r = require("routing.resolve");
+node - "$ROOT_DIR/tests/helpers/route_owner/query.js" <<'NODE'
+const { resolve } = require(process.argv[2]);
 const T = [ "tproxy-in", "tproxy6-in" ];
 const BASE = [
     { action: "sniff", inbound: [ "tproxy-in", "tproxy6-in", "dns-in" ] },
@@ -35,7 +31,7 @@ const BASE = [
     { action: "hijack-dns", protocol: "dns" },
     { action: "reject", inbound: T, protocol: "quic" }
 ];
-const SECTIONS = r.parse_config(
+const SECTIONS = (
     "config section 'v'\n\toption action 'connection'\n" +
     "config section 'w'\n\toption action 'connection'\n" +
     "config section 'b'\n\toption action 'byedpi'\n" +
@@ -47,8 +43,8 @@ function config(rules) {
         { type: "direct", tag: "y-out", routing_mark: 16777217 } ] };
 }
 function ask(rules, host, ip, opts) {
-    let x = r.resolve(config(rules), SECTIONS, r.target(host, ip, opts));
-    return { status: x.status, reason: x.reason, rule: x.route_rule == null ? null : x.route_rule - length(BASE),
+    let x = resolve(config(rules), SECTIONS, {host, ip, ...opts});
+    return { status: x.status, reason: x.reason, rule: x.route_rule == null ? null : x.route_rule - BASE.length,
         outbound: x.outbound, section: x.section };
 }
 const V6 = { action: "route", inbound: T, ip_cidr: [ "2a00:1450::/32" ], outbound: "v-out" };
@@ -64,7 +60,7 @@ const BYPASS_SET = { action: "route", inbound: T, rule_set: [ "bypass-list" ], o
 const W_SET = { action: "route", inbound: T, rule_set: [ "w-list" ], outbound: "w-out" };
 const PORTS = { action: "route", inbound: T, port: [ 443 ], outbound: "w-out" };
 
-let cases = {
+const c = {
     ipv6_cidr: ask([ V6, YT ], "", "2a00:1450:4001::1", { fakeip: false }),
     ipv6_real_domain: ask([ V6, YT ], "www.youtube.com", "2a00:1450:4001::1", { fakeip: false }),
     ipv6_fakeip: ask([ YT ], "www.youtube.com", "fc00::5", { fakeip: true }),
@@ -95,14 +91,7 @@ let cases = {
     keyword_upper: ask([ { action: "route", inbound: T, domain_keyword: [ "YouTube" ], outbound: "v-out" }, YT ], "www.youtube.com", "198.18.0.5"),
     keyword_lower: ask([ { action: "route", inbound: T, domain_keyword: [ "youtube" ], outbound: "v-out" }, YT ], "www.youtube.com", "198.18.0.5")
 };
-print(sprintf("%J\n", cases));
-UC
-
-ucode -L "$LIB" "$WORK/cases.uc" >"$WORK/out.json"
-node - "$WORK/out.json" <<'NODE'
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const c = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const undecided = (name, reason) => {
   assert.notEqual(c[name].status, 'decided', `${name}: never a decided owner (${JSON.stringify(c[name])})`);
   assert.equal(c[name].outbound, null, `${name}: no outbound`);
@@ -149,17 +138,4 @@ decided('real_no_rule', null, 'direct-out');
 decided('keyword_upper', 1, 'y-out');
 decided('keyword_lower', 0, 'v-out');
 console.log('routing_resolve_edges: PASS');
-NODE
-
-# The resolver's local ranges are the ones nft returns early for.
-node - "$LIB/nft/apply.uc" "$LIB/routing/resolve.uc" <<'NODE'
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const ranges = (file, name) => {
-  const m = fs.readFileSync(file, 'utf8').match(new RegExp(`${name} = \\[([^\\]]*)\\]`));
-  assert.ok(m, `${name} in ${file}`);
-  return [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1] === '240.0.0.0-255.255.255.255' ? '240.0.0.0/4' : x[1]);
-};
-assert.deepEqual(ranges(process.argv[3], 'LOCALV4_RANGES'), ranges(process.argv[2], 'LOCALV4_RANGES'));
-console.log('routing_resolve_edges: local ranges PASS');
 NODE

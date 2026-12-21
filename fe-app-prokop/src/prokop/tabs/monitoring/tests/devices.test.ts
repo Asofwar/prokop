@@ -235,7 +235,7 @@ describe('route usage', () => {
 });
 
 describe('device traffic polling', () => {
-  // Each read runs ucode and nft on the router: not more often than every
+  // Each read runs Rust and nft on the router: not more often than every
   // 5 s while the Devices page is open.
   it('reads the counters every 5 s', () => {
     expect(DEVICE_TRAFFIC_POLL_INTERVAL_MS).toBe(5000);

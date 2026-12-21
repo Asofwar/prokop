@@ -236,7 +236,7 @@ pub(super) fn action(mode: &str, args: &[&str]) -> Result<u8> {
             checked_file(key, s.replace(',', "\n") + "\n")?;
             return Ok(0);
         }
-        _ => return Err(Failure(1, "Usage: nft/apply.uc <operation> ...".into())),
+        _ => return Err(Failure(1, "Usage: nft/apply <operation> ...".into())),
     };
     if !response.is_empty() {
         println!("{response}");

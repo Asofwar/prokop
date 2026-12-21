@@ -7,9 +7,9 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-KS_UC="$PROKOP_LIB/killswitch/runtime.uc"
-DNS_UC="$PROKOP_LIB/dns/apply.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+KS_MODULE=killswitch/runtime
+DNS_MODULE=dns/apply
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -43,6 +43,7 @@ esac
 exit 0
 NFT
 # Every flush records which kill-switch files exist at that moment.
+export PROKOP_TEST_FLUSH="$WORK_DIR/bin/sync"
 cat >"$WORK_DIR/bin/sync" <<'SH'
 #!/bin/sh
 printf '%s\n' "$(cd "$KILLSWITCH_STATE_DIR" && ls -1 | tr '\n' ' ')" >>"$WORK_DIR/sync.log"
@@ -80,7 +81,7 @@ dhcp.@dnsmasq[0].server=127.0.0.42
 EOF
 printf '3.3.3.0/24' >"$WORK_DIR/elements"
 
-ks() { ucode -L "$PROKOP_LIB" "$KS_UC" "$@"; }
+ks() { "$PROKOP_RUST_CORE" router-v1 "$KS_MODULE" "$PROKOP_LIB" "$@"; }
 POLICY="$KILLSWITCH_STATE_DIR/policy.nft"
 STATE="$KILLSWITCH_STATE_DIR/state.json"
 SERVERS="$KILLSWITCH_STATE_DIR/dnsmasq.servers"
@@ -120,12 +121,12 @@ grep -Eq '(^| )policy\.nft\.tmp\.[0-9]+ ' "$WORK_DIR/sync.log" || fail "a change
 # The servers file dnsmasq reads: flushed when it changes, untouched otherwise.
 : >"$WORK_DIR/sync.log"
 sed -i 's/^dhcp.@dnsmasq\[0\].server=.*/dhcp.@dnsmasq[0].server=1.1.1.1/' "$PROKOP_UCI_STATE_FILE"
-ucode -L "$PROKOP_LIB" "$DNS_UC" killswitch-refresh || fail "DNS refresh failed"
+"$PROKOP_RUST_CORE" router-v1 "$DNS_MODULE" "$PROKOP_LIB" killswitch-refresh || fail "DNS refresh failed"
 grep -Fqx 'server=/example.com/' "$SERVERS" || fail "a stopped Prokop must block protected names"
 grep -Eq '(^| )dnsmasq\.servers\.tmp\.[0-9]+ ' "$WORK_DIR/sync.log" || fail "the servers file must be flushed before the rename"
 servers_inode="$(inode "$SERVERS")"
 : >"$WORK_DIR/sync.log"
-ucode -L "$PROKOP_LIB" "$DNS_UC" killswitch-refresh || fail "second DNS refresh failed"
+"$PROKOP_RUST_CORE" router-v1 "$DNS_MODULE" "$PROKOP_LIB" killswitch-refresh || fail "second DNS refresh failed"
 [ "$(inode "$SERVERS")" = "$servers_inode" ] || fail "an unchanged servers file must not be rewritten"
 [ ! -s "$WORK_DIR/sync.log" ] || fail "an unchanged servers file must not be flushed"
 

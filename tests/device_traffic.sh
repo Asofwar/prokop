@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Per-device traffic accounting (diagnostics/traffic.uc, Monitoring >
+# Per-device traffic accounting (diagnostics/traffic, Monitoring >
 # Devices).
 #
 # With an nft stub: the table follows Prokop's own table and the setting
@@ -18,8 +18,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-TRAFFIC_UC="$LIB/diagnostics/traffic.uc"
+LIB="$ROOT_DIR/rust/src/router"
+TRAFFIC_MODULE=diagnostics/traffic
 
 fail() {
   printf 'FAIL: %s\n' "$1" >&2
@@ -27,7 +27,7 @@ fail() {
   exit 1
 }
 ok() { printf 'ok - %s\n' "$1"; }
-traffic() { ucode -L "$LIB" "$TRAFFIC_UC" "$@"; }
+traffic() { "$PROKOP_RUST_CORE" router-v1 "$TRAFFIC_MODULE" "$LIB" "$@"; }
 field() { node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"));const r=new Function("v","return "+process.argv[1])(v);process.stdout.write(typeof r==="string"?r:JSON.stringify(r))' "$1"; }
 
 if [ "${1:-}" = "--in-namespace" ]; then

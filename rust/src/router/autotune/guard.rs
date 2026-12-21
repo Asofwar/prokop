@@ -4,17 +4,10 @@ pub(super) fn dir() -> PathBuf {
 }
 fn active(router: &Router, entry: &str, module: &str) -> Option<process::Identity> {
     let owner = lock::record_owner(entry)?;
-    let source = router.modules().join(format!("{module}.uc"));
     let args = process::argv(&owner.pid);
-    // The mode follows either the ucode source path, or the library
-    // directory in a direct invocation of the standalone worker.
-    let op = args
-        .iter()
-        .position(|s| s.ends_with(&format!("/{module}.uc")))
-        .and_then(|i| args.get(i + 1))
-        .or_else(|| args.get(4))?;
+    let op = args.get(4)?;
     owner
-        .module(router, module, &source.to_string_lossy(), op, false, false)
+        .module(router, module, op, false, false)
         .then_some(owner)
 }
 pub(super) fn live(router: &Router, entry: &str) -> bool {
@@ -70,4 +63,41 @@ pub(super) fn refusal(error: lock::Refusal) -> Value {
         lock::Refusal::Unavailable => json!({"status":"failed","reason":"lock_unavailable"}),
         lock::Refusal::Busy => json!({"status":"busy","reason":"autotune_in_progress"}),
     }
+}
+
+#[cfg(feature = "test-fixtures")]
+pub(in crate::router) fn test_acquire(router: &Router) -> bool {
+    acquire(router, true).is_ok()
+}
+
+// Keep both real worker identities visible when the test kills the parent.
+#[cfg(feature = "test-fixtures")]
+pub(in crate::router) fn test_hold(router: &Router, module: &str, path: &Path) -> ExitCode {
+    let joining = module == "autotune/isolation";
+    let Ok(lease) = acquire(router, joining) else {
+        println!("apply: no lock");
+        return ExitCode::FAILURE;
+    };
+    if joining {
+        if fs::write(path.join("joined"), std::process::id().to_string()).is_err() {
+            return ExitCode::FAILURE;
+        }
+        for _ in 0..600 {
+            if !path.is_dir() || path.join("release").exists() {
+                return ExitCode::SUCCESS;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    } else if router
+        .module(
+            "autotune/isolation",
+            &["hold-lock", path.to_str().unwrap_or_default()],
+        )
+        .env("PROKOP_AUTOTUNE_LOCK_OWNER", &lease.owner.name)
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        return ExitCode::SUCCESS;
+    }
+    ExitCode::FAILURE
 }

@@ -6,13 +6,6 @@ on:
     branches: [prokop-3.0-rust]
     tags:
       - '[0-9]+.[0-9]+.[0-9]+-dev.[0-9]+'
-  pull_request:
-    paths:
-      - 'rust/**'
-      - 'prokop/files/**'
-      - 'build.sh'
-      - '.github/workflows/backend-ci.yml'
-      - '.github/workflows/rust-core.yml'
 
 permissions:
   contents: read
@@ -22,81 +15,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Reuse the regular sharding and coverage check for both execution paths.
-  compatibility:
-    if: github.event_name != 'pull_request'
-    needs: worker
+  backend:
     uses: ./.github/workflows/backend-ci.yml
-    with:
-      check_rust: true
-
-  worker:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5.0.0
-      - uses: ./.github/actions/setup-ucode
-      - uses: actions/setup-node@v5.0.0
-        with:
-          node-version: '22'
-      - name: Check the Rust worker
-        working-directory: rust
-        run: |
-          bash prepare-uci.sh
-          cargo fmt --all --check
-          cargo clippy --workspace --locked --all-targets -- -D warnings
-          cargo test --workspace --locked --all-targets
-          PROKOP_UCI_STATE_FILE=/dev/null cargo test --locked --features legacy-tests router::schema::parity
-          cargo clippy --locked --all-targets --features legacy-tests -- -D warnings
-          shellcheck -x -P .. package.sh prepare-uci.sh tests/*.sh
-          shellcheck -s sh openwrt/{prokop,pre-deinstall,pre-upgrade,postinst,prerm}
-      - name: Build static Linux workers
-        working-directory: rust
-        env:
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
-        run: |
-          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
-          cargo build --release --locked --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
-          # Only this extra build can run the 2.x test doubles. It must
-          # never appear in the package job or the preview bundles.
-          cargo build --release --locked --target x86_64-unknown-linux-musl --features legacy-tests --target-dir target/compat
-      - name: Compare complete operations and exercise failure paths
-        run: |
-          native="$PWD/rust/target/x86_64-unknown-linux-musl/release/prokop-core"
-          bash rust/tests/native.sh "$native"
-          bash rust/tests/native_uci.sh "$native"
-          bash rust/tests/router_services.sh "$native"
-          export PROKOP_RUST_CORE="$PWD/rust/target/compat/x86_64-unknown-linux-musl/release/prokop-core"
-          for file in rust/tests/*.sh; do
-            case "$file" in */benchmark.sh|*/native*.sh|*/router_services.sh) continue ;; esac
-            bash "$file" "$PROKOP_RUST_CORE"
-          done
-          bash tests/domain_ip_lists_rebuild.sh
-          bash tests/list_transaction_failures.sh
-          bash tests/native_dns.sh
-          PROPERTY_RUST_PARITY=1 bash tests/property_autotune.sh
-      - uses: actions/upload-artifact@v4.6.2
-        with:
-          name: prokop-core-legacy-tests
-          path: rust/target/compat/x86_64-unknown-linux-musl/release/prokop-core
-          if-no-files-found: error
-          retention-days: 1
-      - uses: actions/upload-artifact@v4.6.2
-        with:
-          name: prokop-core-linux-musl
-          path: rust/target/*-unknown-linux-musl/release/prokop-core
-          if-no-files-found: error
-          retention-days: 5
-
   frontend:
-    if: github.event_name != 'pull_request'
     uses: ./.github/workflows/frontend-ci.yml
 
   # Only stage previews. Publishing is a separate, explicit operation on a
   # signed tag. This workflow cannot update Latest, Pages or a 2.x release.
   packages:
-    needs: [worker, compatibility, frontend]
+    needs: [backend, frontend]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

@@ -122,6 +122,27 @@ pub(super) fn hash_file(path: &str) -> Option<String> {
         .all(|c| c.is_ascii_hexdigit())
         .then(|| hash.to_owned())
 }
+pub(super) fn digest(program: &str, data: &str, len: usize) -> Result<String> {
+    let mut child = Command::new(program)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let sent = child
+        .stdin
+        .take()
+        .ok_or_else(failed)?
+        .write_all(data.as_bytes());
+    let result = child.wait_with_output()?;
+    sent?;
+    let hash = String::from_utf8_lossy(&result.stdout);
+    let hash = hash.split_whitespace().next().ok_or_else(failed)?;
+    require(
+        result.status.success() && hash.len() == len && hash.bytes().all(|v| v.is_ascii_hexdigit()),
+    )?;
+    Ok(hash.into())
+}
+
 pub(super) fn hash_data(data: &str) -> Result<String> {
     let file = output("mktemp", &[]);
     let path = file.trim();
@@ -225,31 +246,29 @@ impl Router {
     }
     pub fn module(&self, name: &str, args: &[&str]) -> Command {
         let root = self.modules();
-        #[cfg(feature = "legacy-tests")]
-        if !self.standalone() {
-            let path = root.join(name).with_extension("uc");
-            let mut cmd = Command::new("ucode");
-            cmd.arg("-L").arg(&root).arg(path).args(args);
+        let module = name;
+        #[cfg(feature = "test-fixtures")]
+        if let Some(driver) = env::var_os("PROKOP_TEST_DRIVER").filter(|s| !s.is_empty()) {
+            let mut cmd = Command::new(driver);
+            cmd.args(["router-v1", module]).arg(&root).args(args);
             return cmd;
         }
-        let path = Path::new(name);
-        let short = path
-            .strip_prefix(&root)
-            .or_else(|_| path.strip_prefix("/usr/lib/prokop"))
-            .unwrap_or(path);
-        let module = short.to_str().unwrap_or("").trim_end_matches(".uc");
+        // After a package switch /proc/self/exe points to the unlinked
+        // inode. New operations must use the installed version.
+        let executable =
+            env::current_exe().unwrap_or_else(|_| PathBuf::from("/usr/libexec/prokop-core"));
         let mut cmd = Command::new(
-            env::current_exe().unwrap_or_else(|_| PathBuf::from("/usr/libexec/prokop-core")),
+            executable
+                .to_str()
+                .and_then(|s| s.strip_suffix(" (deleted)"))
+                .map(Path::new)
+                .unwrap_or(&executable),
         );
         cmd.args(["router-v1", module]).arg(&root).args(args);
         cmd
     }
     pub fn has_module(&self, module: &str) -> bool {
-        if self.standalone() {
-            supported(module)
-        } else {
-            self.modules().join(format!("{module}.uc")).is_file()
-        }
+        supported(module)
     }
     pub fn settings(&self) -> Result<Value> {
         Ok(self.cursor()?.section(&uci::package(), "settings"))
@@ -407,26 +426,9 @@ pub(super) fn children_with_prefix(base: &Path, suffix: &str) -> impl Iterator<I
         .map(|e| e.path())
 }
 
-// Respect an explicitly selected module tree or interpreter. Installed
-// modules in this same tree can call each other without a process roundtrip.
 impl Router {
     pub fn installed(&self) -> bool {
-        self.libraries.is_empty()
-            && self.modules() == Path::new("/usr/lib/prokop")
-            && self.local_modules()
-    }
-    pub fn local_modules(&self) -> bool {
-        if self.standalone() {
-            return true;
-        }
-        self.lib
-            .canonicalize()
-            .ok()
-            .is_some_and(|root| self.modules().canonicalize().ok() == Some(root))
-            && (self.interpreter == Path::new("ucode")
-                || self.interpreter.canonicalize().ok().is_some_and(|exe| {
-                    which("ucode").and_then(|p| p.canonicalize().ok()) == Some(exe)
-                }))
+        self.modules() == Path::new("/usr/lib/prokop")
     }
 }
 
@@ -481,41 +483,27 @@ pub(super) fn latest_cache() -> String {
         "/tmp/prokop.latest-version.cache",
     )
 }
+pub(super) fn package_config(package: &str) -> String {
+    Path::new(&env_or("PROKOP_UCI_CONFIG_DIR", "/etc/config"))
+        .join(package)
+        .to_string_lossy()
+        .into_owned()
+}
 pub(super) fn config_file() -> String {
-    env_or(
-        "PROKOP_CONFIG_FILE",
-        &format!("/etc/config/{}", uci::package()),
-    )
+    env_or("PROKOP_CONFIG_FILE", &package_config(&uci::package()))
 }
 pub(super) fn installer() -> String {
-    format!(
-        "wget -qO- {}/install.sh | sh",
-        env_or(
-            "PROKOP_RELEASE_BASE_URL",
-            "https://asofwar.github.io/prokop"
-        )
-    )
+    let tag = env!("CARGO_PKG_VERSION");
+    let base = env_or("PROKOP_RELEASE_BASE_URL", "");
+    let url = if base.starts_with("https://") {
+        format!("{}/releases/{tag}/install.sh", base.trim_end_matches('/'))
+    } else {
+        format!("https://github.com/Asofwar/prokop/releases/download/{tag}/install.sh")
+    };
+    format!("wget -qO- {} | sh", quoted(&url))
 }
 pub(super) use updates::list_running;
 
-// Once this worker has accepted a transaction, avoid another dispatcher,
-// handshake and waiting interpreter for every nested module. User-supplied
-// module trees or command wrappers still own their own protocol.
-impl Router {
-    pub fn subcommand(&self, module: &str, args: &[&str], local: bool) -> Command {
-        if !self.standalone() && local && supported(module) {
-            if let Ok(worker) = env::current_exe() {
-                let mut cmd = Command::new(worker);
-                cmd.args(["router-v1", module, "--ucode"])
-                    .arg(&self.interpreter)
-                    .arg(self.lib.join(format!("{module}.uc")))
-                    .args(args);
-                return cmd;
-            }
-        }
-        self.module(module, args)
-    }
-}
 pub(super) fn spawn_background(cmd: &Command) -> bool {
     let Some(program) = cmd.get_program().to_str() else {
         return false;
@@ -553,23 +541,15 @@ pub(super) fn section_caches() -> impl Iterator<Item = Value> {
         })
         .map(|e| read_json(e.path()))
 }
-pub(super) fn optional_module(router: &Router, key: &str, name: &str, args: &[&str]) -> Command {
-    let module = env_or(key, name);
-    router.module(&module, args)
-}
 pub(super) fn clash(router: &Router, args: &[&str]) -> Option<String> {
     capture(
-        optional_module(
-            router,
-            "PROKOP_DIAGNOSTICS_UC",
-            "diagnostics/runtime",
-            &["clash-api"],
-        )
-        .args(args),
+        router
+            .module("diagnostics/runtime", &["clash-api"])
+            .args(args),
     )
 }
 
-/// Use the same advisory lock as fs.file.lock("xn") in the ucode modules.
+/// Acquire a non-blocking exclusive advisory lock.
 /// The open descriptor owns the lock until the Rust guard is dropped.
 pub(super) fn file_lock(path: &Path, wait_ms: u64) -> io::Result<Option<fs::File>> {
     use std::time::{Duration, Instant};
@@ -664,4 +644,31 @@ pub(super) fn new_secret() -> Result<String> {
         .read_exact(&mut bytes)?;
     let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
     Ok(token)
+}
+
+#[test]
+fn durable_changes_follow_symlinks_and_preserve_the_target_mode() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let dir = env::temp_dir().join(format!(
+        "prokop-flush-{}-{}",
+        std::process::id(),
+        now().as_nanos()
+    ));
+    fs::create_dir(&dir).unwrap();
+    let link = dir.join("link");
+    let target = dir.join("target");
+    symlink("target", &link).unwrap();
+    assert!(durable(&link, "new", 0o600).is_err());
+    assert!(link.is_symlink());
+    durable(&target, "old", 0o640).unwrap();
+    durable(&link, "new", 0o600).unwrap();
+    assert_eq!(fs::read_link(&link).unwrap(), Path::new("target"));
+    assert_eq!(fs::read_to_string(&target).unwrap(), "new");
+    assert_eq!(
+        fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+        0o640
+    );
+    fs::remove_file(link).unwrap();
+    fs::remove_file(target).unwrap();
+    fs::remove_dir(dir).unwrap();
 }

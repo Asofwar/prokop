@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-NFT_UC="$PROKOP_LIB/nft/apply.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+NFT_MODULE=nft/apply
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
@@ -23,14 +23,14 @@ printf '149.154.160.0/20\n2001:db8::/32\n' >"$WORK_DIR/telegram.txt"
 
 PATH="$WORK_DIR/bin:$PATH" NFT_ATOMIC_LOG="$WORK_DIR/nft.log" \
 PROKOP_NFT_BATCH_FILE="$WORK_DIR/candidate.nft" \
-  ucode -L "$PROKOP_LIB" "$NFT_UC" nft-add-file-chunks-to-set \
+  "$PROKOP_RUST_CORE" router-v1 "$NFT_MODULE" "$PROKOP_LIB" nft-add-file-chunks-to-set \
     "$WORK_DIR/telegram.txt" ProkopTable prokop_subnets ips '' 5000
 [ ! -s "$WORK_DIR/nft.log" ] || fail "candidate preparation touched active nft"
 grep -Fq 'add element inet ProkopTable prokop_subnets { 149.154.160.0/20,2001:db8::/32 }' "$WORK_DIR/candidate.nft" ||
   fail "candidate lost Telegram IPv4 CIDR"
 
 PATH="$WORK_DIR/bin:$PATH" NFT_ATOMIC_LOG="$WORK_DIR/nft.log" \
-  ucode -L "$PROKOP_LIB" "$NFT_UC" nft-apply-candidate-batch "$WORK_DIR/candidate.nft"
+  "$PROKOP_RUST_CORE" router-v1 "$NFT_MODULE" "$PROKOP_LIB" nft-apply-candidate-batch "$WORK_DIR/candidate.nft"
 [ "$(wc -l <"$WORK_DIR/nft.log")" -eq 2 ] || fail "candidate was not applied as one check/apply pair"
 grep -Fxq -- "-c -f $WORK_DIR/candidate.nft" "$WORK_DIR/nft.log" || fail "candidate syntax check missing"
 grep -Fxq -- "-f $WORK_DIR/candidate.nft" "$WORK_DIR/nft.log" || fail "candidate apply missing"
@@ -38,7 +38,7 @@ grep -Fxq -- "-f $WORK_DIR/candidate.nft" "$WORK_DIR/nft.log" || fail "candidate
 : >"$WORK_DIR/nft.log"
 if PATH="$WORK_DIR/bin:$PATH" NFT_ATOMIC_LOG="$WORK_DIR/nft.log" PROKOP_NFT_CANDIDATE_FAIL_PHASE=prepare \
   PROKOP_NFT_BATCH_FILE="$WORK_DIR/prepare-failed.nft" \
-  ucode -L "$PROKOP_LIB" "$NFT_UC" nft-add-file-chunks-to-set \
+  "$PROKOP_RUST_CORE" router-v1 "$NFT_MODULE" "$PROKOP_LIB" nft-add-file-chunks-to-set \
     "$WORK_DIR/telegram.txt" ProkopTable prokop_subnets ips '' 5000; then
   fail "injected candidate preparation failure was accepted"
 fi
@@ -46,7 +46,7 @@ fi
 
 : >"$WORK_DIR/nft.log"
 if PATH="$WORK_DIR/bin:$PATH" NFT_ATOMIC_LOG="$WORK_DIR/nft.log" NFT_ATOMIC_FAIL='-c -f' \
-  ucode -L "$PROKOP_LIB" "$NFT_UC" nft-apply-candidate-batch "$WORK_DIR/candidate.nft"; then
+  "$PROKOP_RUST_CORE" router-v1 "$NFT_MODULE" "$PROKOP_LIB" nft-apply-candidate-batch "$WORK_DIR/candidate.nft"; then
   fail "invalid candidate check was accepted"
 fi
 [ "$(wc -l <"$WORK_DIR/nft.log")" -eq 1 ] || fail "apply ran after failed candidate validation"
@@ -54,7 +54,7 @@ fi
 for phase in check apply; do
   : >"$WORK_DIR/nft.log"
   if PATH="$WORK_DIR/bin:$PATH" NFT_ATOMIC_LOG="$WORK_DIR/nft.log" PROKOP_NFT_CANDIDATE_FAIL_PHASE="$phase" \
-    ucode -L "$PROKOP_LIB" "$NFT_UC" nft-apply-candidate-batch "$WORK_DIR/candidate.nft"; then
+    "$PROKOP_RUST_CORE" router-v1 "$NFT_MODULE" "$PROKOP_LIB" nft-apply-candidate-batch "$WORK_DIR/candidate.nft"; then
     fail "injected candidate $phase failure was accepted"
   fi
   if [ "$phase" = check ]; then
@@ -73,7 +73,7 @@ done
 : >"$WORK_DIR/nft.log"
 : >"$WORK_DIR/guard.nft"
 PATH="$WORK_DIR/bin:$PATH" NFT_ATOMIC_LOG="$WORK_DIR/nft.log" NFT_ATOMIC_CAPTURE="$WORK_DIR/guard.nft" \
-  ucode -L "$PROKOP_LIB" "$NFT_UC" install-transition-guard ProkopTable 0x04000000
+  "$PROKOP_RUST_CORE" router-v1 "$NFT_MODULE" "$PROKOP_LIB" install-transition-guard ProkopTable 0x04000000
 [ "$(wc -l <"$WORK_DIR/nft.log")" -eq 3 ] || fail "transition guard was not checked, presence-checked, and atomically applied"
 grep -Fq 'add chain inet ProkopTable prokop_transition_guard { type filter hook prerouting priority -101; policy accept; }' "$WORK_DIR/guard.nft" ||
   fail "transition guard hook was not built"

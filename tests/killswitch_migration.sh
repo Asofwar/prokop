@@ -2,9 +2,9 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-MIGRATION="$PROKOP_LIB/config/migration.uc"
-PACKAGE_UC="$PROKOP_LIB/service/package.uc"
+export PROKOP_LIB="$ROOT_DIR/rust/src/router"
+MIGRATION=config/migration
+PACKAGE_MODULE=service/package
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -38,7 +38,7 @@ cat >"$WORK_DIR/fixture.json" <<'JSON'
   ]
 }
 JSON
-PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$MIGRATION" migrate-fixture "$WORK_DIR/fixture.json" >"$WORK_DIR/out.json" ||
+"$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate-fixture "$WORK_DIR/fixture.json" >"$WORK_DIR/out.json" ||
   fail "migration failed"
 node - "$WORK_DIR/out.json" <<'JS' || fail "vpn_fail_closed migration"
 const fs = require('fs');
@@ -55,7 +55,7 @@ assert(out.config.settings.applied_migrations.includes('vpn_guard_kill_switch_v1
 JS
 
 sed -i 's/"vpn_fail_closed": "1"/"vpn_fail_closed": "0"/' "$WORK_DIR/fixture.json"
-PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$MIGRATION" migrate-fixture "$WORK_DIR/fixture.json" >"$WORK_DIR/out-off.json"
+"$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate-fixture "$WORK_DIR/fixture.json" >"$WORK_DIR/out-off.json"
 node - "$WORK_DIR/out-off.json" <<'JS' || fail "disabled guard migration"
 const out = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));
 if (out.config.section.some((s) => s.kill_switch !== undefined)) process.exit(1);
@@ -97,7 +97,7 @@ EOF
 
 run_cleanup() {
   PATH="$WORK_DIR/bin:$PATH" PROKOP_UCI_STATE_FILE="$WORK_DIR/uci.state" PROKOP_LEGACY_GUARD_ROOT="$ROOT" \
-    ucode -L "$PROKOP_LIB" "$PACKAGE_UC" legacy-vpn-guard-cleanup
+    "$PROKOP_RUST_CORE" router-v1 "$PACKAGE_MODULE" "$PROKOP_LIB" legacy-vpn-guard-cleanup
 }
 
 run_cleanup || fail "legacy cleanup failed"
@@ -150,6 +150,6 @@ run_cleanup || fail "the cleanup after a failed firewall commit failed"
 grep -Fqx 'firewall.@defaults[0].flow_offloading=1' "$WORK_DIR/uci.state" || fail "the saved offload was not restored on the next run"
 [ ! -e "$ROOT/etc/forkop/vpn-guard" ] || fail "the guard state stayed after the firewall was saved"
 
-grep -Fq 'legacy_vpn_guard_cleanup();' "$PACKAGE_UC" || fail "postinst must run the legacy cleanup"
+grep -Fq 'self.remove_legacy_guard()' "$PROKOP_LIB/package/mod.rs" || fail "postinst must run the legacy cleanup"
 
 printf 'killswitch_migration: PASS\n'

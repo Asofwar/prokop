@@ -1,6 +1,7 @@
 //! TorrServer management. Installation ownership and the process that owns
 //! the API socket are separate checks. Never write settings to a foreign server.
 mod procs;
+mod service;
 mod settings;
 use super::*;
 pub(super) use procs::direct;
@@ -218,6 +219,16 @@ pub(super) fn manager(router: &Router, args: &[&str]) -> Result<u8> {
         }
         "write-marker" => s.write_marker(a, b, field_or(args, 3, &s.bin))?,
         "wait-running" => require(s.wait_running(router, decimal(a).unwrap_or(20), b))?,
+        "service-plan" => s.service_plan(router).inspect_err(|e| {
+            let reason = if e.1.is_empty() {
+                "service preparation failed"
+            } else {
+                &e.1
+            };
+            log("error", &format!("TorrServer was not started: {reason}"));
+        })?,
+        "service-changed" => require(s.service_changed(router)?)?,
+        "direct-enabled" => require(router.settings()?.on("torrserver_direct_enabled"))?,
         "prepare-auth" => println!("{}", s.prepare_auth(router)?),
         "memlimit-mib" => println!("{}", s.memlimit().ok_or_else(failed)?),
         "disk-cache-dirs" => {

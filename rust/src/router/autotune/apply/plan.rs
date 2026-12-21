@@ -25,56 +25,19 @@ pub(super) fn normalize(raw: &str) -> String {
 fn safe_name(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
 }
-#[cfg(feature = "legacy-tests")]
-// The 2.x harness uses a blocking fake command for signal and failure tests.
-fn injected_candidate(
-    cli: &str,
-    raw: &str,
-    name: &str,
-    opt: &str,
-) -> std::result::Result<(String, String), &'static str> {
-    const PACKAGE: &str = "prokop_autotune";
-    let dir = TempDir::new(&tmp_prefix("uci")).map_err(|_| "tempdir_unavailable")?;
-    let file = dir.0.join(PACKAGE);
-    let save = dir.0.join("save");
-    fs::create_dir(&save).map_err(|_| "tempdir_unavailable")?;
-    replace(&file, raw.as_bytes(), 0o600).map_err(|_| "tempfile_unavailable")?;
-    let key = format!("{PACKAGE}.{name}.nfqws_opt");
-    let uci = |op: &str, value: &str| {
-        command(
-            cli,
-            &[
-                "-c",
-                &dir.0.to_string_lossy(),
-                "-t",
-                &save.to_string_lossy(),
-                op,
-                value,
-            ],
-        )
-    };
-    if !silent(&mut uci("set", &format!("{key}={opt}"))) || !silent(&mut uci("commit", PACKAGE)) {
-        return Err("uci_failed");
-    }
-    let actual = capture(&mut uci("get", &key)).ok_or("uci_value_mismatch")?;
-    let content = store::read_text(file).ok_or("uci_value_mismatch")?;
-    Ok((content, actual))
-}
 fn candidate(
     raw: &str,
     name: &str,
     opt: &str,
 ) -> std::result::Result<(String, String), &'static str> {
-    #[cfg(feature = "legacy-tests")]
-    if let Ok(cli) = env::var("PROKOP_AUTOTUNE_UCI") {
-        return injected_candidate(&cli, raw, name, opt);
-    }
     const PACKAGE: &str = "prokop_autotune";
     let key = format!("{name}.nfqws_opt");
     let mut data = prokop_uci::Package::parse(PACKAGE, raw.as_bytes()).ok_or("uci_failed")?;
     if !data.set(&key, opt) {
         return Err("uci_failed");
     }
+    #[cfg(feature = "test-fixtures")]
+    super::super::manager::fixtures::before_export(&mut data, PACKAGE, &key);
     let bytes = data.export().ok_or("uci_failed")?;
     drop(data);
     // Validate the serialized value that will be applied, including quoting.

@@ -1,15 +1,15 @@
 #!/bin/sh
 set -eu
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
-SCRIPT="$LIB/diagnostics/connectivity.uc"
-if ucode -L "$LIB" "$SCRIPT" fixture 'bad;touch /tmp/prokop-injected' TCP 443 0 >/dev/null; then exit 1; fi
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+LIB="$ROOT/rust/src/router"
+SCRIPT=diagnostics/connectivity
+if "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" fixture 'bad;touch /tmp/prokop-injected' TCP 443 0 >/dev/null; then exit 1; fi
 node - "$LIB" "$SCRIPT" <<'JS'
 const { execFileSync } = require('node:child_process');
 const assert = require('node:assert/strict');
 const [lib, script] = process.argv.slice(2);
 const run = (mode, host, type, port, status = '0', output = '') =>
-  JSON.parse(execFileSync('ucode', ['-L', lib, script, mode, host, type, port, status, output]));
+  JSON.parse(execFileSync(process.env.PROKOP_RUST_CORE, ['router-v1', script, lib, mode, host, type, port, status, output]));
 const args = (host, type, port) => run('fixture-args', host, type, port);
 const probe = (host, type, port, status, output) => run('fixture', host, type, port, status, output);
 const invalid = (host, type, port) => assert.throws(() => run('fixture', host, type, port));

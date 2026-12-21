@@ -3,73 +3,23 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() {
-  cat <<EOF
-Usage: $(basename "$0") <version> [output-directory]
-       $(basename "$0") --dev <x.y.z-dev.N> <output-directory>
-
-Stable versions use x.y.z. The Rust preview builder supplies --dev and
-a separate directory so the preview never replaces stable build output.
-EOF
-}
-
-validate_release_version() {
-  local version="$1"
-
-  if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "Expected release version in the form x.y.z" >&2
-    return 1
-  fi
-}
-
-if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
-  usage
-  exit 0
+# shellcheck source=rust/versions.sh
+source "$ROOT_DIR/rust/versions.sh"
+if [[ "${1:-}" == --check-version ]]; then
+  [[ $# == 2 ]] && package_versions "$2" || exit 2
+  echo "$2"
+  exit
 fi
-
-if [[ "${1:-}" == "--check-version" ]]; then
-  if (( $# != 2 )); then
-    usage >&2
-    exit 2
-  fi
-  validate_release_version "$2" || exit 2
-  printf '%s\n' "$2"
-  exit 0
+# The public entry point builds complete sets. Only the Rust packager
+# calls back for the three architecture-independent packages.
+if [[ "${1:-}" != --common ]]; then
+  exec bash "$ROOT_DIR/rust/package.sh" "$@"
 fi
-
-dev=false
-if [[ "${1:-}" == --dev ]]; then
-  dev=true
-  shift
-  [[ $# == 2 && -n "$2" ]] || { usage >&2; exit 2; }
-fi
-
-if (( $# < 1 || $# > 2 )); then
-  usage >&2
-  exit 2
-fi
-
+shift
+[[ $# == 2 && ! -e "$2" ]] || { echo 'A new staging directory is required' >&2; exit 2; }
 RELEASE_VERSION="$1"
-OUTPUT_DIR="${2:-$ROOT_DIR/dist/release-final}"
-
-IPK_INTERNAL_VERSION="$RELEASE_VERSION"
-APK_INTERNAL_VERSION="$RELEASE_VERSION"
-if [[ "$dev" == true ]]; then
-  if [[ ! "$RELEASE_VERSION" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-dev\.([1-9][0-9]*)$ ]]; then
-    echo "Expected preview version in the form x.y.z-dev.N" >&2
-    exit 2
-  fi
-  if [[ -e "$OUTPUT_DIR" ]]; then
-    echo "A preview requires a new output directory" >&2
-    exit 2
-  fi
-  # Both package managers must sort a preview below the final release.
-  IPK_INTERNAL_VERSION="${BASH_REMATCH[1]}~dev${BASH_REMATCH[2]}-1"
-  APK_INTERNAL_VERSION="${BASH_REMATCH[1]}_pre${BASH_REMATCH[2]}-r1"
-else
-  validate_release_version "$RELEASE_VERSION" || exit 2
-fi
-
+OUTPUT_DIR="$2"
+package_versions "$RELEASE_VERSION" || exit 2
 BUILD_DIR="${BUILD_DIR:-$ROOT_DIR/.build}"
 SDK_CACHE_BASE="${XDG_CACHE_HOME:-${HOME:-/var/cache}}"
 SDK_CACHE_DIR="${SDK_CACHE_DIR:-$SDK_CACHE_BASE/prokop/openwrt-sdk}"
@@ -82,14 +32,8 @@ APP_DESCRIPTION="Rule-based Prokop LuCI app with hybrid sing-box + zapret orches
 I18N_DESCRIPTION="Translation for luci-app-prokop - Русский (Russian)"
 MAINTAINER="Asofwar <7397608+Asofwar@users.noreply.github.com>"
 PROJECT_URL="https://github.com/Asofwar/prokop"
-BACKEND_DEPENDS_IPK="libc, ca-bundle, kmod-inet-diag, kmod-tun, curl, ucode, ucode-mod-fs, ucode-mod-uci, conntrack, kmod-nft-tproxy, bind-dig, nftables-json, kmod-nft-nat, ip-full"
-BACKEND_DEPENDS_APK="bind-dig ca-bundle curl ip-full kmod-inet-diag kmod-nft-nat kmod-nft-tproxy kmod-tun libc nftables-json ucode ucode-mod-fs ucode-mod-uci conntrack !https-dns-proxy !nextdns !luci-app-passwall !luci-app-passwall2"
-if [[ "$dev" == true ]]; then
-  # 3.x uses its matching native companion. The standalone uci utility is
-  # still used by OpenWrt shell helpers (mirror migration and removal).
-  BACKEND_DEPENDS_IPK="${BACKEND_DEPENDS_IPK/ucode, ucode-mod-fs, ucode-mod-uci/uci, prokop-core (= ${IPK_INTERNAL_VERSION})}"
-  BACKEND_DEPENDS_APK="${BACKEND_DEPENDS_APK/ucode ucode-mod-fs ucode-mod-uci/uci prokop-core=${APK_INTERNAL_VERSION}}"
-fi
+BACKEND_DEPENDS_IPK="libc, ca-bundle, kmod-inet-diag, kmod-tun, curl, prokop-core (= $IPK_INTERNAL_VERSION), conntrack, kmod-nft-tproxy, bind-dig, nftables-json, kmod-nft-nat, ip-full"
+BACKEND_DEPENDS_APK="bind-dig ca-bundle curl ip-full kmod-inet-diag kmod-nft-nat kmod-nft-tproxy kmod-tun libc nftables-json prokop-core=$APK_INTERNAL_VERSION conntrack !https-dns-proxy !nextdns !luci-app-passwall !luci-app-passwall2"
 BACKEND_CONFLICTS_IPK="https-dns-proxy, nextdns, luci-app-passwall, luci-app-passwall2"
 APP_DEPENDS_IPK="libc, luci-base, prokop"
 APP_DEPENDS_APK="libc luci-base prokop"
@@ -338,7 +282,6 @@ build_backend_root() {
   make_dir "$output_root/etc/config"
   make_dir "$output_root/usr/bin"
   make_dir "$output_root/usr/libexec"
-  make_dir "$output_root/usr/lib/prokop"
   make_dir "$output_root/usr/share/prokop/defaults"
 
   install -m 0755 "$ROOT_DIR/prokop/files/etc/init.d/prokop" "$output_root/etc/init.d/prokop"
@@ -357,18 +300,8 @@ build_backend_root() {
     "$output_root/usr/share/nftables.d/ruleset-post/90-prokop-killswitch-loader.nft"
   install -m 0600 "$ROOT_DIR/prokop/files/etc/config/prokop" "$output_root/etc/config/prokop"
   install -m 0644 "$ROOT_DIR/prokop/files/etc/config/prokop" "$output_root/usr/share/prokop/defaults/prokop"
-  install -m 0755 "$ROOT_DIR/prokop/files/usr/share/prokop/mirror-migration.sh" "$output_root/usr/share/prokop/mirror-migration.sh"
   install -m 0755 "$ROOT_DIR/prokop/files/usr/libexec/prokop-ro" "$output_root/usr/libexec/prokop-ro"
-  if [[ "${dev:-false}" == true ]]; then
-    install -m 0755 "$ROOT_DIR/rust/openwrt/prokop" "$output_root/usr/bin/prokop"
-    install -m 0644 "$ROOT_DIR/prokop/files/usr/lib/full-uninstall.sh" "$output_root/usr/lib/prokop/"
-    sed -i -f "$ROOT_DIR/rust/openwrt/init.sed" "$output_root/etc/init.d"/prokop*
-  else
-    install -m 0755 "$ROOT_DIR/prokop/files/usr/bin/prokop" "$output_root/usr/bin/prokop"
-    cp -a "$ROOT_DIR/prokop/files/usr/lib/." "$output_root/usr/lib/prokop/"
-    sed -i -e "s/__COMPILED_VERSION_VARIABLE__/${RELEASE_VERSION}/g" \
-      "$output_root/usr/lib/prokop/core/constants.uc"
-  fi
+  install -m 0755 "$ROOT_DIR/prokop/files/usr/bin/prokop" "$output_root/usr/bin/prokop"
 
   normalize_package_root_modes "$output_root"
   chmod 0755 \
@@ -379,8 +312,7 @@ build_backend_root() {
     "$output_root/etc/init.d/prokop-dns-failsafe" \
     "$output_root/etc/init.d/prokop-fw-watch" \
     "$output_root/usr/bin/prokop" \
-    "$output_root/usr/libexec/prokop-ro" \
-    "$output_root/usr/share/prokop/mirror-migration.sh"
+    "$output_root/usr/libexec/prokop-ro"
   # It holds secrets (the Clash API secret, subscription URLs, WAN
   # credentials): only root reads it.
   chmod 0600 "$output_root/etc/config/prokop"
@@ -469,24 +401,7 @@ installed_size_bytes() {
 # configuration this release has migrated (fail closed). The script ends
 # with the first failure of the migration and package_postinst (UC-026).
 write_backend_postinst() {
-  if [[ "${dev:-false}" == true ]]; then
-    install -m 0755 "$ROOT_DIR/rust/openwrt/postinst" "$1"
-    return
-  fi
-  cat > "$1" <<'EOF'
-#!/bin/sh
-[ -n "${IPKG_INSTROOT}" ] && exit 0
-PROKOP_LIB=/usr/lib/prokop ucode -L /usr/lib/prokop /usr/lib/prokop/service/package.uc restore-config &&
-	PROKOP_LIB=/usr/lib/prokop ucode -L /usr/lib/prokop /usr/lib/prokop/config/migration.uc migrate
-prokop_migrate_status=$?
-PROKOP_PACKAGE_POSTINST=1 /usr/share/prokop/mirror-migration.sh ||
-	logger -t prokop "[warn] Package mirror migration failed (status $?); the package feeds were left unchanged"
-/usr/bin/prokop package_postinst
-prokop_postinst_status=$?
-[ "$prokop_migrate_status" -eq 0 ] || exit "$prokop_migrate_status"
-exit "$prokop_postinst_status"
-EOF
-  chmod 0755 "$1"
+  install -m 0755 "$ROOT_DIR/rust/openwrt/postinst" "$1"
 }
 
 write_backend_ipk_control() {
@@ -515,33 +430,7 @@ EOF
 EOF
 
   write_backend_postinst "$control_dir/postinst"
-  if [[ "${dev:-false}" == true ]]; then
-    install -m 0755 "$ROOT_DIR/rust/openwrt/prerm" "$control_dir/prerm"
-    return
-  fi
-
-  cat > "$control_dir/prerm" <<'EOF'
-#!/usr/bin/ucode
-
-// opkg runs "prerm upgrade <new version>" or "prerm remove": the new
-// version tells whether the incoming release can lift the kill-switch. A
-// prerm without an action (service/package.uc remember_upgrade_state) is an
-// upgrade only under PKG_UPGRADE=1, which opkg sets for an upgrade, as
-// OpenWrt's default_prerm takes it: package_prerm then decides by the
-// service's state. Otherwise it is a removal.
-let action = ARGV[0] || "";
-if (action == "" && getenv("PKG_UPGRADE") != "1")
-	action = "remove";
-let version = ARGV[1] || "";
-if (match(version, /^[A-Za-z0-9.~+_-]+$/) == null)
-	version = "";
-if (getenv("IPKG_INSTROOT") == null || getenv("IPKG_INSTROOT") == "")
-	system("/usr/bin/prokop package_prerm " + action + " " + version + " >/dev/null 2>&1");
-
-exit(0);
-EOF
-
-  chmod 0755 "$control_dir/postinst" "$control_dir/prerm"
+  install -m 0755 "$ROOT_DIR/rust/openwrt/prerm" "$control_dir/prerm"
 }
 
 write_app_ipk_control() {
@@ -658,47 +547,11 @@ write_backend_apk_scripts() {
   rm -rf "$scripts_dir"
   make_dir "$scripts_dir"
 
-  if [[ "${dev:-false}" == true ]]; then
-    printf '%s\n' '#!/bin/sh' 'exit 0' > "$scripts_dir/backend-pre-install.sh"
-    install -m 0755 "$ROOT_DIR/rust/openwrt/pre-deinstall" "$scripts_dir/backend-pre-deinstall.sh"
-    install -m 0755 "$ROOT_DIR/rust/openwrt/pre-upgrade" "$scripts_dir/backend-pre-upgrade.sh"
-    write_backend_postinst "$scripts_dir/backend-post-install.sh"
-    write_backend_postinst "$scripts_dir/backend-post-upgrade.sh"
-    chmod 0755 "$scripts_dir"/backend-*.sh
-    return
-  fi
-
-  cat > "$scripts_dir/backend-pre-install.sh" <<'EOF'
-#!/usr/bin/ucode
-exit(0);
-EOF
-
+  printf '%s\n' '#!/bin/sh' 'exit 0' > "$scripts_dir/backend-pre-install.sh"
+  install -m 0755 "$ROOT_DIR/rust/openwrt/pre-deinstall" "$scripts_dir/backend-pre-deinstall.sh"
+  install -m 0755 "$ROOT_DIR/rust/openwrt/pre-upgrade" "$scripts_dir/backend-pre-upgrade.sh"
   write_backend_postinst "$scripts_dir/backend-post-install.sh"
-
-  cat > "$scripts_dir/backend-pre-deinstall.sh" <<'EOF'
-#!/usr/bin/ucode
-
-if (getenv("IPKG_INSTROOT") == null || getenv("IPKG_INSTROOT") == "")
-	system("/usr/bin/prokop package_prerm remove >/dev/null 2>&1");
-
-exit(0);
-EOF
-
-  cat > "$scripts_dir/backend-pre-upgrade.sh" <<'EOF'
-#!/usr/bin/ucode
-// apk runs the incoming package's "pre-upgrade <new> <old>" with the
-// installed /usr/bin/prokop. Passing the new version tells it that this
-// release manages the kill-switch; releases up to 1.0.31 pass none.
-let version = ARGV[0] || "";
-if (match(version, /^[A-Za-z0-9.~+_-]+$/) == null)
-    version = "";
-if (getenv("IPKG_INSTROOT") == null || getenv("IPKG_INSTROOT") == "")
-    exit(system("/usr/bin/prokop package_prerm upgrade " + version + " >/dev/null 2>&1"));
-exit(0);
-EOF
-
   write_backend_postinst "$scripts_dir/backend-post-upgrade.sh"
-
   chmod 0755 "$scripts_dir"/backend-*.sh
 }
 
@@ -927,9 +780,6 @@ main() {
   fi
   output_dir="$OUTPUT_DIR"
   mkdir -p "$output_dir"
-  if [[ "$dev" == false ]]; then
-    rm -f "$output_dir"/prokop_* "$output_dir"/luci-app-prokop_* "$output_dir"/luci-i18n-prokop-ru_*
-  fi
 
   ipk_archive="$(download_sdk_archive "$IPK_SDK_URL")"
   apk_archive="$(download_sdk_archive "$APK_SDK_URL")"

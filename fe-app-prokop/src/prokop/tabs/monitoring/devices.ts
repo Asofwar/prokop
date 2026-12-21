@@ -4,13 +4,13 @@ import type { PathKind } from './connectionView';
 // Monitoring > Devices. Two observed sources, kept apart because they count
 // different things over different windows:
 // - totals and speed: nft counters per LAN address on the router
-//   (diagnostics/traffic.uc), all of a device's traffic since `since`;
+//   (diagnostics/traffic), all of a device's traffic since `since`;
 // - the split by rule: sing-box's own connection counters, only for
 //   connections that went through sing-box and were seen while this page
 //   was open.
 
 // How often the open Devices page reads the counters. Each read starts a
-// ucode process and nft on the router; every 5 s is gentle on a weak
+// Rust process and nft on the router; every 5 s is gentle on a weak
 // router and still shows the speed of a download as it changes.
 export const DEVICE_TRAFFIC_POLL_INTERVAL_MS = 5000;
 

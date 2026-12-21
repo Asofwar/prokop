@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 set -eo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-RELOAD_UC="$ROOT_DIR/prokop/files/usr/lib/service/reload.uc"
+RELOAD_MODULE=service/reload
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -24,7 +23,7 @@ base_args=(
 write_plan() {
   local output="$1"
   shift
-  ucode "$RELOAD_UC" plan "$@" >"$output"
+  "$PROKOP_RUST_CORE" router-v1 "$RELOAD_MODULE" /usr/lib/prokop plan "$@" >"$output"
 }
 
 plan_value() {
@@ -100,7 +99,7 @@ run_state_case() {
   local current="$3"
   shift 3
 
-  ucode "$RELOAD_UC" plan-state-files "$previous" "$current" "$@" >"$output"
+  "$PROKOP_RUST_CORE" router-v1 "$RELOAD_MODULE" /usr/lib/prokop plan-state-files "$previous" "$current" "$@" >"$output"
   printf '%s\n' "$output"
 }
 
@@ -112,7 +111,7 @@ assert_state_plan_exit() {
   shift 3
 
   set +e
-  ucode "$RELOAD_UC" plan-state-files "$previous" "$current" "$@" >/dev/null 2>&1
+  "$PROKOP_RUST_CORE" router-v1 "$RELOAD_MODULE" /usr/lib/prokop plan-state-files "$previous" "$current" "$@" >/dev/null 2>&1
   actual="$?"
   set -e
   [ "$actual" -eq "$expected" ] ||

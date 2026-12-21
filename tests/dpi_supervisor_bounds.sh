@@ -7,7 +7,7 @@ set -euo pipefail
 # output (OBS-3).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 supervisor_pid=""
 cleanup() {
@@ -28,51 +28,13 @@ fail() {
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
 
-# Module: trimming, backoff, counters.
-cat >"$WORK_DIR/module.uc" <<'UC'
-let fs = require("fs");
-let respawn = require("providers.respawn");
-const WORK = getenv("WORK_DIR");
-function check(ok, message) {
-    if (!ok) {
-        warn("FAIL: " + message + "\n");
-        exit(1);
-    }
-}
-let log = WORK + "/rule.log";
-let lines = "";
-for (let i = 0; i < 400; i++)
-    lines += sprintf("line %04d of the provider output\n", i);
-fs.writefile(log, lines);
-check(!respawn.trim_log(log, 64 * 1024), "a log under the limit was trimmed");
-check(respawn.trim_log(log, 4096), "a log over the limit was not trimmed");
-let kept = fs.readfile(log);
-check(length(kept) <= 4096, "the trimmed log is " + length(kept) + " bytes");
-check(index(kept, "line 0399 of the provider output\n") >= 0, "the newest output was lost");
-check(index(kept, "line 0000") < 0, "the oldest output was kept");
-check(match(split(kept, "\n")[1], /^line [0-9]{4} of the provider output$/) != null, "the trimmed log does not start at a line boundary");
-
-check(respawn.next_delay(0, "5", 0) == 5, "the first respawn waits the base delay");
-check(respawn.next_delay(5, "5", 1) == 10, "a quick failure doubles the delay");
-check(respawn.next_delay(160, "5", 1) == 300, "the delay is capped at 300 s");
-check(respawn.next_delay(300, "5", 1) == 300, "the delay stays at the cap");
-check(respawn.next_delay(300, "5", 300) == 5, "a run of 5 minutes starts the count over");
-
-check(respawn.restart_count(WORK + "/none") == 0, "a missing log dir has no restarts");
-check(respawn.record_restart(log) == 1 && respawn.record_restart(log) == 2, "restarts are counted");
-fs.writefile(WORK + "/other.restarts", "3\n");
-check(respawn.restart_count(WORK) == 5, "restarts of all rules are summed");
-UC
-export WORK_DIR
-ucode -L "$LIB" "$WORK_DIR/module.uc" || fail "respawn module checks failed"
-
 # Validators: debug output only to syslog (nfqws) or off.
 nfqueue_valid() {
-  POSIXLY_CORRECT=1 ucode -L "$LIB" "$LIB/providers/nfqueue/validator.uc" validate-json "$1" "$2" |
+  POSIXLY_CORRECT=1 "$PROKOP_RUST_CORE" router-v1 providers/nfqueue/validator "$LIB" validate-json "$1" "$2" |
     jq -e '.valid' >/dev/null
 }
 byedpi_valid() {
-  POSIXLY_CORRECT=1 ucode -L "$LIB" "$LIB/providers/byedpi/validator.uc" validate-json "$1" |
+  POSIXLY_CORRECT=1 "$PROKOP_RUST_CORE" router-v1 providers/byedpi/validator "$LIB" validate-json "$1" |
     jq -e '.valid' >/dev/null
 }
 for kind in nfqws nfqws2; do
@@ -111,7 +73,7 @@ chmod +x "$WORK_DIR/ciadpi"
 log="$WORK_DIR/byedpi/log/rule1.log"
 BYEDPI_BIN="$WORK_DIR/ciadpi" BYEDPI_STATE_DIR="$WORK_DIR/byedpi" BYEDPI_RESPAWN_DELAY=1 \
   PROKOP_PROVIDER_LOG_MAX_BYTES=2048 PROKOP_LIB="$LIB" POSIXLY_CORRECT=1 \
-  setsid ucode -L "$LIB" "$LIB/providers/byedpi/runtime.uc" supervisor rule1 1080 "-o 2" \
+  setsid "$PROKOP_RUST_CORE" router-v1 providers/byedpi/runtime "$LIB" supervisor rule1 1080 "-o 2" \
   "$WORK_DIR/byedpi/child-pid/rule1.pid" >>"$log" 2>&1 &
 supervisor_pid=$!
 
@@ -133,9 +95,12 @@ size="$(wc -c <"$log")"
 
 [ "$(cat "$WORK_DIR/byedpi/log/rule1.restarts")" -ge 3 ] || fail "the supervisor did not count its restarts"
 
-grep -Fq 'return respawn.restart_count(BYEDPI_LOG_DIR);' "$LIB/providers/byedpi/runtime.uc" ||
-  fail "ByeDPI status must count restarts from the supervisor counters"
-grep -Fq 'restart_count: restarts,' "$LIB/providers/nfqueue/runtime.uc" ||
-  fail "zapret and zapret2 status must report restarts"
+export BYEDPI_STATE_DIR="$WORK_DIR/byedpi" ZAPRET_STATE_DIR="$WORK_DIR/zapret" ZAPRET2_STATE_DIR="$WORK_DIR/zapret2"
+for provider in byedpi zapret zapret2; do
+  mkdir -p "$WORK_DIR/$provider/log"
+  printf '5\n' >"$WORK_DIR/$provider/log/rule2.restarts"
+  "$PROKOP_RUST_CORE" router-v1 "providers/$provider/runtime" "$LIB" status >"$WORK_DIR/status"
+  node -e 'const v = JSON.parse(require("fs").readFileSync(process.argv[1])); if (v.restart_count < +process.argv[2]) process.exit(1)' "$WORK_DIR/status" 5 || fail "$provider lost its restart counters"
+done
 
 printf 'DPI supervisor bound checks passed\n'

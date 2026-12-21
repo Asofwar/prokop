@@ -20,17 +20,15 @@ set -euo pipefail
 # C. The worker also runs the reloads it queued when it gives up waiting for
 #    reload.lock after its downloads.
 #
-# The worker is the real components/updates.uc; reloads go through the real
-# init.d script and service/initd.uc. The lifecycle reload itself is a
-# stand-in with the list parts of service/lifecycle.uc reload(): a pending
+# The worker is the real components/updates; reloads go through the real
+# init.d script and service/initd. The lifecycle reload itself is a
+# stand-in with the list parts of service/lifecycle reload(): a pending
 # list apply turns a reload into list-content, which rebuilds the rule sets
 # from the active generation (the real apply-list-cache); a changed list
 # source defers the apply to a new list-update worker.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REAL_LIB="$ROOT_DIR/prokop/files/usr/lib"
 INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
-REAL_UCODE="$(command -v ucode)"
 WORK="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -67,12 +65,11 @@ mkdir -p "$WORK/bin" "$RUN"
 # A library with the real modules and a rule-set cache that changes nothing.
 LIB="$WORK/lib"
 mkdir -p "$LIB/singbox"
-for entry in "$REAL_LIB"/*; do [ "${entry##*/}" = singbox ] || ln -s "$entry" "$LIB/${entry##*/}"; done
-for entry in "$REAL_LIB"/singbox/*; do ln -s "$entry" "$LIB/singbox/${entry##*/}"; done
-rm "$LIB/singbox/ruleset_cache.uc"
-printf 'exit(1);\n' >"$LIB/singbox/ruleset_cache.uc"
+export PROKOP_TEST_MODULES="$LIB"
+printf '#!/bin/sh\nexit 1\n' >"$LIB/singbox/ruleset_cache"
+chmod +x "$LIB/singbox/ruleset_cache"
 
-export WORK EVENTS REAL_UCODE REAL_INITD="$INITD" TEST_LIB="$LIB"
+export WORK EVENTS PROKOP_RUST_CORE REAL_INITD="$INITD" TEST_LIB="$LIB"
 export PATH="$WORK/bin:$PATH"
 export PROKOP_LIB="$LIB"
 export PROKOP_BIN="$WORK/bin/prokop"
@@ -93,16 +90,17 @@ RULESET="$WORK/rulesets/alpha-remote-domains-ruleset.json"
 
 # UI jobs and the dnsmasq fail-safe are outside this contract. With
 # $WORK/lock.timeout present, a wait for reload.lock times out at once.
-cat >"$WORK/bin/ucode" <<'SH'
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat >"$WORK/bin/peer" <<'SH'
 #!/bin/sh
-case "${3:-}" in
-  */service/ui.uc|*/dns/apply.uc) exit 0 ;;
-  */service/state.uc)
+case "${2:-}" in
+  service/ui|dns/apply) exit 0 ;;
+  service/state)
     if [ "${4:-}" = acquire-runtime-dir-lock-wait ] && [ -e "$WORK/lock.timeout" ]; then
       exit 1
     fi ;;
 esac
-exec "$REAL_UCODE" "$@"
+exec "$PROKOP_RUST_CORE" "$@"
 SH
 cat >"$WORK/bin/dig" <<'SH'
 #!/bin/sh
@@ -151,7 +149,7 @@ if [ "$reason" != list-content ] && [ -e "$PROKOP_RUNTIME_STATE_DIR/list-update.
 fi
 printf 'reload %s\n' "$reason" >>"$EVENTS"
 if [ "$reason" = list-content ]; then
-  if ! ucode -L "$PROKOP_LIB" "$PROKOP_LIB/components/updates.uc" apply-list-cache >/dev/null 2>&1; then
+  if ! "$PROKOP_RUST_CORE" router-v1 components/updates "$PROKOP_LIB" apply-list-cache >/dev/null 2>&1; then
     printf 'list-content apply failed\n' >>"$EVENTS"
     exit 1
   fi
@@ -162,7 +160,7 @@ fi
 if [ -e "$WORK/sources.changed" ]; then
   rm -f "$WORK/sources.changed"
   printf '1\n' >"$PROKOP_RUNTIME_STATE_DIR/list-update.reload"
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/components/updates.uc" list-update </dev/null >>"$WORK/worker.log" 2>&1 &
+  "$PROKOP_RUST_CORE" router-v1 components/updates "$PROKOP_LIB" list-update </dev/null >>"$WORK/worker.log" 2>&1 &
   printf '%s\n' "$!" >>"$WORK/bg.pids"
   printf 'list worker started\n' >>"$EVENTS"
 fi
@@ -176,7 +174,7 @@ action="$1"; shift
 initscript="$REAL_INITD"
 . "$REAL_INITD"
 PROKOP_LIB="$TEST_LIB"
-PROKOP_INITD_UC="$TEST_LIB/service/initd.uc"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 [ "$action" = reload ] || exit 1
 reload_service "$@"
 SH
@@ -203,7 +201,7 @@ reset_state() {
 }
 
 list_worker() {
-  ucode -L "$LIB" "$LIB/components/updates.uc" list-update </dev/null >>"$WORK/worker.log" 2>&1
+  "$PROKOP_RUST_CORE" router-v1 components/updates "$LIB" list-update </dev/null >>"$WORK/worker.log" 2>&1
 }
 
 # The list workers are done and the new source is the applied one.

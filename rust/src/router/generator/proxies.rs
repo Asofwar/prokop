@@ -86,7 +86,7 @@ impl Generator<'_> {
         self.push("inbounds",json!({"type":"mixed","tag":"direct-proxy-in","listen":self.address,"listen_port":port}));
         self.push(
             "outbounds",
-            json!({"type":"direct","tag":"direct-proxy-out","routing_mark":134217728}),
+            json!({"type":"direct","tag":"direct-proxy-out","routing_mark":OUTBOUND_MARK}),
         );
         self.route(
             json!({"action":"route","inbound":"direct-proxy-in","outbound":"direct-proxy-out"}),

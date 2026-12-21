@@ -15,7 +15,7 @@
 
 const UCI_PACKAGE = main.PROKOP_UCI_PACKAGE;
 
-// The same checks as torrserver/manager.uc auth(): no colon in the user
+// The same checks as torrserver/manager auth(): no colon in the user
 // name (HTTP Basic auth splits there), no control character anywhere.
 const USER_NAME = /^[A-Za-z0-9._@-]{1,64}$/;
 // eslint-disable-next-line no-control-regex

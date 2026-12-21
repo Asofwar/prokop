@@ -11,6 +11,7 @@
 #
 # Usage: router-bootstrap.sh MIRROR_URL [installer options]
 set -eu
+umask 077
 
 MIRROR_BASE="${1:-${PROKOP_MIRROR_BASE:-}}"
 RELEASE_BASE="${PROKOP_RELEASE_BASE_URL:-https://asofwar.github.io/prokop}"
@@ -34,11 +35,18 @@ while [ "${MIRROR_BASE%/}" != "$MIRROR_BASE" ]; do
 done
 RELEASE_BASE="${RELEASE_BASE%/}"
 
+case "$RELEASE_BASE" in
+    https://?*) ;;
+    *) fail "Release channel requires HTTPS" ;;
+esac
+
 installer="$(mktemp /tmp/prokop-install.XXXXXX)"
-trap 'rm -f "$installer"' EXIT INT TERM
+trap 'rm -f "$installer"' EXIT
+trap 'exit 1' HUP INT TERM
 
 if ! wget -q -O "$installer" "$RELEASE_BASE/install.sh" || [ ! -s "$installer" ]; then
     echo "Release channel $RELEASE_BASE is unavailable, using GitHub Releases" >&2
+    unset PROKOP_RELEASE_BASE_URL
     wget -q -O "$installer" \
         "https://github.com/$RELEASE_REPO/releases/latest/download/install.sh" ||
         fail "Unable to download the Prokop installer"

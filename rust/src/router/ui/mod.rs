@@ -17,7 +17,6 @@ struct Ui<'a> {
     router: &'a Router,
     root: PathBuf,
     dirs: [PathBuf; 4],
-    local: bool,
 }
 fn directory(name: &str, base: &Path, file: &str) -> PathBuf {
     env_or(name, &base.join(file).to_string_lossy()).into()
@@ -92,12 +91,7 @@ impl<'a> Ui<'a> {
             )
             .into(),
         ];
-        Self {
-            router,
-            root,
-            dirs,
-            local: router.installed(),
-        }
+        Self { router, root, dirs }
     }
     fn ensure(&self) {
         let _ = fs::create_dir_all(&self.root);
@@ -106,7 +100,7 @@ impl<'a> Ui<'a> {
         }
     }
     fn module(&self, module: &str, args: &[&str]) -> Command {
-        self.router.subcommand(module, args, self.local)
+        self.router.module(module, args)
     }
     fn state(&self, args: &[&str]) -> bool {
         execute(&mut self.module(STATE, args)) == 0
@@ -236,7 +230,7 @@ impl<'a> Ui<'a> {
             }
             "job-state-path" | "service-action-expected-running" => return 1,
             _ => {
-                eprintln!("Usage: service/ui.uc <operation> ...");
+                eprintln!("Usage: service/ui <operation> ...");
                 return 1;
             }
         };

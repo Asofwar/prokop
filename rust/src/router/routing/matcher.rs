@@ -319,6 +319,20 @@ impl Pass<'_> {
         json!({"decided":true,"kind":"final","outbound":config["route"]["final"],"rule":null})
     }
 }
+#[cfg(feature = "test-fixtures")]
+pub(in crate::router) fn rule_fixture(rule: &Value, t: &Target) -> Value {
+    let mut lists = Lists::default();
+    let mut pass = Pass {
+        lists: &mut lists,
+        tables: Default::default(),
+    };
+    match pass.rule(rule, t) {
+        Ok(true) => "match".into(),
+        Ok(false) => "no".into(),
+        Err(reason) => reason.into(),
+    }
+}
+
 pub(super) fn owner(c: &Value, t: &Target, lists: &mut Lists) -> Value {
     let unknown = |reason: &str| json!({"decided":false,"reason":reason});
     let Some(rules) = c["route"]["rules"].as_array() else {

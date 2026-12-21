@@ -104,8 +104,14 @@ pub(super) fn array(v: &mut Value) -> &mut Vec<Value> {
     array(v)
 }
 
+pub(super) const DEFAULT_DNS_ADDRESS: &str = "127.0.0.42";
+pub(super) const FAKEIP_IPV4: &str = "198.18.0.0/15";
+pub(super) const FAKEIP_IPV6: &str = "fc00::/18";
+pub(super) const FAKEIP_TEST_DOMAIN: &str = "fakeip.podkop.fyi";
+pub(super) const IP_TEST_DOMAIN: &str = "ip.podkop.fyi";
+
 pub(super) fn dns_address() -> String {
-    env_or("SB_DNS_INBOUND_ADDRESS", "127.0.0.42")
+    env_or("SB_DNS_INBOUND_ADDRESS", DEFAULT_DNS_ADDRESS)
 }
 
 pub(super) fn ipv6_available() -> bool {

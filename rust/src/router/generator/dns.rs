@@ -283,3 +283,27 @@ impl Dns {
         Ok(result)
     }
 }
+
+#[test]
+fn url_authority_ignores_credentials_and_at_signs_outside_the_host() {
+    for reference in [
+        "https://user:pass@example.org:8443/list@HEAD?q=x@y#z@a",
+        "https://example.org:8443/?q=x@y",
+    ] {
+        assert_eq!(host(reference), "example.org");
+        assert_eq!(port(reference, 443), 8443);
+    }
+    let ipv6 = "https://user:pass@[2001:db8::1]:8443/list@HEAD";
+    assert_eq!(host(ipv6), "2001:db8::1");
+    assert_eq!(port(ipv6, 443), 8443);
+}
+
+#[test]
+fn dns_over_quic_resolves_hostnames_and_accepts_a_custom_port() {
+    for (name, port) in [("dns.example.com", 853), ("dns.example.com:8853", 8853)] {
+        let dns = server("custom", "doq", name, "", &json!({})).unwrap();
+        assert_eq!(dns["type"], "quic");
+        assert_eq!(dns["server_port"], port);
+        assert_eq!(dns["server"], "dns.example.com");
+    }
+}

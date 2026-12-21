@@ -2,12 +2,12 @@
 set -euo pipefail
 # FE-10: the kill-switch panel shows the router's errors and warnings in the
 # interface language. The router records a code with parameters next to
-# each English message (killswitch/runtime.uc); the page translates every
+# each English message (killswitch/runtime); the page translates every
 # code it knows through _() and shows the English message only for a code
 # it does not know (an older or newer router).
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VIEW="$ROOT_DIR/luci-app-prokop/htdocs/luci-static/resources/view/prokop/killswitch.js"
-RUNTIME="$ROOT_DIR/prokop/files/usr/lib/killswitch/runtime.uc"
+RUNTIME="$ROOT_DIR/rust/src/router/killswitch/sync.rs"
 source="$(sed -n '/^function format(/,/^}/p;/^const KNOWN_DETAILS = \[/,/^];/p;/^function detailText(/,/^}/p;/^function codedMessage(/,/^}/p' "$VIEW")"
 [ -n "$source" ] || { echo "FAIL: codedMessage not found" >&2; exit 1; }
 codes="$(grep -oE '"(config_unreadable|runtime_table_missing|runtime_behind|nft_failed|teardown_incomplete|unexpected|legacy_adopt_failed|legacy_saved_policy|legacy_nft_incomplete|dns_list_failed|privacy_dns_retained|privacy_dns_failed|dns_warning|uncovered_matchers|client_limited|standby_scope|standby_unreadable|standby_client_limited|excluded_devices|exempt|dnsmasq_conflict|dnsmasq_legacy|service_start_failed)"' "$RUNTIME" | tr -d '"' | sort -u | tr '\n' ' ')"

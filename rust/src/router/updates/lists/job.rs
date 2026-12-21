@@ -20,32 +20,14 @@ fn lock_dir() -> String {
 }
 
 fn check(router: &Router, id: &Identity, stop: bool) -> bool {
-    let path = router.modules().join("components/updates.uc");
     let args = process::argv(&id.pid);
     let Some(mode) = args.last().filter(|item| MODES.contains(&item.as_str())) else {
         return false;
     };
-    id.module(router, MODULE, &path.to_string_lossy(), mode, true, stop)
+    id.module(router, MODULE, mode, true, stop)
 }
 pub(in crate::router) fn running(router: &Router) -> bool {
-    Identity::load(pid()).is_some_and(|id| {
-        // Old list workers can omit the mode. This wider match is for
-        // observing a busy update only. Never signal by prefix.
-        let lib = router.modules();
-        let source = lib.join("components/updates.uc");
-        check(router, &id, false)
-            || id.matches(
-                "ucode",
-                &[
-                    "ucode",
-                    "-L",
-                    &lib.to_string_lossy(),
-                    &source.to_string_lossy(),
-                ],
-                false,
-                false,
-            )
-    })
+    Identity::load(pid()).is_some_and(|id| check(router, &id, false))
 }
 pub(super) fn stop(router: &Router) {
     let file = pid();
@@ -94,10 +76,9 @@ impl Claim {
         }
         // The launcher PID remains the public identity through an upgrade.
         // The lock records the Rust child that owns the actual transaction.
-        let owner =
-            Identity::record(file, process::foreground_pid(router, MODULE)).inspect_err(|_| {
-                lock::release(lock, &my_pid());
-            })?;
+        let owner = Identity::record(file, std::process::id()).inspect_err(|_| {
+            lock::release(lock, &my_pid());
+        })?;
         Ok(Some(Self {
             owner,
             failed_sources: vec![],
