@@ -6,6 +6,7 @@ on:
     branches: [prokop-3.0-rust]
     tags:
       - '[0-9]+.[0-9]+.[0-9]+-dev.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+'
 
 permissions:
   contents: read
@@ -37,7 +38,7 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo apt-get update
-          sudo apt-get install -y build-essential curl fakeroot file gawk git patch perl tar unzip util-linux xz-utils zstd
+          sudo apt-get install -y build-essential curl fakeroot file gawk git patch perl tar unzip util-linux xz-utils zstd qemu-user
 
       - name: Resolve OpenWrt SDK cache
         id: sdk
@@ -53,7 +54,7 @@ jobs:
         env:
           SDK_CACHE_DIR: ${{ steps.sdk.outputs.dir }}
         run: |
-          chmod +x rust/target/*-unknown-linux-musl/release/prokop-core
+          chmod +x rust/target/*-unknown-linux-musl*/release/prokop-core
           if [[ $GITHUB_REF_TYPE == tag ]]; then
             test -s "docs/releases/$GITHUB_REF_NAME.md"
             bash rust/package.sh "$GITHUB_REF_NAME"

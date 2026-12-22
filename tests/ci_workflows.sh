@@ -168,7 +168,7 @@ if not node or int(str(node[0]["with"]["node-version"]).split(".")[0]) < 21:
 core_steps = jobs["core"]["steps"]
 commands = "\n".join(step.get("run", "") for step in core_steps)
 for check in ("cargo clippy", "cargo test", "cargo fmt", "--features test-fixtures",
-              "--target x86_64-unknown-linux-musl", "--target aarch64-unknown-linux-musl"):
+              "bash cross.sh --install-targets"):
     if check not in commands:
         problems.append(f"missing Rust check: {check}")
 if shards.get("needs") != "core" or "prokop-test-tools" not in str(shards):
@@ -178,6 +178,9 @@ for workflow in ("build.yml", "rust-core.yml"):
     if "prokop-core-linux-musl" not in text or "prokop-test-tools" in text:
         problems.append(f"{workflow} must package production binaries only")
 
+previews = triggers(workflows["rust-core.yml"])["push"].get("tags")
+if previews != [f"[0-9]+.[0-9]+.[0-9]+-{stage}.[0-9]+" for stage in ("dev", "rc")]:
+    problems.append("rust-core.yml: expected separate dev and rc tag filters")
 build = workflows["build.yml"]
 release = build["jobs"]["release"]
 if triggers(build)["push"].get("tags") != ["[0-9]+.[0-9]+.[0-9]+"]:

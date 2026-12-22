@@ -1,5 +1,5 @@
 // Matches the public 3.x tag grammar used for package selection in Rust.
-const TAG = /^3\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-dev\.([1-9]\d*))?$/;
+const TAG = /^3\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:dev|rc)\.([1-9]\d*))?$/;
 
 export function isProkopRelease(value: unknown): value is string {
   if (typeof value !== 'string') return false;

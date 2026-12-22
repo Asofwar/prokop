@@ -35,7 +35,9 @@ if [[ -d $stage/feed ]]; then
         (umask 077; openssl ecparam -name prime256v1 -genkey -noout -out "$key")
     fi
     openssl pkey -in "$key" -pubout -out "$stage/forkop-apk.pem"
-    for arch in x86_64 aarch64_cortex-a53; do
+    for target in "$stage/feed"/*; do
+        [[ -d $target && ! -L $target ]] || exit 1
+        arch=${target##*/}
         (
             cd "$stage/feed/$arch"
             "$apk" mkndx --allow-untrusted --sign-key "$key" \

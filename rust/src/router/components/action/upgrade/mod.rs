@@ -142,7 +142,7 @@ impl Action<'_> {
             let Some(version) = Version::parse(&tag) else {
                 continue;
             };
-            if version.dev() && !current.is_some_and(Version::dev) {
+            if !version.visible_to(current) {
                 continue;
             }
             if self.asset(release, &platform, &tag).is_some() {
@@ -183,7 +183,11 @@ impl Action<'_> {
         let rows: Vec<_> = self
             .catalog()
             .iter()
-            .map(|r| json!({"version":r["tag_name"],"channel":if r.s("tag_name").contains("-dev."){"dev"}else{"stable"}}))
+            .filter_map(|r| {
+                let tag = r.s("tag_name");
+                let channel = Version::parse(&tag)?.channel();
+                Some(json!({"version": tag, "channel": channel}))
+            })
             .collect();
         let empty = rows.is_empty();
         let mut answer = json!({"success":!empty,"releases":rows});

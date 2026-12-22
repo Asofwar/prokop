@@ -290,7 +290,10 @@ no_event '^start-managed$' || fail "a reload restarted sing-box while a stop was
 #    (service/ui, tests/ui_reload_queued_job.sh); for others the answer
 #    stays empty. Only service/ui runs init.d with PROKOP_UI_ACTION_TRACKED.
 initd_reload() {
-  env -u PROKOP_UI_ACTION_TRACKED bash "$WORK_DIR/rc" reload "$@" 2>"$WORK_DIR/initd.err"
+  # A successful reload starts a status worker. Its delayed pending check
+  # must not consume the marker created by the later refresh-worker test.
+  env -u PROKOP_UI_ACTION_TRACKED PROKOP_PENDING_RELOAD_FILE="$WORK_DIR/initd.reload.pending" \
+    bash "$WORK_DIR/rc" reload "$@" 2>"$WORK_DIR/initd.err"
 }
 for reason in "" list-content some-caller config-restore autotune; do
   reset_case

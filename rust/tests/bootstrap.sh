@@ -3,6 +3,7 @@ set -euo pipefail
 export ASSETS
 ASSETS=$(realpath "${1:?release directory}")
 tag=${2:?tag}
+targets=$(realpath "$(dirname "$0")/../targets.txt")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
@@ -34,7 +35,16 @@ test "$(wc -l <requests)" -eq 2
 grep -Fxq "https://github.com/Asofwar/prokop/releases/download/$tag/prokop-core-$tag-x86_64" requests
 touch corrupt
 if sh "$ASSETS/install.sh" --help >out 2>&1; then echo 'executed corrupt installer' >&2; exit 1; fi
-printf "DISTRIB_ARCH='mipsel_24kc'\n" >os
+while read -r arch _; do
+    printf "DISTRIB_ARCH='%s'\n" "$arch" >os
+    name="prokop-core-$tag-$arch"
+    grep -Fqx "    $arch) hash=$(sha256sum "$ASSETS/$name" | cut -d' ' -f1) ;;" "$ASSETS/install.sh"
+    if sh "$ASSETS/install.sh" --help >out 2>&1; then echo "accepted corrupt $arch" >&2; exit 1; fi
+    grep -Fq "sha256sum" out
+    grep -Fxq "https://github.com/Asofwar/prokop/releases/download/$tag/$name" requests
+done <"$targets"
+before=$(wc -l <requests)
+printf "DISTRIB_ARCH='unsupported_arch'\n" >os
 if sh "$ASSETS/install.sh" --help >out 2>&1; then echo 'accepted unsupported platform' >&2; exit 1; fi
-test "$(wc -l <requests)" -eq 3
+test "$(wc -l <requests)" -eq "$before"
 echo 'Verified native bootstrap and both package formats'

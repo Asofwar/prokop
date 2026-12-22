@@ -8,7 +8,7 @@ source rust/versions.sh
 if [[ ${1-} == --help || ${1-} == -h ]]; then
     cat <<EOF
 Usage: ./build.sh [$version [OUTPUT_DIR]]
-Package the x86_64 and aarch64 musl release builds for OpenWrt.
+Package all OpenWrt builds listed in rust/targets.txt. Build them with bash rust/cross.sh.
 Default destination: rust/target/openwrt-$version
 Use ./build.sh --check-version TAG to validate a version without building.
 EOF
@@ -45,11 +45,29 @@ apk="$SDK_DIR/apk/staging_dir/host/bin/apk"
 binary=usr/libexec/prokop-core
 
 check_worker() {
-    local worker=$1 machine=$2
+    local worker=$1 target=$2 machine
     [[ -x $worker ]] || { echo "Missing static build: $worker" >&2; exit 1; }
-    readelf -h -l "$worker" >"$tmp/elf"
+    readelf -h -l -d -A "$worker" >"$tmp/elf"
+    case ${target%%-*} in
+        x86_64) machine='Advanced Micro Devices X86-64' ;;
+        i586) machine='Intel 80386' ;;
+        aarch64) machine=AArch64 ;;
+        arm*)
+            machine=ARM
+            if [[ $target == *hf ]]; then grep -q 'hard-float ABI' "$tmp/elf"
+            else grep -q 'soft-float ABI' "$tmp/elf"; fi ;;
+        mips*)
+            machine='MIPS R3000'
+            grep -q 'mips32r2' "$tmp/elf"
+            grep -q 'FP ABI: Soft float' "$tmp/elf" ;;
+        riscv64gc) machine=RISC-V; grep -q 'double-float ABI' "$tmp/elf" ;;
+        loongarch64) machine=LoongArch; grep -q 'DOUBLE-FLOAT' "$tmp/elf" ;;
+        *) echo "Unknown ELF target $target" >&2; exit 2 ;;
+    esac
     grep -Eq "Machine: +$machine$" "$tmp/elf"
-    if grep -q INTERP "$tmp/elf"; then echo "Dynamic worker: $worker" >&2; exit 1; fi
+    if [[ $target == mips-* ]]; then grep -q 'big endian' "$tmp/elf"
+    else grep -q 'little endian' "$tmp/elf"; fi
+    if grep -Eq 'INTERP|NEEDED' "$tmp/elf"; then echo "Dynamic worker: $worker" >&2; exit 1; fi
 }
 
 make_companion() {
@@ -97,15 +115,34 @@ EOF
     done
 }
 
-x64="$PWD/rust/target/x86_64-unknown-linux-musl/release/prokop-core"
-arm="$PWD/rust/target/aarch64-unknown-linux-musl/release/prokop-core"
-check_worker "$x64" 'Advanced Micro Devices X86-64'
-check_worker "$arm" AArch64
+declare -A workers=()
+arches=()
+while read -r arch target _; do
+    [[ $arch =~ ^[a-z0-9_-]+$ && ! -v workers[$arch] ]]
+    worker="$PWD/rust/target/$target/release/prokop-core"
+    check_worker "$worker" "$target"
+    arches+=("$arch")
+    workers[$arch]=$worker
+done <rust/targets.txt
 BUILD_DIR="$tmp/build" bash build.sh --common "$version" "$out"
-make_companion "$x64" x86_64
-make_companion "$arm" aarch64_cortex-a53
 
-# Exercise both extracted backends, without running install hooks or touching /usr.
+# Check actual package-manager ordering as well as our own version parser.
+(
+    opkg="$SDK_DIR/ipk/staging_dir/host/bin/opkg"
+    mkdir -p "$tmp/empty/tmp"
+    : >"$tmp/opkg.conf"
+    package_versions 3.0.0-dev.8
+    for next in 3.0.0-rc.1 3.0.0-rc.10 3.0.0; do
+        ipk_before=$IPK_INTERNAL_VERSION
+        apk_before=$APK_INTERNAL_VERSION
+        package_versions "$next"
+        "$opkg" -f "$tmp/opkg.conf" -o "$tmp/empty" compare-versions "$ipk_before" '<<' "$IPK_INTERNAL_VERSION"
+        test "$("$apk" version -t "$apk_before" "$APK_INTERNAL_VERSION")" = '<'
+    done
+)
+for arch in "${arches[@]}"; do make_companion "${workers[$arch]}" "$arch"; done
+
+# Exercise both extracted package formats, without running install hooks or touching /usr.
 echo 'socks5://127.0.0.1:1080#Example' >"$tmp/body"
 cat >"$tmp/fixture.json" <<'JSON'
 {"settings":{"log_level":"error"},"section":[{".name":"example","action":"block","domain":["example.test"]}]}
@@ -164,7 +201,7 @@ mkdir "$tmp/bundles"
     for ext in ipk apk; do
         internal=$ipk_version
         if [[ $ext == apk ]]; then internal=$apk_version; fi
-        for arch in x86_64 aarch64_cortex-a53; do
+        for arch in "${arches[@]}"; do
             files=("prokop_$version.$ext" "luci-app-prokop_$version.$ext"
                 "luci-i18n-prokop-ru_$version.$ext" "prokop-core_${internal}_$arch.$ext")
             sha256sum "${files[@]}" >SHA256SUMS
@@ -175,15 +212,24 @@ mkdir "$tmp/bundles"
     sha256sum ./*.ipk ./*.apk >SHA256SUMS
 )
 # The standalone binary bootstraps a router without a package database entry.
-install -m755 "$x64" "$tmp/bundles/prokop-core-$version-x86_64"
-install -m755 "$arm" "$tmp/bundles/prokop-core-$version-aarch64_cortex-a53"
-sed -e "s/^version=.*/version=$version/" \
-    -e "s/@X86_64_SHA256@/$(sha256sum "$x64" | cut -d' ' -f1)/" \
-    -e "s/@CORTEX_A53_SHA256@/$(sha256sum "$arm" | cut -d' ' -f1)/" \
-    install.sh >"$tmp/bundles/install.sh"
+# Embed each digest from the exact standalone binary we ship.
+for arch in "${arches[@]}"; do
+    name="prokop-core-$version-$arch"
+    install -m755 "${workers[$arch]}" "$tmp/bundles/$name"
+    printf '    %s) hash=%s ;;\n' "$arch" "$(sha256sum "$tmp/bundles/$name" | cut -d' ' -f1)"
+done >"$tmp/digests"
+awk -v entries="$tmp/digests" '
+    /hash=@CORE_SHA256@/ {
+        while ((getline entry < entries) > 0) print entry
+        print "    *) echo \"Unsupported OpenWrt architecture: $arch\" >&2; exit 2 ;;"
+        next
+    }
+    { print }
+' install.sh >"$tmp/bundles/install.sh"
 chmod 755 "$tmp/bundles/install.sh"
 (cd "$tmp/bundles" && sha256sum prokop-* install.sh >SHA256SUMS)
 bash rust/tests/bootstrap.sh "$tmp/bundles" "$version"
+bash rust/tests/openwrt/verify-targets.sh "$tmp/bundles" "$version"
 mkdir -p "$(dirname "$dest")"
 mkdir "$dest"
 mkdir "$dest/bundles"

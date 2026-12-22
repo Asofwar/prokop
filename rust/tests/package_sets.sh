@@ -2,6 +2,8 @@
 # Offline harness. Only the package manager consumes the synthetic payloads.
 set -euo pipefail
 core=$(realpath "${1:?native core}")
+# shellcheck source=rust/versions.sh
+source "$(dirname "$0")/../versions.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
@@ -111,7 +113,8 @@ pkgs=(prokop-core prokop luci-app-prokop luci-i18n-prokop-ru)
 export ARCH="$arch"
 digest() { sha256sum "$1" | cut -d' ' -f1; }
 internal() {
-    if [[ $ext = ipk ]]; then echo "${1/-dev./~dev}-1"; else echo "${1/-dev./_pre}-r1"; fi
+    package_versions "$1"
+    if [[ $ext = ipk ]]; then echo "$IPK_INTERNAL_VERSION"; else echo "$APK_INTERNAL_VERSION"; fi
 }
 bundle() {
     local tag=$1 version file
@@ -291,6 +294,11 @@ for ext in ipk apk; do
     PROKOP_VERSION="$previous" "$core" cli prokop_releases >versions || { cat versions; exit 1; }
     jq -e --arg old "$previous" --arg next "$current" \
         '.success and [.releases[].version]==[$next,$old]' versions >/dev/null
+    if [[ $current == *-rc.* ]]; then
+        jq -e '[.releases[].channel] == ["rc","dev"]' versions >/dev/null
+        PROKOP_VERSION="$current" "$core" cli prokop_releases >versions
+        jq -e --arg rc "$current" '.success and .releases == [{version:$rc,channel:"rc"}]' versions >/dev/null
+    fi
     reject env PROKOP_VERSION=3.0.0 "$core" cli prokop_releases
     reject env PROKOP_VERSION="$previous" "$core" cli component_action prokop install 2.37.0
     assert_set "$previous"

@@ -16,7 +16,14 @@ from pathlib import Path
 
 FORK_REPO = "Asofwar/prokop"
 VERSION = re.compile(r"3\.(0|[1-9][0-9]{0,9})\.(0|[1-9][0-9]{0,9})")
-ARCHES = ("x86_64", "aarch64_cortex-a53")
+TARGETS = Path(__file__).resolve().parents[2] / "rust" / "targets.txt"
+if not TARGETS.is_file():
+    # Standalone installation of the catalog tool on a mirror.
+    TARGETS = Path(__file__).with_name("targets.txt")
+ARCHES = tuple(row.split()[0] for row in TARGETS.read_text(encoding="ascii").splitlines() if row.strip())
+if (not ARCHES or len(set(ARCHES)) != len(ARCHES)
+        or not all(re.fullmatch(r"[a-z0-9][a-z0-9_-]*", arch) for arch in ARCHES)):
+    raise ValueError("invalid OpenWrt target list")
 EXTENSIONS = ("ipk", "apk")
 MAX_SIZE = 64 * 1024 * 1024
 TIMEOUT = 20
@@ -62,7 +69,7 @@ def verify_files(directory, names):
             files[name] = (hashlib.file_digest(stream, "sha256").hexdigest(), path.stat().st_size)
     expected = sorted(f"{digest}  {name}" for name, (digest, _) in files.items())
     sums = directory / "SHA256SUMS"
-    if (sums.is_symlink() or not sums.is_file() or sums.stat().st_size > 4096
+    if (sums.is_symlink() or not sums.is_file() or sums.stat().st_size > 256 * len(names)
             or sorted(sums.read_text(encoding="ascii").splitlines()) != expected):
         raise ValueError(f"invalid SHA256SUMS in {directory}")
     return files

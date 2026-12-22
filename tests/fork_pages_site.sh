@@ -25,14 +25,15 @@ fail() {
 # assets/<tag>/<name>. Only 3.10.0 and 3.2.1 must be published with --limit 2:
 # 3.10.0 sorts above 3.2.x numerically, and the draft, the prerelease and the
 # tags that are not strict X.Y.Z are never published, however new they are.
-"$PYTHON_BIN" - "$WORK_DIR" "$REPOSITORY" <<'PY'
+mapfile -t targets < <(awk '{print $1}' "$ROOT_DIR/rust/targets.txt")
+"$PYTHON_BIN" - "$WORK_DIR" "$REPOSITORY" "${targets[@]}" <<'PY'
 import hashlib
 import json
 import sys
 from pathlib import Path
 
 work, repository = Path(sys.argv[1]), sys.argv[2]
-architectures = ("x86_64", "aarch64_cortex-a53")
+architectures = sys.argv[3:]
 
 
 def release(tag, draft=False, prerelease=False, installer=True, digests=True):
@@ -74,8 +75,37 @@ releases = [
     release("2.37.0"),
     release("v3.0.0"),
     release("3.0.0-rc1"),
+    release("3.13.0-rc.1", prerelease=True),
 ]
 (work / "releases.json").write_text(json.dumps(releases), encoding="utf-8")
+PY
+
+# The per-release matrix must not make the published Pages site too large.
+"$PYTHON_BIN" - "$BUILD_SITE" "$WORK_DIR" <<'PY' >"$WORK_DIR/quota.log"
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+script, work = sys.argv[1], Path(sys.argv[2])
+spec = importlib.util.spec_from_file_location("pages", script)
+pages = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pages)
+site = work / "quota"
+sys.argv = [script, "--output", str(site), "--releases-json", str(work / "releases.json"),
+            "--assets-dir", str(work / "assets")]
+pages.RELEASE_BUDGET = sum(p.stat().st_size for p in (work / "assets" / "3.10.0").iterdir())
+pages.main()
+assert sorted(p.name for p in (site / "releases").iterdir()) == ["3.10.0"]
+assert [r["tag_name"] for r in json.loads((site / "updates/releases.json").read_text())["releases"]] == ["3.10.0"]
+pages.RELEASE_BUDGET -= 1
+sys.argv[2] = str(work / "overflow")
+try:
+    pages.main()
+except pages.ReleaseRejected:
+    assert not (work / "overflow").exists()
+else:
+    raise AssertionError("published an oversized site")
 PY
 
 build() {
@@ -93,12 +123,15 @@ build "$WORK_DIR/site" >"$WORK_DIR/build.log" 2>&1 || {
 SITE="$WORK_DIR/site"
 
 # Exactly the channel layout, nothing else.
-expected_files="$(printf '%s\n' \
-  LATEST index.html install.sh updates/latest.json updates/releases.json \
-  releases/{3.10.0,3.2.1}/{SHA256SUMS,install.sh} \
-  releases/{3.10.0,3.2.1}/prokop-VERSION-{x86_64,aarch64_cortex-a53}-{ipk,apk}.tar.gz \
-  releases/{3.10.0,3.2.1}/prokop-core-VERSION-{x86_64,aarch64_cortex-a53} |
-  sed -E 's#^releases/([^/]+)/(.*)VERSION#releases/\1/\2\1#' | sort)"
+expected_files="$({
+  printf '%s\n' LATEST index.html install.sh updates/latest.json updates/releases.json
+  for v in 3.10.0 3.2.1; do
+    printf '%s\n' releases/"$v"/{SHA256SUMS,install.sh}
+    for arch in "${targets[@]}"; do
+      printf '%s\n' "releases/$v/prokop-$v-$arch-"{ipk,apk}.tar.gz "releases/$v/prokop-core-$v-$arch"
+    done
+  done
+} | sort)"
 actual_files="$(cd "$SITE" && find . -type f | sed 's#^\./##' | sort)"
 [[ "$actual_files" == "$expected_files" ]] || {
   diff <(printf '%s\n' "$expected_files") <(printf '%s\n' "$actual_files") >&2 || true

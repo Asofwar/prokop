@@ -8,7 +8,7 @@ for a plain static host:
 
     install.sh  LATEST  index.html
     updates/latest.json  updates/releases.json
-    releases/<3.X.Y>/  (4 platform archives, 2 bootstrap binaries, install.sh, SHA256SUMS)
+    releases/<3.X.Y>/  (per-profile IPK and APK archives, installers, SHA256SUMS)
 
 Check each asset against the GitHub digest and verify the complete manifest.
 The checksums in latest.json and releases.json are always the ones computed here. The newest
@@ -42,6 +42,8 @@ FORK_REPO = "Asofwar/prokop"
 FORK_RELEASE_BASE = "https://asofwar.github.io/prokop"
 API_URL = "https://api.github.com"
 DEFAULT_LIMIT = 8
+# Pages caps a published site at 1 GB. Reserve space for the index, metadata and root installer.
+RELEASE_BUDGET = 900_000_000
 TIMEOUT = 60
 MAX_ASSET_SIZE = 64 * 1024 * 1024
 MAX_RELEASE_PAGES = 10
@@ -215,14 +217,23 @@ def build_site(site, releases, arguments):
     newest = releases[0]
     version = newest["tag_name"]
     digests = {}
+    remaining = RELEASE_BUDGET
     for release in releases:
         if len(digests) == arguments.limit:
             break
         tag = release["tag_name"]
         release_dir = site / "releases" / tag
         try:
-            digests[tag] = fetch_release(release, arguments.repository,
-                                         arguments.assets_dir, release_dir)
+            files = fetch_release(release, arguments.repository,
+                                  arguments.assets_dir, release_dir)
+            remaining -= sum(path.stat().st_size for path in release_dir.iterdir())
+            if remaining < 0:
+                if release is newest:
+                    raise ReleaseRejected(f"{tag}: release exceeds the GitHub Pages size budget")
+                shutil.rmtree(release_dir)
+                print(f"Stopping at {tag} to stay within the GitHub Pages size limit", flush=True)
+                break
+            digests[tag] = files
         except ReleaseRejected as error:
             if release is newest:
                 raise

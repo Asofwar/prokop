@@ -113,7 +113,7 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo apt-get update
-          sudo apt-get install -y build-essential curl fakeroot file gawk git patch perl tar unzip util-linux xz-utils zstd
+          sudo apt-get install -y build-essential curl fakeroot file gawk git patch perl tar unzip util-linux xz-utils zstd qemu-user
 
       # The SDK archives (~500 MB) only change with the URLs in build.sh.
       # Tag runs restore the entry the default branch keeps warm
@@ -137,7 +137,7 @@ jobs:
           SDK_CACHE_DIR: ${{ steps.sdk.outputs.dir }}
         run: |
           VERSION="${{ needs.preparation.outputs.version }}"
-          chmod +x rust/target/*-unknown-linux-musl/release/prokop-core
+          chmod +x rust/target/*-unknown-linux-musl*/release/prokop-core
           bash build.sh "$VERSION" "$PWD/filtered-bin/set"
           mv filtered-bin/set/bundles filtered-bin/release
 

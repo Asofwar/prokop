@@ -32,11 +32,11 @@ fail() {
   exit 1
 }
 
-packages=(
-  "prokop-$VERSION-"{x86_64,aarch64_cortex-a53}-{ipk,apk}.tar.gz
-  "prokop-core-$VERSION-"{x86_64,aarch64_cortex-a53}
-  install.sh
-)
+mapfile -t targets < <(awk '{print $1}' "$ROOT_DIR/rust/targets.txt")
+packages=(install.sh)
+for arch in "${targets[@]}"; do
+  packages+=("prokop-$VERSION-$arch-"{ipk,apk}.tar.gz "prokop-core-$VERSION-$arch")
+done
 
 mkdir -p "$WORK_DIR/artifacts"
 for package in "${packages[@]}"; do
@@ -51,7 +51,7 @@ printf '#!/bin/sh\necho fixture\n' >"$WORK_DIR/artifacts/install.sh"
 # mirror, 3.1.1 is a prerelease, 3.1.0 a draft and 3.2.0 lacks a checksum.
 # The release being built comes from its own packages.
 mkdir -p "$NETWORK"
-"$PYTHON_BIN" - "$NETWORK" "$VERSION" <<'PY'
+"$PYTHON_BIN" - "$NETWORK" "$VERSION" "${targets[@]}" <<'PY'
 import hashlib
 import json
 import sys
@@ -61,7 +61,7 @@ network, current = Path(sys.argv[1]), sys.argv[2]
 
 
 def names(version):
-    archs = ("x86_64", "aarch64_cortex-a53")
+    archs = sys.argv[3:]
     return ([f"prokop-{version}-{arch}-{ext}.tar.gz"
              for arch in archs for ext in ("ipk", "apk")]
             + [f"prokop-core-{version}-{arch}" for arch in archs] + ["install.sh"])
@@ -128,20 +128,20 @@ for package in "${packages[@]}"; do
 done
 
 check_metadata() {
-  "$PYTHON_BIN" - "$1/prokop/updates" "$VERSION" "$2" <<'PY'
+  "$PYTHON_BIN" - "$1/prokop/updates" "$VERSION" "$2" "${#packages[@]}" <<'PY'
 import json
 import hashlib
 import sys
 from pathlib import Path
 
-updates, version, base_url = sys.argv[1:]
+updates, version, base_url, count = sys.argv[1:]
 updates = Path(updates)
 with open(updates / "latest.json", encoding="utf-8") as source:
     document = json.load(source)
 assert document["tag_name"] == version
 assert document["draft"] is False
 assert document["prerelease"] is False
-assert len(document["assets"]) == 7
+assert len(document["assets"]) == int(count)
 digests = {}
 for asset in document["assets"]:
     package_path = updates.parent / "releases" / version / asset["name"]
@@ -191,7 +191,7 @@ assert listed == [version, "3.0.1"], listed
 for release in catalog["releases"]:
     tag = release["tag_name"]
     assert release["html_url"] == f"{base_url}/releases/{tag}/"
-    assert len(release["assets"]) == 7
+    assert len(release["assets"]) == len(published[tag]["assets"])
     digests = {asset["name"]: asset["digest"][len("sha256:"):]
                for asset in published[tag]["assets"]}
     for asset in release["assets"]:

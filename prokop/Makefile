@@ -14,7 +14,7 @@ define Package/prokop-core
 	CATEGORY:=Network
 	TITLE:=Prokop native Rust core
 	URL:=https://github.com/Asofwar/prokop
-	DEPENDS:=@(x86_64||aarch64)
+	DEPENDS:=@(x86_64||i386||aarch64||arm||mips||mipsel||riscv64||loongarch64)
 endef
 
 define Package/prokop
@@ -35,15 +35,13 @@ endef
 define Build/Configure
 endef
 
-PROKOP_TRIPLE:=$(if $(filter aarch64_cortex-a53,$(ARCH_PACKAGES)),aarch64,$(if $(filter x86_64,$(ARCH_PACKAGES)),x86_64))-unknown-linux-musl
+PROKOP_TRIPLE:=$(shell awk -v arch="$(ARCH_PACKAGES)" '$$1 == arch {print $$2}' "$(PROKOP_RUST_DIR)/targets.txt")
 PROKOP_CORE_BINARY?=$(PROKOP_RUST_DIR)/target/$(PROKOP_TRIPLE)/release/prokop-core
-PKG_FILE_DEPENDS+=$(PROKOP_RUST_DIR)/src $(PROKOP_RUST_DIR)/Cargo.toml $(PROKOP_RUST_DIR)/Cargo.lock $(PROKOP_RUST_DIR)/libuci
+PKG_FILE_DEPENDS+=$(PROKOP_RUST_DIR)/src $(PROKOP_RUST_DIR)/Cargo.toml $(PROKOP_RUST_DIR)/Cargo.lock $(PROKOP_RUST_DIR)/libuci $(PROKOP_RUST_DIR)/process $(PROKOP_RUST_DIR)/targets.txt $(PROKOP_RUST_DIR)/cross.sh $(PROKOP_RUST_DIR)/prepare-uci.sh
 
 define Build/Compile
-	$(if $(filter x86_64 aarch64_cortex-a53,$(ARCH_PACKAGES)),,$(error Unsupported Prokop architecture: $(ARCH_PACKAGES)))
-	$(if $(filter file,$(origin PROKOP_CORE_BINARY)),cd "$(PROKOP_RUST_DIR)" && CC=cc bash prepare-uci.sh && \
-		CARGO_TARGET_DIR="$(PROKOP_RUST_DIR)/target" CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
-		CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld cargo build --locked --release --target "$(PROKOP_TRIPLE)")
+	$(if $(PROKOP_TRIPLE),,$(error Unsupported Prokop architecture: $(ARCH_PACKAGES)))
+	$(if $(filter file,$(origin PROKOP_CORE_BINARY)),cd "$(PROKOP_RUST_DIR)" && CC=cc CARGO_TARGET_DIR="$(PROKOP_RUST_DIR)/target" bash cross.sh "$(PROKOP_TRIPLE)")
 	test -x "$(PROKOP_CORE_BINARY)"
 endef
 

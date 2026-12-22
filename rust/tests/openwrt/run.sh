@@ -12,8 +12,11 @@ here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 version=$(cat "$repo/RELEASE_VERSION")
 build=$(realpath -e "${BUNDLES:-$repo/rust/target/openwrt-$version/bundles}")
-old_version=${OLD_VERSION:-3.0.0-dev.7}
-[[ $version =~ ^3\.[0-9]+\.[0-9]+(-dev\.[0-9]+)?$ && $old_version =~ ^3\.[0-9]+\.[0-9]+(-dev\.[0-9]+)?$ ]]
+old_version=${OLD_VERSION:-3.0.0-dev.8}
+# shellcheck source=rust/versions.sh
+source "$repo/rust/versions.sh"
+package_versions "$version"
+package_versions "$old_version"
 previous=$(realpath -m "${OLD_BUNDLES:-$repo/rust/target/openwrt-$old_version/bundles}")
 v2=$(realpath -m "${V2_PACKAGES:-$repo/dist/2.37.0}")
 export SDK_DIR="${SDK_DIR:-$HOME/prokop/openwrt-sdk/extracted}"
@@ -24,7 +27,12 @@ cd -P "$tmp"
 tmp=$PWD
 debugfs -R 'dump /etc/openwrt_release os' "$image/base.img" 2>/dev/null
 arch=$(sed -n "s/^DISTRIB_ARCH='\\([^']*\\)'$/\\1/p" os)
-case "$arch" in x86_64|aarch64_cortex-a53) ;; *) exit 2 ;; esac
+case "$arch" in
+    x86_64|i386_pentium4|i386_pentium-mmx) board=x86 ;;
+    aarch64_cortex-a53) board=raspi3b ;;
+    aarch64_generic|arm_cortex-a15_neon-vfpv4) board=armsr ;;
+    *) exit 2 ;;
+esac
 if grep -q "^DISTRIB_RELEASE='24\.10\." os; then ext=ipk
 elif grep -q "^DISTRIB_RELEASE='25\.12\." os; then ext=apk
 else exit 2; fi
@@ -55,9 +63,8 @@ inject() {
         inject "$pkg" "/lab/$group/${pkg##*/}"
     done
     if [[ $mode == bench || ( $mode == live && ${PROFILE_LIVE:-0} == 1 ) ]]; then
-        cpu=$arch
-        if [[ $arch == aarch64_cortex-a53 ]]; then cpu=aarch64; fi
-        meter=${BENCH_METER:-$repo/rust/target/$cpu-unknown-linux-musl/release/examples/measure}
+        target=$(awk -v arch="$arch" '$1 == arch {print $2}' "$repo/rust/targets.txt")
+        meter=${BENCH_METER:-$repo/rust/target/$target/release/examples/measure}
         pairs=${BENCH_PAIRS:-8}
         [[ $pairs =~ ^[1-9][0-9]?$ ]] || exit 2
         inject "$(realpath -e "$meter")" /lab/measure
@@ -102,10 +109,19 @@ debugfs -w -f commands test.img >debug.log 2>&1
 if grep -Ei 'not found|no (such|space)|already exists|short read|while (opening|allocating)|error|invalid|failed|usage:' debug.log; then exit 2; fi
 debugfs -R 'dump /lab/env check.env' test.img 2>/dev/null
 cmp check.env env
-if [[ $arch == x86_64 ]]; then
+if [[ $board == x86 ]]; then
+    drive=virtio rootdev=vda
+    # OpenWrt x86/legacy ships ata_piix but no virtio-blk driver.
+    if [[ $arch == i386_pentium-mmx ]]; then drive=ide rootdev=sda; fi
     args=(qemu-system-x86_64 -m 768 -smp 2 -cpu max -kernel "$image/kernel"
+        -drive "file=test.img,if=$drive,format=raw"
+        -append "console=ttyS0,115200 root=/dev/$rootdev rootwait rootfstype=ext4 rw noinitrd no_timer_check panic=-1 prokop_qa=1")
+elif [[ $board == armsr ]]; then
+    if [[ $arch == aarch64_generic ]]; then emulator=qemu-system-aarch64 cpu=cortex-a57
+    else emulator=qemu-system-arm cpu=cortex-a15; fi
+    args=("$emulator" -M virt -m 768 -smp 2 -cpu "$cpu" -kernel "$image/kernel"
         -drive "file=test.img,if=virtio,format=raw"
-        -append 'console=ttyS0,115200 root=/dev/vda rootwait rootfstype=ext4 rw noinitrd no_timer_check panic=-1 prokop_qa=1')
+        -append 'console=ttyAMA0,115200 root=/dev/vda rootwait rootfstype=ext4 rw noinitrd panic=-1 prokop_qa=1')
 else
     cp "$image/bcm2710-rpi-3-b.dtb" vm.dtb
     fdtput -t s vm.dtb /soc/mmc@7e202000 status disabled
@@ -122,7 +138,7 @@ else
         -append 'earlycon=pl011,0x3f201000 console=ttyAMA0,115200 root=/dev/mmcblk2 rootwait rootfstype=ext4 rw noinitrd panic=-1 prokop_qa=1')
 fi
 args+=(-nodefaults -display none -serial stdio -no-reboot -monitor none -nic none -accel "tcg,thread=multi")
-if [[ $arch != x86_64 ]]; then args+=(-serial file:aux.log); fi
+if [[ $board == raspi3b ]]; then args+=(-serial file:aux.log); fi
 limit=900
 if [[ $mode == bench ]]; then limit=3600; fi
 timeout -k 5 "$limit" "${args[@]}" >"$log" 2>&1 &
@@ -130,7 +146,7 @@ pid=$!
 # The raspi3b board can hang after either reboot message. Only stop our
 # own VM after the guest finished writing the test result.
 while kill -0 "$pid" 2>/dev/null; do
-    if grep -aqE '^LAB (PASSED|FAILED)' "$log" &&
+    if [[ -f $log ]] && grep -aqE '^LAB (PASSED|FAILED)' "$log" &&
         grep -aqE 'System halted|reboot: Restarting system' "$log" &&
         [[ $(readlink "/proc/$pid/cwd") == "$PWD" ]]; then
         kill -TERM "$pid" 2>/dev/null || true

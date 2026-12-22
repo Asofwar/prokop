@@ -16,6 +16,7 @@ type Checked<T> = std::result::Result<T, String>;
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 enum Channel {
     Dev(u32),
+    Rc(u32),
     Stable,
 }
 
@@ -28,37 +29,61 @@ impl Version {
             let n = s.parse::<u32>().ok()?;
             (s == n.to_string()).then_some(n)
         }
-        let (base, release) = match tag.split_once("-dev.") {
+        let (base, release) = match tag.split_once('-') {
             None => (tag, Channel::Stable),
-            Some((base, dev)) => {
-                let n = number(dev)?;
+            Some((base, suffix)) => {
+                let (channel, serial) = suffix.split_once('.')?;
+                let n = number(serial)?;
                 if n == 0 {
                     return None;
                 }
-                (base, Channel::Dev(n))
+                let channel = match channel {
+                    "dev" => Channel::Dev(n),
+                    "rc" => Channel::Rc(n),
+                    _ => return None,
+                };
+                (base, channel)
             }
         };
         let mut parts = base.strip_prefix("3.")?.split('.');
         let ret = Self(number(parts.next()?)?, number(parts.next()?)?, release);
         parts.next().is_none().then_some(ret)
     }
-    pub(super) fn dev(self) -> bool {
-        matches!(self.2, Channel::Dev(_))
+    pub(super) fn channel(self) -> &'static str {
+        match self.2 {
+            Channel::Dev(_) => "dev",
+            Channel::Rc(_) => "rc",
+            Channel::Stable => "stable",
+        }
+    }
+
+    pub(super) fn visible_to(self, installed: Option<Self>) -> bool {
+        match self.2 {
+            Channel::Stable => true,
+            Channel::Rc(_) => installed.is_some_and(|v| v.2 != Channel::Stable),
+            Channel::Dev(_) => installed.is_some_and(|v| matches!(v.2, Channel::Dev(_))),
+        }
     }
     pub(super) fn internal(self, format: &str) -> String {
         let base = format!("3.{}.{}", self.0, self.1);
         match (self.2, format) {
             (Channel::Dev(n), "ipk") => format!("{base}~dev{n}-1"),
             (Channel::Dev(n), _) => format!("{base}_pre{n}-r1"),
+            (Channel::Rc(n), "ipk") => format!("{base}~rc{n}-1"),
+            (Channel::Rc(n), _) => format!("{base}_rc{n}-r1"),
             (Channel::Stable, "ipk") => format!("{base}-1"),
             (Channel::Stable, _) => format!("{base}-r1"),
         }
     }
     pub(super) fn from_installed(raw: &str, ext: &str) -> Option<String> {
         let value = if ext == "apk" {
-            raw.strip_suffix("-r1")?.replace("_pre", "-dev.")
+            raw.strip_suffix("-r1")?
+                .replace("_pre", "-dev.")
+                .replace("_rc", "-rc.")
         } else {
-            raw.strip_suffix("-1")?.replace("~dev", "-dev.")
+            raw.strip_suffix("-1")?
+                .replace("~dev", "-dev.")
+                .replace("~rc", "-rc.")
         };
         (Self::parse(&value)?.internal(ext) == raw).then_some(value)
     }
@@ -97,9 +122,10 @@ impl Platform {
         } else {
             declared
         };
-        if !matches!(arch, "x86_64" | "aarch64_cortex-a53")
-            || (!arches.is_empty() && !arches.contains(&arch))
-        {
+        let supported = include_str!("../../../targets.txt")
+            .lines()
+            .any(|line| line.split_ascii_whitespace().next() == Some(arch));
+        if !supported || (!arches.is_empty() && !arches.contains(&arch)) {
             return Err(format!(
                 "Unsupported or conflicting OpenWrt package architecture: {arch} ({ext})"
             ));
@@ -128,7 +154,9 @@ impl Platform {
     }
     pub fn select(&self, doc: &Value, tag: &str) -> Option<release::Asset> {
         let v = Version::parse(tag)?;
-        if doc["tag_name"] != tag || doc["draft"] == true || (!v.dev() && doc["prerelease"] == true)
+        if doc["tag_name"] != tag
+            || doc["draft"] == true
+            || (v.2 == Channel::Stable && doc["prerelease"] == true)
         {
             return None;
         }
@@ -255,8 +283,27 @@ fn extract(bundle: &Path, names: &[String], paths: &[PathBuf]) -> io::Result<Str
 mod tests {
     use super::*;
     #[test]
+    fn release_candidates_sort_between_development_and_stable() {
+        let rc = Version::parse("3.0.0-rc.1").unwrap();
+        assert!(Version::parse("3.0.0-dev.4294967295").unwrap() < rc);
+        assert!(rc < Version::parse("3.0.0-rc.10").unwrap());
+        assert!(rc < Version::parse("3.0.0").unwrap());
+        assert_eq!(rc.internal("ipk"), "3.0.0~rc1-1");
+        assert_eq!(rc.internal("apk"), "3.0.0_rc1-r1");
+        for tag in [
+            "3.0.0-rc.0",
+            "3.0.0-rc.01",
+            "3.0.0-rc.4294967296",
+            "3.0.0-rc1",
+            "3.0.0-dev.1-rc.1",
+        ] {
+            assert!(Version::parse(tag).is_none(), "{tag}");
+        }
+    }
+
+    #[test]
     fn tag_round_trip() {
-        for tag in ["3.0.0-dev.10", "3.1.2"] {
+        for tag in ["3.0.0-dev.10", "3.0.0-rc.1", "3.1.2"] {
             for ext in ["ipk", "apk"] {
                 let v = Version::parse(tag).unwrap();
                 assert_eq!(

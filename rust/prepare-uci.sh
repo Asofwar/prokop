@@ -54,10 +54,28 @@ unpack musl-1.2.5 a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75
     https://sources.openwrt.org/musl-1.2.5.tar.gz \
     https://deb.debian.org/debian/pool/main/m/musl/musl_1.2.5.orig.tar.gz \
     https://musl.libc.org/releases/musl-1.2.5.tar.gz
-for arch in x86_64 aarch64; do
-    mkdir "$tmp/$arch"
-    make -s -C "$tmp/$arch" -f "$tmp/musl-1.2.5/Makefile" srcdir="$tmp/musl-1.2.5" \
-        ARCH="$arch" prefix="$tmp/$arch" install-headers
-    compile "$arch-unknown-linux-musl" "${CLANG:-clang}" --target="$arch-linux-musl" \
+if (($#)); then
+    targets=("$@")
+else
+    mapfile -t targets < <(awk '!seen[$2]++ {print $2}' targets.txt)
+fi
+for target in "${targets[@]}"; do
+    awk -v t="$target" '$2 == t {found=1} END {exit !found}' targets.txt || exit 2
+    cpu=${target%%-*}
+    flags=()
+    case "$cpu" in
+        arm) arch=arm; flags=(-march=armv6 -mfpu=vfp) ;;
+        armv*) arch=arm ;;
+        i586) arch=i386; flags=(-march=i586) ;;
+        riscv64gc) arch=riscv64; flags=(-march=rv64gc -mabi=lp64d) ;;
+        mips*) arch=mips; flags=(-march=mips32r2 -msoft-float) ;;
+        *) arch=$cpu ;;
+    esac
+    if [[ ! -d $tmp/$arch ]]; then
+        mkdir "$tmp/$arch"
+        make -s -C "$tmp/$arch" -f "$tmp/musl-1.2.5/Makefile" srcdir="$tmp/musl-1.2.5" \
+            ARCH="$arch" prefix="$tmp/$arch" install-headers
+    fi
+    compile "$target" "${CLANG:-clang}" --target="${target/riscv64gc/riscv64}" "${flags[@]}" \
         -nostdinc -isystem "$tmp/$arch/include"
 done

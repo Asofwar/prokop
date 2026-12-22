@@ -3,7 +3,7 @@
 # SHA-256 of each standalone installer. Rust owns all installation decisions.
 set -eu
 umask 077
-version=3.0.0-dev.8
+version=3.0.0-rc.1
 repo=${PROKOP_RELEASE_REPO:-Asofwar/prokop}
 case "$repo" in */*/*|/*|*/|*..*|*[!a-zA-Z0-9/_-]*) echo "Invalid repository" >&2; exit 2 ;; esac
 base="https://github.com/$repo/releases/download/$version"
@@ -13,9 +13,8 @@ fi
 case "$base" in https://?*) ;; *) echo "HTTPS is required" >&2; exit 2 ;; esac
 arch=$(sed -n "s/^DISTRIB_ARCH='\\([^']*\\)'$/\\1/p" "${PROKOP_OPENWRT_RELEASE:-/etc/openwrt_release}")
 case "$arch" in
-    x86_64) hash=@X86_64_SHA256@ ;;
-    aarch64_cortex-a53) hash=@CORTEX_A53_SHA256@ ;;
-    *) echo "Unsupported OpenWrt architecture: $arch" >&2; exit 2 ;;
+    ''|*[!a-zA-Z0-9_-]*) echo "Invalid OpenWrt architecture" >&2; exit 2 ;;
+    *) hash=@CORE_SHA256@ ;;
 esac
 name="prokop-core-$version-$arch"
 work=$(mktemp -d /tmp/prokop-bootstrap.XXXXXX)

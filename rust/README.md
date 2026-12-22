@@ -1,6 +1,6 @@
 # Prokop 3.0 на Rust
 
-Ветка `prokop-3.0-rust` продолжает Prokop 2.37.0. В `3.0.0-dev.8` вся прикладная логика роутера выполняется на Rust. 124 команды CLI и интерфейс LuCI используют общий бэкенд. Отдельный сервер управления и дополнительный порт не нужны.
+Ветка `prokop-3.0-rust` продолжает Prokop 2.37.0. В `3.0.0-rc.1` вся прикладная логика роутера выполняется на Rust. 124 команды CLI и интерфейс LuCI используют общий бэкенд. Отдельный сервер управления и дополнительный порт не нужны.
 
 ## Что выполняет Rust
 
@@ -40,7 +40,7 @@
 | Обновление | [выбор архива](src/router/components/bundle.rs), [проверка и восстановление](src/router/components/action/upgrade/recovery.rs) |
 | Команды и службы | [CLI](src/router/cli.rs), [обработчики](src/router/mod.rs), [procd](src/router/initd/rc.rs), [удаление](src/router/uninstall/mod.rs) |
 
-Пакет `prokop` требует `prokop-core` с точной версией. Архив содержит также `luci-app-prokop` и `luci-i18n-prokop-ru`. Установщик выбирает перевод по настройкам и сохраняет уже установленный русский язык. Внутренние номера для `3.0.0-dev.8` равны `3.0.0~dev8-1` в opkg и `3.0.0_pre8-r1` в apk. Для стабильной `3.0.0` это `3.0.0-1` и `3.0.0-r1`.
+Пакет `prokop` требует `prokop-core` с точной версией. Архив содержит также `luci-app-prokop` и `luci-i18n-prokop-ru`. Установщик выбирает перевод по настройкам и сохраняет уже установленный русский язык. Внутренние номера для `3.0.0-rc.1` равны `3.0.0~rc1-1` в opkg и `3.0.0_rc1-r1` в apk. Для стабильной `3.0.0` это `3.0.0-1` и `3.0.0-r1`.
 
 В пакетах Prokop нет интерпретируемых модулей `.uc`. Установщику, бэкенду и тестам Prokop не требуется ucode. У OpenWrt и LuCI могут быть собственные зависимости. Удалять системный интерпретатор с роутера не нужно.
 
@@ -48,7 +48,7 @@
 
 ## Сборка и проверка
 
-На Linux или в WSL нужны Rust stable с rustfmt и Clippy, GCC, Clang, binutils, Make, Bash, curl и jq. Для сценариев нужны Node.js 22 или новее, Python 3.11+, uv, strace и ShellCheck. Для сборки пакетов нужны fakeroot, zstd, tar, unzip и возможность запуска `unshare -r`. Команды ниже выполняются из корня репозитория на файловой системе Linux.
+На Linux или в WSL нужны Rust stable с rustfmt и Clippy, GCC, Clang, binutils, Make, Bash, curl и jq. Для сценариев нужны Node.js 22 или новее, Python 3.11+, uv, strace и ShellCheck. Для сборки пакетов нужны fakeroot, zstd, tar, unzip, qemu-user и возможность запуска `unshare -r`. Команды ниже выполняются из корня репозитория на файловой системе Linux.
 
 [prepare-uci.sh](prepare-uci.sh) проверяет SHA-256 и собирает статическую библиотеку из [OpenWrt UCI](https://github.com/openwrt/uci/tree/74f6277aabffc943d026f406df57c22595134c42). Для локальных тестов достаточно `--host-only`. Кэш архивов можно задать в `PROKOP_UCI_CACHE`.
 
@@ -92,23 +92,36 @@ bash rust/tests/integration/https_subscription.sh "$PWD/rust/target/release/prok
 )
 ```
 
+### Поддерживаемые архитектуры
+
+В RC.1 доступны 26 профилей пакетов OpenWrt. Сравнивайте `DISTRIB_ARCH` из `/etc/openwrt_release` с первым столбцом [targets.txt](targets.txt). Ядро проверяет также список архитектур opkg или файл `/etc/apk/arch`. При расхождении установка прервётся до замены пакетов.
+
+| Семейство | Значения `DISTRIB_ARCH` |
+|---|---|
+| x86 | `x86_64`, `i386_pentium4`, `i386_pentium-mmx` |
+| ARM64 | `aarch64_generic`, `aarch64_cortex-a53`, `aarch64_cortex-a72`, `aarch64_cortex-a76` |
+| ARMv7, soft-float | `arm_cortex-a7`, `arm_cortex-a9` |
+| ARMv7, hard-float | `arm_cortex-a5_vfpv4`, `arm_cortex-a7_neon-vfpv4`, `arm_cortex-a7_vfpv4`, `arm_cortex-a8_vfpv3`, `arm_cortex-a9_neon`, `arm_cortex-a9_vfpv3-d16`, `arm_cortex-a15_neon-vfpv4` |
+| ARMv5 и ARMv6 | `arm_arm926ej-s`, `arm_xscale`, `arm_arm1176jzf-s_vfp` |
+| MIPS32r2 | `mips_24kc` (big-endian), `mipsel_24kc`, `mipsel_24kc_24kf`, `mipsel_74kc` (little-endian) |
+| RISC-V | `riscv64_riscv64` (24.10), `riscv64_generic` (25.12) |
+| LoongArch64 | `loongarch64_generic` |
+
+Не переименовывайте архив под другую архитектуру. Проверьте наличие sing-box, модулей ядра и места для установки и отката. Варианты сторонних компонентов и наборы пакетов в репозиториях зависят от выпуска OpenWrt. Полный список из 26 профилей относится к Prokop.
+
 ### Пакеты OpenWrt
+
+[Сценарий сборки](cross.sh) объединяет профили с одинаковыми требованиями в 11 целей Rust. Для девяти целей он устанавливает стандартную библиотеку через rustup. Для MIPS и MIPSel он собирает её из `rust-src` в `nightly-2026-11-25` и использует инструменты OpenWrt 25.12.5 для ath79 и ramips с проверкой SHA-256. Архивы хранятся в `rust/target/openwrt-toolchains`, другой каталог задаётся переменной `PROKOP_TOOLCHAIN_CACHE`. Для полной сборки нужен Linux x86_64.
 
 ```bash
 set -euo pipefail
-rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
-export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
-export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
-bash rust/prepare-uci.sh
-cargo build --manifest-path rust/Cargo.toml --release --locked \
-  --target-dir "$PWD/rust/target" \
-  --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
+bash rust/cross.sh --install-targets
 version=$(cat RELEASE_VERSION)
 bash build.sh "$version" "$PWD/rust/target/openwrt-$version"
 (cd "rust/target/openwrt-$version/bundles" && sha256sum -c SHA256SUMS)
 ```
 
-Повторная сборка требует нового каталога назначения. Внутри `bundles/` лежат архивы для обеих архитектур и обоих менеджеров, два самостоятельных бинарника, `install.sh` с закреплёнными хешами и `SHA256SUMS`. Проверки в [QEMU](tests/openwrt/README.md) используют эти же файлы.
+Повторная сборка требует нового каталога назначения. Внутри `bundles/` лежат 52 архива IPK и APK, 26 самостоятельных бинарников, `install.sh` с закреплёнными хешами и `SHA256SUMS`. Проверки в [QEMU](tests/openwrt/README.md) используют эти же файлы.
 
 ## Локальная установка
 
@@ -120,7 +133,7 @@ bash build.sh "$version" "$PWD/rust/target/openwrt-$version"
 set -eu
 cd /tmp/prokop-new
 . /etc/openwrt_release
-version=3.0.0-dev.8
+version=3.0.0-rc.1
 ext=ipk
 if command -v apk >/dev/null 2>&1; then ext=apk; fi
 core="prokop-core-$version-$DISTRIB_ARCH"
@@ -137,11 +150,11 @@ chmod 700 "$core"
 "./$core" install --bundle "$PWD/$archive" --sha256 "$(hash . "$archive")" --lang ru
 ```
 
-Для обновления с `3.0.0-dev.7` на роутере с уже установленными зависимостями используйте оба архива.
+Для обновления с `3.0.0-dev.8` используйте оба архива и автономное ядро **из RC.1**. Встроенный в dev.8 список версий ещё не распознаёт теги RC. Если ранее установлена другая сборка 3.x, подставьте её точную версию и файл контрольных сумм.
 
 ```sh
 old=/tmp/prokop-previous
-previous="prokop-3.0.0-dev.7-$DISTRIB_ARCH-$ext.tar.gz"
+previous="prokop-3.0.0-dev.8-$DISTRIB_ARCH-$ext.tar.gz"
 "./$core" install --offline --bundle "$PWD/$archive" --sha256 "$(hash . "$archive")" \
   --previous "$old/$previous" --previous-sha256 "$(hash "$old" "$previous")"
 prokop show_version
@@ -156,7 +169,7 @@ prokop get_status
 
 Сохраните настройки вне роутера. Примените либо отмените несохранённые изменения в LuCI. Понадобятся уже установленные sing-box и зависимости обеих версий. Не редактируйте настройки во время замены пакетов. Выполните блок проверки из [локальной установки](#локальная-установка) и выберите нужное направление. Используйте отдельный бинарник из `/tmp/prokop-new`. Если питание пропадёт, скопируйте его заново и проверьте SHA-256.
 
-**С 2.37.0 на dev.8**. Первый вызов проверяет файлы без установки. Второй сохраняет предыдущий комплект в журнале и запускает обновление. Установка без `--previous-v2` по-прежнему сохраняет копию настроек, но не готовит пакеты 2.x для автоматического отката.
+**С 2.37.0 на RC.1**. Первый вызов проверяет файлы без установки. Второй сохраняет предыдущий комплект в журнале и запускает обновление. Установка без `--previous-v2` по-прежнему сохраняет копию настроек, но не готовит пакеты 2.x для автоматического отката.
 
 ```sh
 to_v3() {
@@ -169,7 +182,7 @@ prokop show_version
 prokop get_status
 ```
 
-**С dev.8 на 2.37.0**. В `--previous` передайте архив установленной 3.x. Для возврата с другой версии 3.x возьмите её точное имя и SHA-256. Переносится последняя сохранённая конфигурация. Параметры, которых нет в 2.37.0, проверьте отдельно.
+**С RC.1 на 2.37.0**. В `--previous` передайте архив установленной 3.x. Для возврата с другой версии 3.x возьмите её точное имя и SHA-256. Переносится последняя сохранённая конфигурация. Параметры, которых нет в 2.37.0, проверьте отдельно.
 
 ```sh
 to_v2() {

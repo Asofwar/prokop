@@ -54,11 +54,13 @@ def release_from(repository):
 
 
 version, assets = module.release_assets(release_from("Asofwar/prokop"))
-assert version == "3.0.10" and len(assets) == 8
+assert version == "3.0.10" and len(assets) == 3 * len(module.catalog.ARCHES) + 2
 assert "prokop-core-3.0.10-aarch64_cortex-a53" in assets
 assert "prokop-3.0.10-x86_64-ipk.tar.gz" in assets
 assert "install.sh" in assets
-for invalid in ["2.37.0", "3.0.0-dev.6", "v3.0.10"]:
+assert "prokop-3.0.10-mipsel_24kc-apk.tar.gz" in assets
+assert "prokop-3.0.10-arm_cortex-a7-ipk.tar.gz" in assets
+for invalid in ["2.37.0", "3.0.0-dev.6", "3.0.0-rc.1", "v3.0.10"]:
     try:
         module.release_assets({**release_from("Asofwar/prokop"), "tag_name": invalid})
     except ValueError:
@@ -83,12 +85,14 @@ else:
 PY
 
 for script in "$ROOT_DIR/ops/mirror/sync-prokop.sh" "$ROOT_DIR/ops/mirror/update-prokop-from-git.sh"; do
+  # shellcheck disable=SC2016 # Match the literal variable in the script.
   grep -Fq 'GITHUB_REPOSITORY="${PROKOP_GITHUB_REPOSITORY:-Asofwar/prokop}"' "$script" || {
     echo "$script does not default to the fork repository" >&2
     exit 1
   }
 done
 # A Git rebuild must refuse a source that follows another repository's releases.
+# shellcheck disable=SC2016 # Inspect the source without running it.
 grep -Fq 'grep -Fq "\"$GITHUB_REPOSITORY\"" "$source_dir/rust/src/router/schema/defaults.rs"' \
   "$ROOT_DIR/ops/mirror/update-prokop-from-git.sh" || {
   echo "update-prokop-from-git.sh does not check the release repository of the source" >&2

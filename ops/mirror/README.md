@@ -122,13 +122,14 @@ stable 3.x release from `PROKOP_GITHUB_REPOSITORY` (default `Asofwar/prokop`).
 `publish-prokop-feed.sh` validates the release files and creates the static
 catalog and a signed APK index per architecture. Each directory under
 `<mirror>/forkop/mirror/current/<arch>/` contains just one matching core plus
-the common packages. The two targets are `x86_64` and `aarch64_cortex-a53`.
+the common packages. The supported profiles are listed in [rust/targets.txt](../../rust/targets.txt).
 Use `sync-prokop.sh` for a static copy without generating signed feeds.
-`update-prokop-from-git.sh` rebuilds both musl targets from a stable source
-tag. A local rebuild can have different package checksums.
+`update-prokop-from-git.sh` builds each distinct musl target from a stable source
+tag using [cross.sh](../../rust/cross.sh). A local rebuild can have different package checksums.
 
 Keep [build-release-catalog.py](../hosting/build-release-catalog.py) in its
-repository location or install it as `/usr/local/lib/prokop/build-release-catalog.py`.
+repository location or install it as `/usr/local/lib/prokop/build-release-catalog.py`
+together with `/usr/local/lib/prokop/targets.txt` from the same revision.
 Both the sync program and publisher accept its absolute path via
 `PROKOP_CATALOG_TOOL`. Use Python 3.11 or later. The signed variant also
 needs the OpenWrt host `apk` binary, OpenSSL and a persistent private key

@@ -68,7 +68,7 @@ case "$module" in
             # Rule-set downloads have their own controlled gates. A startup in
             # these tests has no list generation to prepare over the network.
             has-list-update-sources) ev "state $op"; exit 1 ;;
-            list-update-signature) real "$@" ;;
+            list-update-signature|consume-pending-reload) real "$@" ;;
             clear-reload-state|mark-pending-reload|write-current-reload-state-clean|capture-reload-state|has-nft-list-update-sources|write-captured-reload-state)
                 ev "state $op" ;;
             *) echo "$op" >>"$UNMODELLED_MODES"; exit 97 ;;

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016 # These assertions match literal variables in the source scripts.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -39,7 +40,7 @@ grep -Fq 'EnvironmentFile=-/etc/default/prokop-openwrt-mirror' "$SERVICE" ||
   fail "OpenWrt mirror service does not load its optional environment file"
 
 grep -Fq -- '--unpack' "$PUBLISH" || fail "missing verified bundle extraction"
-grep -Fq 'x86_64 aarch64_cortex-a53' "$PUBLISH" || fail "missing architecture-specific feeds"
+grep -Fq 'for target in "$stage/feed"/*' "$PUBLISH" || fail "missing architecture-specific feeds"
 grep -Fq 'mkndx' "$PUBLISH" || fail "APK feed is not signed"
 
 printf 'OpenWrt 24 mirror contract tests passed\n'

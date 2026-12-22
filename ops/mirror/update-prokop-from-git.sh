@@ -52,10 +52,7 @@ grep -Fq "\"$GITHUB_REPOSITORY\"" "$source_dir/rust/src/router/schema/defaults.r
 (
     cd "$source_dir/rust"
     export CARGO_TARGET_DIR="$PWD/target"
-    export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
-    export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
-    bash prepare-uci.sh
-    cargo build --release --locked --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
+    bash cross.sh
 )
 bash "$source_dir/build.sh" "$version" "$output_dir"
 PROKOP_CATALOG_TOOL="$source_dir/ops/hosting/build-release-catalog.py" MIRROR_ROOT="$MIRROR_ROOT" \
