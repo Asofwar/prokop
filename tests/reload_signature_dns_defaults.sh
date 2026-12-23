@@ -56,6 +56,13 @@ threshold_changed="$(signature threshold_changed '"dns_failover_failure_threshol
 [ "$threshold_default" != "$threshold_changed" ] ||
   fail "a changed dns_failover_failure_threshold must change the sing-box signature, or reload does not restart the DNS failover worker with it"
 
+recovery_default="$(signature recovery_default '"dns_recovery_success_threshold": "1"')"
+recovery_changed="$(signature recovery_changed '"dns_recovery_success_threshold": "3"')"
+[ "$threshold_absent" = "$recovery_default" ] ||
+  fail "an absent DNS recovery threshold must sign like its default 1"
+[ "$recovery_default" != "$recovery_changed" ] ||
+  fail "the DNS recovery threshold must participate in reload"
+
 if [ "$failures" -ne 0 ]; then
   printf '%d reload signature check(s) failed\n' "$failures" >&2
   exit 1

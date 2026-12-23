@@ -917,6 +917,9 @@ msgstr "Сейчас блокирует защищённые домены"
 msgid "Bootstrap DNS"
 msgstr "Bootstrap DNS"
 
+msgid "Bootstrap DNS recovery"
+msgstr "Возврат на Bootstrap DNS"
+
 msgid "Bootstrap DNS server cannot be empty"
 msgstr "Адрес резервного DNS не может быть пустым"
 
@@ -3347,6 +3350,9 @@ msgstr "MAC-адреса"
 msgid "Main DNS"
 msgstr "Основной DNS"
 
+msgid "Main DNS recovery"
+msgstr "Возврат на основной DNS"
+
 msgid "Main DNS server. If multiple servers are selected, a timeout switches to a backup."
 msgstr "Основной DNS-сервер. Если выбрать несколько, то при таймауте произойдёт переключение на резервный."
 
@@ -4625,6 +4631,12 @@ msgstr "Запрос"
 msgid "Require a username and password for the local mixed proxy"
 msgstr "Требовать логин и пароль для локального смешанного прокси"
 
+msgid "Require consecutive successful checks of the same DNS server before returning from a working backup. Main and Bootstrap DNS count separately."
+msgstr "Сколько проверок подряд должен пройти один сервер для возврата с исправного резерва. Для основного и Bootstrap DNS счётчики раздельные."
+
+msgid "Require consecutive successful checks of the same higher-priority node while the current node works. One check keeps the original behavior."
+msgstr "Сколько проверок подряд должен пройти один узел с более высоким приоритетом, пока текущий работает. Значение 1 сохраняет прежнее поведение."
+
 msgid "Reset filters"
 msgstr "Сбросить фильтры"
 
@@ -5503,6 +5515,9 @@ msgstr "Успешно"
 
 msgid "Successful"
 msgstr "Успешно"
+
+msgid "Successful checks"
+msgstr "Успешные проверки"
 
 msgid "Successful checks before recovery"
 msgstr "Успешных проверок подряд для возврата"
@@ -7024,6 +7039,9 @@ msgstr "Ожидает успешного запуска или перезагр
 
 msgid "waiting for probe connections to close: %d s (up to %d s)"
 msgstr "ожидание закрытия соединений проб: %d с (до %d с)"
+
+msgid "Waiting for recovery (%d/%d)"
+msgstr "Ожидание восстановления (%d/%d)"
 
 msgid "Waiting for the service action to finish."
 msgstr "Ожидание завершения действия со службой."

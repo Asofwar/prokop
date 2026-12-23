@@ -18,6 +18,45 @@ const baseDnsResult = {
 };
 
 describe('getDnsCheckPresentation', () => {
+  it('shows recovery progress for each DNS group without marking the active DNS as failed', () => {
+    const base = { ...baseDnsResult, dhcp_config_status: 1 as const };
+    expect(getDnsCheckPresentation(base).recoveryItems).toEqual([]);
+    const progress = getDnsCheckPresentation({
+      ...base,
+      dns_server_count: 3,
+      dns_server_index: 2,
+      bootstrap_dns_server_count: 2,
+      bootstrap_dns_server_index: 1,
+      dns_recovery: {
+        main: {
+          candidate: 1,
+          successes: 1,
+          threshold: 3,
+          reason: 'awaiting_recovery',
+        },
+        bootstrap: {
+          candidate: 0,
+          successes: 2,
+          threshold: 3,
+          reason: 'awaiting_recovery',
+        },
+      },
+    });
+    expect(progress.state).toBe('success');
+    expect(progress.recoveryItems).toEqual([
+      {
+        state: 'neutral',
+        key: 'Main DNS recovery',
+        value: 'Priority 2 · Successful checks 1/3',
+      },
+      {
+        state: 'neutral',
+        key: 'Bootstrap DNS recovery',
+        value: 'Priority 1 · Successful checks 2/3',
+      },
+    ]);
+  });
+
   it('keeps manual DHCP mode as a warning instead of a DNS failure', () => {
     expect(
       getDnsCheckPresentation({

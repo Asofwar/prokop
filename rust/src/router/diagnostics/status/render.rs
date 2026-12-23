@@ -120,6 +120,17 @@ fn dns(v: &Value, ignore: &str) -> u8 {
         version(v, "dns_type"),
         position("dns_server")
     );
+    for (key, label) in [("main", "Main"), ("bootstrap", "Bootstrap")] {
+        let pending = &v["dns_recovery"][key];
+        if pending["reason"] == "awaiting_recovery" {
+            println!(
+                "⏳ {label} DNS priority {}: waiting for recovery ({}/{} checks passed)",
+                pending.number("candidate", 0).saturating_add(1),
+                pending.s("successes"),
+                pending.s("threshold")
+            );
+        }
+    }
     println!("{} DNS on router", icon(flag(v, "dns_on_router")));
     if v["dns_interception"] == 1 {
         println!("⚠️ Plain DNS (port 53) is intercepted on the way: an address without a DNS server answered")

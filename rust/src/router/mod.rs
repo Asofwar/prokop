@@ -55,6 +55,7 @@ mod network;
 mod package;
 mod priority;
 mod probe;
+mod recovery;
 mod reload;
 mod state;
 mod ui;

@@ -11,6 +11,7 @@ struct State {
     health: Health,
     next: u64,
     recovery: u64,
+    pending: recovery::Recovery<String>,
     fastest: u64,
 }
 impl State {
@@ -26,6 +27,7 @@ impl State {
             health: Health::default(),
             next: time,
             recovery: time.saturating_add(g.recovery),
+            pending: Default::default(),
             fastest: time.saturating_add(g.fastest),
         }
     }
@@ -55,6 +57,7 @@ impl State {
             if g.policy().is_some() && self.active.is_some() {
                 self.switches.push(time)
             }
+            self.pending.reset();
             self.selected_at = time;
             self.choice = reason;
             self.retained = "";
@@ -168,7 +171,12 @@ impl State {
             } else {
                 self.failures = self.failures.saturating_add(1);
                 if self.failures >= 2 {
-                    let start = if policy { 0 } else { self.level() };
+                    self.pending.reset();
+                    let start = if policy || g.recovery_threshold > 1 {
+                        0
+                    } else {
+                        self.level()
+                    };
                     let selected = g.select(start..=usize::MAX, &tag, |t| {
                         self.measure(g, t, probes, time, &mut fallback)
                     });
@@ -200,7 +208,12 @@ impl State {
             let selected = g.select(0..=self.level() - 1, "", |t| {
                 self.measure(g, t, probes, time, &mut fallback)
             });
-            if self.switch(g, probes, time, selected, "higher_priority") {
+            // Selection performs a fresh transport probe. Only the winner of
+            // this scheduled cycle counts, regardless of cached app verdicts.
+            let candidate = selected.as_ref().map(|node| node.tag.clone());
+            if self.pending.ready(candidate, g.recovery_threshold)
+                && self.switch(g, probes, time, selected, "higher_priority")
+            {
                 self.fastest = time.saturating_add(g.fastest)
             }
             self.recovery = time.saturating_add(g.recovery)
@@ -254,6 +267,9 @@ pub(super) fn worker(mut router: &Router) -> u8 {
             for (g, state) in &items {
                 report[&g.tag] = json!({"active":state.tag(),"failures":state.failures,"choice":state.choice,
                     "selected_uptime":state.selected_at,"retained":state.retained,"nodes":state.health.observations});
+                if let Some(status) = state.pending.status(g.recovery_threshold) {
+                    report[&g.tag]["recovery"] = status;
+                }
             }
             let _ = private_json(health_file(), &json!({"uptime":time,"groups":report}));
             last = time;
@@ -414,5 +430,69 @@ mod tests {
         assert_eq!(s.tag(), "A");
         assert_eq!(s.health.app["A"]["blocked"], false);
         assert_eq!(s.health.app["A"]["failures"], 2);
+    }
+
+    fn standby(mode: &str) -> (Group, State, Probe) {
+        let mut cfg = json!({"active_check_interval":"5s","recovery_check_interval":"10s",
+            "recovery_success_threshold":"2","levels":[{"outbounds":["A","R"]},{"outbounds":["B"]}]});
+        if mode != "off" {
+            cfg["probe_port"] = 1234.into();
+            cfg["probe_tag"] = "test".into();
+            cfg["app_check"] = json!({"mode":mode,"url":"https://test.example/data"});
+        }
+        let g = Group::new(&cfg, "test");
+        let mut s = State::new(&g, 0);
+        let mut p = Probe {
+            status: ["success", "success"],
+            ..Probe::default()
+        };
+        s.tick(&g, &mut p, 0);
+        p.a = None;
+        s.tick(&g, &mut p, 5);
+        s.tick(&g, &mut p, 10);
+        assert_eq!((s.tag(), s.choice), ("B", "transport_failed"));
+        (g, s, p)
+    }
+
+    #[test]
+    fn recovery_requires_consecutive_cycles_on_one_node() {
+        for mode in ["off", "observe", "enforce"] {
+            let (g, mut s, mut p) = standby(mode);
+            p.a = Some(110);
+            s.tick(&g, &mut p, 20);
+            assert_eq!(s.tag(), "B", "first success in {mode}");
+            assert_eq!(
+                s.pending.status(g.recovery_threshold),
+                Some(json!({
+                    "reason":"awaiting_recovery", "candidate":"A", "successes":1, "threshold":2
+                }))
+            );
+            s.tick(&g, &mut p, 20);
+            s.tick(&g, &mut p, 25);
+            assert_eq!(s.tag(), "B");
+            p.a = None;
+            s.tick(&g, &mut p, 30);
+            p.a = Some(110);
+            s.tick(&g, &mut p, 40);
+            assert_eq!(s.tag(), "B");
+            s.tick(&g, &mut p, 50);
+            assert_eq!((s.tag(), s.choice), ("A", "higher_priority"));
+            assert_eq!(p.switches, ["A", "B", "A"]);
+        }
+    }
+
+    #[test]
+    fn recovery_cannot_combine_candidates_or_delay_emergency() {
+        let (g, mut s, mut p) = standby("off");
+        p.r = Some(200);
+        s.tick(&g, &mut p, 20);
+        p.a = Some(100);
+        s.tick(&g, &mut p, 30);
+        assert_eq!(s.tag(), "B");
+        p.b = None;
+        s.tick(&g, &mut p, 35);
+        s.tick(&g, &mut p, 40);
+        assert_eq!((s.tag(), s.choice), ("A", "transport_failed"));
+        assert_eq!(p.switches, ["A", "B", "A"]);
     }
 }

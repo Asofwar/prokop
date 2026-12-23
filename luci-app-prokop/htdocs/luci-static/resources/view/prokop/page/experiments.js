@@ -157,6 +157,14 @@ const EntryPoint = view.extend({
         };
         const rows = [];
         for (const [group, state] of Object.entries(data.groups || {})) {
+          const pending = state.recovery;
+          const waiting =
+            pending?.reason === "awaiting_recovery"
+              ? _("Waiting for recovery (%d/%d)").format(
+                  pending.successes,
+                  pending.threshold,
+                )
+              : "";
           for (const [tag, node] of Object.entries(state.nodes || {}))
             rows.push(
               E("tr", {}, [
@@ -212,7 +220,11 @@ const EntryPoint = view.extend({
                   ),
                 ]),
                 E("td", {}, [
-                  text(node.reason ? reasons[node.reason] || node.reason : ""),
+                  text(
+                    pending?.candidate === tag && waiting
+                      ? waiting
+                      : reasons[node.reason] || node.reason || "",
+                  ),
                 ]),
               ]),
             );

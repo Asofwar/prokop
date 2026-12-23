@@ -106,12 +106,35 @@ fn confirm(failures: &mut u64, healthy: bool, threshold: u64) -> bool {
 struct Health {
     down: [bool; 2],
     failures: [u64; 2],
+    pending: [recovery::Recovery<usize>; 2],
 }
+
+fn recovery_threshold(cfg: &Value) -> u64 {
+    recovery::threshold(cfg, "dns_recovery_success_threshold").unwrap_or(1)
+}
+
 impl Health {
-    fn check(&mut self, cfg: &Value, state: &mut Selection, recovery: bool) -> bool {
-        let timeout = interval(cfg, "dns_check_timeout", 2);
+    fn progress(&self, threshold: u64) -> Value {
+        let mut progress = Value::Null;
+        for (n, kind) in GROUPS.iter().enumerate() {
+            if let Some(status) = self.pending[n].status(threshold) {
+                progress[*kind] = status;
+            }
+        }
+        progress
+    }
+
+    fn plan(
+        &mut self,
+        cfg: &Value,
+        state: &Selection,
+        active: bool,
+        recovery: bool,
+        alive: impl Fn(&str, usize) -> bool,
+    ) -> Vec<(usize, Choice)> {
         let threshold = cfg.number("dns_failover_failure_threshold", 3);
         let threshold = if threshold <= 0 { 3 } else { threshold as u64 };
+        let required = recovery_threshold(cfg);
         let mut changes = Vec::new();
         for (n, kind) in GROUPS.iter().enumerate() {
             let (current, len) = if n == 0 {
@@ -119,13 +142,12 @@ impl Health {
             } else {
                 (state.main_index, state.main.len())
             };
-            // Recovery only looks for a higher-priority server. A coincident
-            // recovery tick must not bypass the consecutive-failure threshold.
-            if len <= 1 || recovery && current == 0 {
+            if len <= 1 {
                 continue;
             }
-            let choice = choose(len, current, recovery, |i| probe(cfg, kind, i, timeout));
-            if !recovery {
+            let check = |i| alive(kind, i);
+            if active {
+                let choice = choose(len, current, false, check);
                 if !choice.alive && !self.down[n] {
                     log(
                         "warn",
@@ -133,18 +155,30 @@ impl Health {
                     )
                 }
                 self.down[n] = !choice.alive;
-                if !confirm(
-                    &mut self.failures[n],
-                    choice.alive && choice.index == current,
-                    threshold,
-                ) {
-                    continue;
+                let healthy = choice.alive && choice.index == current;
+                if confirm(&mut self.failures[n], healthy, threshold) && choice.index != current {
+                    changes.push((n, choice));
                 }
             }
-            if choice.index != current {
-                changes.push((n, choice))
+            // Never delay a confirmed failure or bypass its threshold on a
+            // coincident recovery tick. Each group contributes at most once.
+            if self.failures[n] > 0 || current == 0 {
+                self.pending[n].reset();
+            } else if recovery {
+                let choice = choose(len, current, true, check);
+                if self.pending[n].ready(choice.alive.then_some(choice.index), required) {
+                    changes.push((n, choice));
+                }
             }
         }
+        changes
+    }
+
+    fn check(&mut self, cfg: &Value, state: &mut Selection, active: bool, recovery: bool) -> bool {
+        let timeout = interval(cfg, "dns_check_timeout", 2);
+        let changes = self.plan(cfg, state, active, recovery, |kind, i| {
+            probe(cfg, kind, i, timeout)
+        });
         if changes.is_empty() {
             return false;
         }
@@ -181,6 +215,32 @@ impl Health {
         true
     }
 }
+fn process(router: &Router) -> process::Worker<'_> {
+    process::Worker::new(
+        router,
+        "singbox/dns_failover",
+        "PROKOP_DNS_FAILOVER_PID_FILE",
+        "dns-failover.pid",
+    )
+}
+
+fn progress_file() -> String {
+    // The committed selection is part of the sing-box fingerprint.
+    format!("{}.recovery", state_file())
+}
+
+pub(super) fn recovery_status(router: &Router, cfg: &Value, selection: &Value) -> Value {
+    if recovery_threshold(cfg) == 1 || Selection::load(cfg, selection, true).is_err() {
+        return Value::Null;
+    }
+    let data = read_json(progress_file());
+    if data.is_object() && process(router).running("worker").as_deref() == Some(&data.s("pid")) {
+        data["groups"].clone()
+    } else {
+        Value::Null
+    }
+}
+
 fn worker(router: &Router) -> Result<()> {
     let cfg = router.settings()?;
     let mut state = Selection::load(&cfg, &read_json(state_file()), false)?;
@@ -195,6 +255,7 @@ fn worker(router: &Router) -> Result<()> {
     let mut due = 0;
     let mut recover = recovery;
     let mut health = Health::default();
+    let mut published = Value::Null;
     loop {
         let tick = now();
         if tick >= due || tick >= recover {
@@ -202,16 +263,25 @@ fn worker(router: &Router) -> Result<()> {
             if Selection::load(&current, &state.json(), true).is_err() {
                 return Ok(());
             }
-            if tick >= due {
-                health.check(&current, &mut state, false);
+            let check_active = tick >= due;
+            let check_recovery = tick >= recover;
+            let changed = health.check(&current, &mut state, check_active, check_recovery);
+            if check_active || changed {
                 due = now().saturating_add(active);
             }
-            if tick >= recover {
-                if health.check(&current, &mut state, true) {
-                    health.failures = [0, 0];
-                    due = now().saturating_add(active);
-                }
+            if check_recovery {
                 recover = now().saturating_add(recovery);
+            }
+            let progress = health.progress(recovery_threshold(&current));
+            if progress != published {
+                if progress.is_null() {
+                    remove_file(progress_file());
+                } else if private_json(progress_file(), &json!({"pid":my_pid(),"groups":progress}))
+                    .is_err()
+                {
+                    continue;
+                }
+                published = progress;
             }
         }
         std::thread::sleep(Duration::from_secs(
@@ -220,21 +290,17 @@ fn worker(router: &Router) -> Result<()> {
     }
 }
 pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
-    let process = process::Worker::new(
-        router,
-        "singbox/dns_failover",
-        "PROKOP_DNS_FAILOVER_PID_FILE",
-        "dns-failover.pid",
-    );
+    let process = process(router);
     let a = arg(args, 1);
     let b = arg(args, 2);
     match arg(args,0){
         "start-runtime"=>{
             let cfg=router.settings()?;
             process.stop();
+            remove_file(progress_file());
             if Selection::load(&cfg,&Value::Null,false)?.multiple(){process.start()?;}else{remove_file(state_file())}
         }
-        "stop-runtime"=>process.stop(),
+        "stop-runtime"=>{process.stop();remove_file(progress_file());},
         "worker"=>worker(router)?,
         "verify-state"=>verify(router,a,false)?,
         "commit-state"=>verify(router,a,true)?,
@@ -300,5 +366,89 @@ mod tests {
             (none.index, none.reason, none.alive),
             (1, "all_down", false)
         );
+    }
+
+    fn on_backup() -> Selection {
+        Selection {
+            main: vec!["m0".into(), "m1".into(), "m2".into()],
+            boot: vec!["b0".into(), "b1".into(), "b2".into()],
+            kind: "udp".into(),
+            detour: String::new(),
+            main_index: 2,
+            boot_index: 2,
+        }
+    }
+
+    #[test]
+    fn only_uninterrupted_recovery_of_the_same_dns_counts() {
+        let cfg = json!({"dns_recovery_success_threshold":"3"});
+        let state = on_backup();
+        let mut health = Health::default();
+        for answer in [Some(0), Some(0), None, Some(1), Some(0), Some(0)] {
+            let changes = health.plan(&cfg, &state, false, true, |kind, i| {
+                kind == "main" && Some(i) == answer
+            });
+            assert!(changes.is_empty());
+            if answer.is_none() {
+                assert!(health.progress(3).is_null());
+            }
+            // Ordinary health checks neither count nor erase recovery successes.
+            assert!(health
+                .plan(&cfg, &state, true, false, |_, i| i == 2)
+                .is_empty());
+        }
+        assert_eq!(
+            health.progress(3),
+            json!({
+                "main":{"candidate":0,"reason":"awaiting_recovery","successes":2,"threshold":3}
+            })
+        );
+        let choices = health.plan(&cfg, &state, true, true, |_, _| true);
+        assert_eq!(choices.len(), 1);
+        assert_eq!((choices[0].0, choices[0].1.index), (1, 0));
+        assert_eq!(health.progress(3)["bootstrap"]["successes"], 1);
+        assert!(health.progress(3)["main"].is_null());
+    }
+
+    #[test]
+    fn confirmed_failure_preempts_recovery_without_bypassing_either_threshold() {
+        let cfg =
+            json!({"dns_failover_failure_threshold":"2","dns_recovery_success_threshold":"3"});
+        let state = on_backup();
+        let mut health = Health::default();
+        let up = |kind: &str, i| kind == "main" && i == 0;
+        assert!(health.plan(&cfg, &state, true, true, up).is_empty());
+        assert!(health.plan(&cfg, &state, false, true, up).is_empty());
+        let choices = health.plan(&cfg, &state, true, false, up);
+        assert_eq!(choices.len(), 1);
+        assert_eq!((choices[0].0, choices[0].1.index), (1, 0));
+        for _ in 0..4 {
+            assert!(health
+                .plan(&cfg, &state, true, true, |_, _| false)
+                .is_empty());
+        }
+        assert!(health.progress(3).is_null());
+    }
+
+    #[test]
+    fn simultaneous_groups_form_one_batch_and_keep_legacy_default() {
+        let mut health = Health::default();
+        let mut state = on_backup();
+        let choices = health.plan(&json!({}), &state, true, true, |_, _| true);
+        assert_eq!(choices.len(), 2);
+        assert!(choices.iter().all(|(_, c)| c.index == 0));
+        assert!(health.progress(1).is_null());
+        let cfg = json!({"dns_recovery_success_threshold":"2"});
+        assert!(health
+            .plan(&cfg, &state, false, true, |_, _| true)
+            .is_empty());
+        let choices = health.plan(&cfg, &state, true, true, |_, _| true);
+        assert_eq!(choices.len(), 2);
+        state.main_index = 0;
+        state.boot_index = 0;
+        assert!(health
+            .plan(&cfg, &state, false, true, |_, _| panic!("already primary"))
+            .is_empty());
+        assert!(health.progress(2).is_null());
     }
 }

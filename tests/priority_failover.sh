@@ -96,6 +96,7 @@ cat >"$WORK_DIR/fixture.json" <<'JSON'
       "active_check_interval": "5s",
       "check_timeout": "2s",
       "recovery_check_interval": "15s",
+      "recovery_success_threshold": "3",
       "pick_fastest": "1",
       "switch_to_faster_same_priority": "1",
       "fastest_check_interval": "3m",
@@ -144,6 +145,8 @@ cat >"$WORK_DIR/fixture.json" <<'JSON'
 JSON
 
 validate_fixture "$WORK_DIR/fixture.json"
+sed 's/"recovery_success_threshold": "3"/"recovery_success_threshold": "0"/' "$WORK_DIR/fixture.json" >"$WORK_DIR/invalid-recovery.json"
+assert_rejects "invalid priority recovery threshold" "$WORK_DIR/invalid-recovery.json" "recovery_success_threshold"
 
 output="$WORK_DIR/config.json"
 generate_config "$WORK_DIR/fixture.json" "$output"
@@ -184,6 +187,7 @@ if (selector.outbounds[(selector.outbounds || []).length - 2] != "proxy-priority
 let groups = cache.priorityGroups || {};
 let cached = groups["proxy-priority-pg_main-out"];
 if (!cached) fail("main priority group was not cached");
+if (cached.recovery_success_threshold !== "3" || groups["proxy-priority-pg_backup-out"].recovery_success_threshold !== "1") fail("recovery threshold did not follow each priority group");
 if (cached.displayName != "Main priority" || cached.health_url != "https://health.example/generate_204") fail("priority group display metadata was not cached");
 if (cached.check_timeout != "2s" || cached.fastest_check_interval != "3m") fail("priority group timing metadata was not cached");
 if (cached.pick_fastest !== true || cached.switch_to_faster_same_priority !== true) fail("priority boolean metadata was not cached");

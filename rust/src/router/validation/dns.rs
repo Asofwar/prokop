@@ -251,6 +251,11 @@ impl<'a> Dns<'a> {
         for v in &bootstrap {
             self.check_loop(v, "Bootstrap DNS server", "udp")?;
         }
+        if recovery::threshold(s, "dns_recovery_success_threshold").is_none() {
+            return Err(
+                "DNS recovery success threshold must be an integer from 1 to 10. Aborted.".into(),
+            );
+        }
         if main.len() > 1 || bootstrap.len() > 1 {
             for (k, d) in [
                 ("dns_check_interval", "10s"),

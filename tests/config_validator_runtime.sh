@@ -65,6 +65,7 @@ cat >"$WORK_DIR/valid.json" <<'JSON'
     "bootstrap_dns_server": [ "1.1.1.1", "8.8.8.8" ],
     "dns_check_interval": "10s",
     "dns_recovery_check_interval": "60s",
+    "dns_recovery_success_threshold": "3",
     "dns_check_timeout": "2s",
     "dns_strategy": "prefer_ipv6",
     "dns_detour_enabled": "1",
@@ -158,6 +159,8 @@ cat >"$WORK_DIR/valid.json" <<'JSON'
 JSON
 
 validate_fixture "$WORK_DIR/valid.json"
+sed 's/"dns_recovery_success_threshold": "3"/"dns_recovery_success_threshold": "11"/' "$WORK_DIR/valid.json" >"$WORK_DIR/bad-dns-recovery.json"
+assert_rejects "invalid DNS recovery threshold" "$WORK_DIR/bad-dns-recovery.json" "DNS recovery success threshold"
 
 cat >"$WORK_DIR/bad-dns-duration.json" <<'JSON'
 {

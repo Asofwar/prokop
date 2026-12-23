@@ -59,6 +59,8 @@ fn groups(d: &Value) -> String {
             let mut level=selected(e,"id display_name order direct");filters(&mut level,e);level
         }).collect());
         if g.on("payload_check"){item["payload_check"]="1".into();}
+        let threshold = g.opt("recovery_success_threshold", "1");
+        if threshold != "1" { item["recovery_success_threshold"] = threshold.into(); }
         item
     }).collect();
     json_text(&Value::Array(entries))
@@ -215,6 +217,10 @@ impl Fields<'_> {
         self.option("dns_recovery_check_interval", "60s");
         self.option("dns_check_timeout", "2s");
         self.option("dns_failover_failure_threshold", "3");
+        // Keep the legacy signature when the new setting is omitted or at its default.
+        if s.opt("dns_recovery_success_threshold", "1") != "1" {
+            self.keys("dns_recovery_success_threshold");
+        }
         self.dns_detour();
         self.option("dns_rewrite_ttl", "60");
         self.add(

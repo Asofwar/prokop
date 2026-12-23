@@ -33,8 +33,14 @@ export async function runDnsCheck() {
   }
 
   const data = dnsChecks.data;
-  const { state, description, dhcpItemState, dhcpItemKey, intercepted } =
-    getDnsCheckPresentation(data);
+  const {
+    state,
+    description,
+    dhcpItemState,
+    dhcpItemKey,
+    intercepted,
+    recoveryItems,
+  } = getDnsCheckPresentation(data);
 
   updateCheckStore({
     order,
@@ -71,6 +77,7 @@ export async function runDnsCheck() {
             ? `${data.dns_server} [${data.dns_type}] (${data.dns_server_index + 1}/${data.dns_server_count})`
             : `${data.dns_server} [${data.dns_type}]`,
       },
+      ...recoveryItems,
       {
         state: data.dns_on_router ? 'success' : 'error',
         key: _('DNS on router'),

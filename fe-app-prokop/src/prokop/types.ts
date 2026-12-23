@@ -1094,7 +1094,15 @@ export namespace Prokop {
     | MethodSuccessResponse<T>
     | MethodFailureResponse;
 
+  export interface DnsRecovery {
+    reason: 'awaiting_recovery';
+    candidate: number;
+    successes: number;
+    threshold: number;
+  }
+
   export interface DnsCheckResult {
+    dns_recovery?: Partial<Record<'main' | 'bootstrap', DnsRecovery>>;
     dns_type: 'udp' | 'doh' | 'dot';
     dns_server: string;
     dns_server_index: number;

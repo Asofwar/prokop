@@ -75,9 +75,11 @@ const edits = [
   }],
   ['priority renamed and a level removed', item('priority_group', 'pg_main'), (settings) => {
     settings.setValue('name', 'Renamed');
+    settings.setValue('recovery_success_threshold', '3');
     settings.setValue('priority_level', ['lvl_a']);
   }, (data) => {
     assert.equal(data.pg_main.name, 'Renamed');
+    assert.equal(data.pg_main.recovery_success_threshold, '3');
     assert.equal(data.lvl_b, undefined);
   }],
   ['new priority', item('priority_group', '', { adding: true }), (settings) => {

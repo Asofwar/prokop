@@ -2650,6 +2650,7 @@ function priorityGroupSettingsKeys() {
     "active_check_interval",
     "check_timeout",
     "recovery_check_interval",
+    "recovery_success_threshold",
     "pick_fastest",
     "switch_to_faster_same_priority",
     "fastest_check_interval",
@@ -2666,6 +2667,7 @@ function defaultPriorityGroupSettings() {
     active_check_interval: "5s",
     check_timeout: "2s",
     recovery_check_interval: "15s",
+    recovery_success_threshold: "1",
     pick_fastest: "0",
     switch_to_faster_same_priority: "0",
     fastest_check_interval: "3m",
@@ -2681,6 +2683,7 @@ function priorityGroupChildDefaults() {
     active_check_interval: "5s",
     check_timeout: "2s",
     recovery_check_interval: "15s",
+    recovery_success_threshold: "1",
     pick_fastest: "0",
     switch_to_faster_same_priority: "0",
     fastest_check_interval: "3m",
@@ -3463,6 +3466,18 @@ function addPriorityGroupItemOptions(itemSection, options = {}) {
   o.validate = function (_itemId, value) {
     return validateRequiredSingBoxDuration(value);
   };
+
+  o = itemSection.option(
+    form.ListValue,
+    "recovery_success_threshold",
+    _("Successful checks before recovery"),
+    _(
+      "Require consecutive successful checks of the same higher-priority node while the current node works. One check keeps the original behavior.",
+    ),
+  );
+  for (let count = 1; count <= 10; count++) o.value(String(count));
+  o.default = "1";
+  o.rmempty = false;
 
   o = itemSection.option(
     form.Flag,

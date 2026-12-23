@@ -67,7 +67,8 @@ fn resolve(name: &str, resolver: &str, timeout: u64, v6: bool) -> bool {
 }
 pub(super) fn check(router: &Router) -> Result<Value> {
     let cfg = router.settings()?;
-    let active = Selection::load(&cfg, &read_json(failover::state_file()), false)?;
+    let selection = read_json(failover::state_file());
+    let active = Selection::load(&cfg, &selection, false)?;
     let main = &active.main[active.main_index];
     let boot = &active.boot[active.boot_index];
     let timeout = failover::interval(&cfg, "dns_check_timeout", 2);
@@ -112,7 +113,7 @@ pub(super) fn check(router: &Router) -> Result<Value> {
         .is_ok_and(|r| {
             r.status.success() && String::from_utf8_lossy(&r.stdout).contains("->>HEADER<<-")
         });
-    Ok(json!({
+    let mut data = json!({
         "dns_type":cfg.s("dns_type"),"dns_server":status::mask::dns(main),
         "dns_server_index":active.main_index,"dns_server_count":active.main.len(),
         "dns_status":u8::from(alive),"dns_on_router":u8::from(local),
@@ -121,5 +122,10 @@ pub(super) fn check(router: &Router) -> Result<Value> {
         "bootstrap_dns_status":u8::from(ready),"bootstrap_dns_required":u8::from(required),
         "dhcp_config_status":u8::from(complete),"dont_touch_dhcp":u8::from(cfg.on("dont_touch_dhcp")),
         "dns_interception":u8::from(intercepted)
-    }))
+    });
+    let progress = failover::recovery_status(router, &cfg, &selection);
+    if progress.is_object() {
+        data["dns_recovery"] = progress;
+    }
+    Ok(data)
 }

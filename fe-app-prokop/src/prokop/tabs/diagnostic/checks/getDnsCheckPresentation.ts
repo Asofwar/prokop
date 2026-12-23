@@ -1,3 +1,4 @@
+import type { IDiagnosticsChecksItem } from '../../../services';
 import type { Prokop } from '../../../types';
 import { getMeta } from '../helpers/getMeta';
 
@@ -46,7 +47,20 @@ export function getDnsCheckPresentation(data: Prokop.DnsCheckResult) {
     ? _('DHCP is managed manually')
     : _('DHCP has DNS server');
 
+  const recoveryItems: IDiagnosticsChecksItem[] = [];
+  for (const group of ['main', 'bootstrap'] as const) {
+    const pending = data.dns_recovery?.[group];
+    if (pending?.reason !== 'awaiting_recovery') continue;
+    recoveryItems.push({
+      state: 'neutral',
+      key:
+        group === 'main' ? _('Main DNS recovery') : _('Bootstrap DNS recovery'),
+      value: `${_('Priority')} ${pending.candidate + 1} · ${_('Successful checks')} ${pending.successes}/${pending.threshold}`,
+    });
+  }
+
   return {
+    recoveryItems,
     state,
     description,
     dhcpItemState,

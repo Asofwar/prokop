@@ -126,6 +126,11 @@ fn priority(s: &Value, name: &str, protected: bool) -> Check {
         ));
     }
     let label = format!("rule.{name}.priority.{group}");
+    if recovery::threshold(s, "recovery_success_threshold").is_none() {
+        return Err(format!(
+            "{label}.recovery_success_threshold must be an integer from 1 to 10. Aborted."
+        ));
+    }
     url(&s.s("health_url"), &format!("{label}.health_url"))?;
     for key in [
         "active_check_interval",

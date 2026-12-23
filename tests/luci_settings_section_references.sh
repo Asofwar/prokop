@@ -58,6 +58,25 @@ const references = [
 
 (async () => {
   for (const version of ['24.10', '25.12']) {
+    await check(`${version}: DNS recovery follows the server lists and keeps its value`, async () => {
+      const env = createEnvironment({ version, config: settingsConfig({
+        dns_server: ['1.1.1.1'], bootstrap_dns_server: ['8.8.8.8'],
+      }) });
+      const settings = await env.openSettings(installed);
+      const option = settings.option('dns_recovery_success_threshold');
+      assert.equal(option.checkDepends('settings'), false);
+      assert.equal(option.default, '1');
+      assert.deepEqual(Array.from(option.keylist), Array.from({length: 10}, (_, i) => String(i + 1)));
+      const dns = settings.option('dns_server').getUIElement('settings');
+      dns.setValue(['1.1.1.1','1.0.0.1']);
+      assert.equal(option.checkDepends('settings'), true);
+      option.getUIElement('settings').setValue('3');
+      await settings.save();
+      assert.equal(env.uci.data.settings.dns_recovery_success_threshold, '3');
+      dns.setValue(['1.1.1.1']);
+      settings.option('bootstrap_dns_server').getUIElement('settings').setValue(['8.8.8.8', '8.8.4.4']);
+      assert.equal(option.checkDepends('settings'), true);
+    });
     for (const [flag, option] of references)
       for (const [label, value, capabilities, mark] of [
         ['disabled section', 'off', installed, /^OFF \(disabled\)$/],

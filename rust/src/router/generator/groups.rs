@@ -288,6 +288,7 @@ impl Generator<'_> {
             "active_check_interval",
             "check_timeout",
             "recovery_check_interval",
+            "recovery_success_threshold",
             "pick_fastest",
             "switch_to_faster_same_priority",
             "fastest_check_interval",

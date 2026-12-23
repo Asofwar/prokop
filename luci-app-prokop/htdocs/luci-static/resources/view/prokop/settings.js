@@ -533,6 +533,19 @@ function createSettingsContent(sections, capabilities) {
   configureDnsDuration(o, "60s", dnsOption, bootstrapOption);
 
   o = sections.dns.option(
+    form.ListValue,
+    "dns_recovery_success_threshold",
+    _("Successful checks before recovery"),
+    _(
+      "Require consecutive successful checks of the same DNS server before returning from a working backup. Main and Bootstrap DNS count separately.",
+    ),
+  );
+  for (let count = 1; count <= 10; count++) o.value(String(count));
+  o.default = "1";
+  o.rmempty = false;
+  configureDnsFailoverVisibility(o, dnsOption, bootstrapOption);
+
+  o = sections.dns.option(
     form.Value,
     "dns_check_timeout",
     _("DNS Unavailability Timeout"),

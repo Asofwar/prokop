@@ -302,7 +302,8 @@ impl<'a> Connections<'a> {
             let mut data=json!({"id":id,"display_name":s.opt("name",&id),"health_url":s.opt("health_url",URL),
                 "active_check_interval":s.opt("active_check_interval","5s"),"check_timeout":s.opt("check_timeout","2s"),
                 "fastest_check_interval":s.opt("fastest_check_interval","3m"),
-                "recovery_check_interval":s.opt("recovery_check_interval","15s")});
+                "recovery_check_interval":s.opt("recovery_check_interval","15s"),
+                "recovery_success_threshold":s.opt("recovery_success_threshold","1")});
             for k in ["interrupt_exist_connections","payload_check","pick_fastest","pin_dashboard","switch_to_faster_same_priority"] {
                 data[k]=connection_flag(s,k,matches!(k,"interrupt_exist_connections"|"pin_dashboard")).into()
             }
