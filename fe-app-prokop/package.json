@@ -30,12 +30,13 @@
     "eslint": "9.36.0",
     "eslint-config-prettier": "10.1.8",
     "fast-glob": "3.3.3",
-    "glob": "11.0.3",
+    "glob": "15.0.10",
     "prettier": "3.6.2",
     "ssh2-sftp-client": "12.0.1",
     "tsup": "8.5.0",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.45.0",
-    "vitest": "3.2.4"
+    "typescript-eslint": "8.77.0",
+    "vite": "8.4.5",
+    "vitest": "4.1.12"
   }
 }
