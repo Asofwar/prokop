@@ -6,12 +6,12 @@ set -euo pipefail
 # is still downloading, and a worker can be killed: it never removes that
 # directory, and the downloaded lists stayed in RAM until the reboot. The
 # directory carries its worker's identity (pid and start ticks,
-# core/process_identity.uc): the stop that terminated the worker removes it,
+# core/process_identity): the stop that terminated the worker removes it,
 # and so does every later list update once its worker is gone. The directory
 # of a running worker is never removed.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -81,9 +81,9 @@ printf 'listed.example\n' >"$output"
 SH
 chmod +x "$WORK_DIR/bin/"*
 
-list() { ucode -L "$LIB" "$LIB/components/updates.uc" "$@"; }
+list() { "$PROKOP_RUST_CORE" router-v1 components/updates "$LIB" "$@"; }
 start_ticks() {
-  ucode -L "$LIB" -e 'print(require("core.process_identity").start_ticks(ARGV[0]))' "$1"
+  "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" identity "$1" | cut -d" " -f1
 }
 descendants() {
   local child

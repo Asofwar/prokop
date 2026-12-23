@@ -11,12 +11,11 @@ set -eu
 # replace (the automatic rollback of autotune) refuses the same way before it
 # changes anything. The lifecycle's own shutdown_correctly bookkeeping is no
 # edit.
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
-SCRIPT="$LIB/config/snapshots.uc"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+LIB="$ROOT/rust/src/router"
+SCRIPT=config/snapshots
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
-REAL_UCODE="$(command -v ucode)"
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 ok() { printf 'OK: %s\n' "$1"; }
 
@@ -39,11 +38,12 @@ export STATE="$WORK/state"
 # ensure (reuse valid, create absent) and remove. An edit may land while the
 # guard is being installed ($STATE/edit-in-guard) or while the target is
 # validated ($STATE/edit-in-validate, the validator then refuses the target).
-cat > "$WORK/bin/ucode" <<'STUB'
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat > "$WORK/bin/peer" <<'STUB'
 #!/bin/sh
 edit() { sed -i "s/option marker '[a-z]*'/option marker '$1'/" "$PROKOP_CONFIG_FILE"; }
-case "${3:-}" in
-  */nft/apply.uc)
+case "${2:-}" in
+  nft/apply)
     guard="$(cat "$STATE/guard")"
     echo "$4:$guard" >> "$STATE/events"
     case "$4" in
@@ -55,11 +55,11 @@ case "${3:-}" in
       remove-dpi-transition-guard) echo absent > "$STATE/guard"; exit 0 ;;
     esac
     exit 1 ;;
-  */config/validator.uc)
+  config/validator)
     echo validate >> "$STATE/events"
     if [ -e "$STATE/edit-in-validate" ]; then rm -f "$STATE/edit-in-validate"; edit validateedit; exit 1; fi
     exit 0 ;;
-  */diagnostics/health.uc) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
+  diagnostics/health) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
 esac
 exit 0
 STUB
@@ -85,7 +85,7 @@ case "$step" in
   *) exit 1 ;;
 esac
 STUB
-chmod +x "$WORK/bin/ucode" "$WORK/reload"
+chmod +x "$WORK/bin/peer" "$WORK/reload"
 
 config() {
   printf "config settings 'settings'\n\toption dns_server '1.1.1.1'\n\toption shutdown_correctly '0'\n\toption marker '%s'\n" "$1" > "$PROKOP_CONFIG_FILE"
@@ -107,10 +107,10 @@ for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.json'))) {
 JS
 }
 snapshot_count() { find "$PROKOP_SNAPSHOT_DIR" -name '*.json' | wc -l; }
-# run <mode...>: snapshots.uc with the stubs, result in $WORK/result.json.
+# run <mode...>: snapshots with the stubs, result in $WORK/result.json.
 run() {
   : > "$STATE/events"
-  PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" "$@" > "$WORK/result.json" || true
+  PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" "$@" > "$WORK/result.json" || true
 }
 restore() { # restore <initial guard> <reload plan> [expected hash]
   echo "$1" > "$STATE/guard"; echo "$2" > "$STATE/plan"
@@ -119,7 +119,7 @@ restore() { # restore <initial guard> <reload plan> [expected hash]
 reloads() { grep -c '^reload:' "$STATE/events" || true; }
 
 config good
-good_id="$("$REAL_UCODE" -L "$LIB" "$SCRIPT" create manual | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
+good_id="$("$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
 [ -n "$good_id" ] || fail "fixture: target snapshot not created"
 
 # 1. UC-023: the target reload fails, and an edit was committed while it ran.
@@ -141,7 +141,7 @@ kept="$(snapshot_holding edit concurrent-change)"
 [ -n "$(snapshot_holding bad pre-restore)" ] || fail "the pre-restore snapshot is gone"
 [ "$(lkg)" = stale ] || fail "last-known-working moved"
 grep -q '^health:restore:failure$' "$STATE/events" || fail "the unfinished restore is not recorded as a failure"
-"$REAL_UCODE" -L "$LIB" "$SCRIPT" list > "$WORK/list.json"
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" list > "$WORK/list.json"
 node -e 'const l=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!l.some((s)=>s.id===process.argv[2]&&s.reason==="concurrent-change"&&s.kind==="automatic"))process.exit(1)' "$WORK/list.json" "$kept" ||
   fail "the snapshot list does not name the saved edit: $(cat "$WORK/list.json")"
 ok "UC-023: edit committed during a failed target reload -> kept, saved, needs_attention, guard kept"
@@ -253,7 +253,7 @@ restore absent "0" "not-a-hash"
   fail "a malformed expected hash must be refused: $(cat "$WORK/result.json")"
 ok "expected hash or user fingerprint matches -> restore proceeds; malformed -> refused"
 
-# 8. An autotune apply (snapshots.uc apply): the candidate reload fails and an
+# 8. An autotune apply (snapshots apply): the candidate reload fails and an
 #    edit landed while it ran -> the same protection.
 config bad; before_hash="$(sha "$PROKOP_CONFIG_FILE")"
 sed "s/option marker 'bad'/option marker 'candidate'/" "$PROKOP_CONFIG_FILE" > "$WORK/candidate"
@@ -277,9 +277,9 @@ ok "autotune apply: edit during a failed candidate reload -> kept, saved, needs_
 #    file only).
 rm -rf "$PROKOP_SNAPSHOT_DIR"
 config good
-good_id="$("$REAL_UCODE" -L "$LIB" "$SCRIPT" create manual | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
+good_id="$("$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
 config good; sed -i "s/option marker 'good'/option marker 'edit'/" "$PROKOP_CONFIG_FILE"
-other="$("$REAL_UCODE" -L "$LIB" "$SCRIPT" create automatic | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
+other="$("$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create automatic | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
 [ -n "$other" ] || fail "fixture: the before-reload snapshot was not created"
 config bad
 restore absent "e1"
@@ -301,11 +301,11 @@ restore absent "e1"
 rm -rf "$PROKOP_SNAPSHOT_DIR"
 for i in 1 2 3 4 5 6 7 8; do
   config "manual$(printf '%s' "$i" | tr 0-9 a-j)"
-  "$REAL_UCODE" -L "$LIB" "$SCRIPT" create manual >/dev/null
+  "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual >/dev/null
 done
-config working; "$REAL_UCODE" -L "$LIB" "$SCRIPT" confirm-working >/dev/null
+config working; "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" confirm-working >/dev/null
 working_id="$(lkg)"
-config other; "$REAL_UCODE" -L "$LIB" "$SCRIPT" create automatic >/dev/null
+config other; "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create automatic >/dev/null
 [ "$(snapshot_count)" = 10 ] || fail "fixture: $(snapshot_count) snapshots instead of 10"
 good_id="$(snapshot_holding manualb manual)"
 config bad

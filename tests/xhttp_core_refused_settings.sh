@@ -9,7 +9,7 @@ set -euo pipefail
 # $PROKOP_TEST_SING_BOX_EXTENDED every result passes "sing-box check".
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -28,7 +28,7 @@ generate() {
 JSON
   mkdir -p "$WORK/$1.subscriptions" "$WORK/$1.persistent"
   TMP_SUBSCRIPTION_FOLDER="$WORK/$1.subscriptions" PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK/$1.persistent" \
-    ucode -L "$LIB" "$LIB/singbox/generator.uc" generate-config-fixture \
+    "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" generate-config-fixture \
     "$WORK/$1.fixture.json" "$WORK/$1.json" 127.0.0.1 0 1 '' 1.14.3-extended-2.7.3 2>"$WORK/$1.stderr" ||
     fail "the configuration of $1 was not generated: $(cat "$WORK/$1.stderr")"
   node -e '

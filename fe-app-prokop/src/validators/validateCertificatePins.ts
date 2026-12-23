@@ -1,4 +1,4 @@
-// Mirror of subscription/parser.uc certificate_pins: a link's certificate
+// Mirror of subscription/parser certificate_pins: a link's certificate
 // pins (pinSHA256, pcs) are SHA-256 hashes of the whole certificate, as hex
 // (colons allowed) or base64, separated by commas. The backend refuses a
 // node whose pin it cannot read, so the form refuses it first.

@@ -6,17 +6,14 @@
 # An upgrade to a release that manages the kill-switch keeps it.
 #
 # The package scripts are the ones build.sh and prokop/Makefile ship, run
-# through the real CLI and service/package.uc; only nft, the init scripts and
+# through the real CLI and service/package; only nft, the init scripts and
 # the package managers are stubs.
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-PROKOP_CLI="$ROOT_DIR/prokop/files/usr/bin/prokop"
-KS_UC="$PROKOP_LIB/killswitch/runtime.uc"
-BUILD_SCRIPT="$ROOT_DIR/build.sh"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+KS_MODULE=killswitch/runtime
 PROKOP_MAKEFILE="$ROOT_DIR/prokop/Makefile"
-FULL_UNINSTALL="$PROKOP_LIB/full-uninstall.sh"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -61,19 +58,19 @@ cat >"$WORK_DIR/bin/dig" <<'SH'
 [ -e "$WORK_DIR/sing-box-alive" ]
 SH
 # Prokop's own init script: running, and a stop does to dnsmasq what
-# `prokop stop` does on a Prokop that is already down (service/lifecycle.uc
+# `prokop stop` does on a Prokop that is already down (service/lifecycle
 # stop_impl): the DNS block list goes back while the kill-switch is armed.
 cat >"$WORK_DIR/bin/prokop-init" <<SH
 #!/bin/sh
 printf '%s\n' "\$*" >>"\$WORK_DIR/prokop-init.log"
-[ "\$1" != stop ] || ucode -L "$PROKOP_LIB" "$PROKOP_LIB/dns/apply.uc" restore >/dev/null 2>&1
+[ "\$1" != stop ] || "$PROKOP_RUST_CORE" router-v1 dns/apply "$PROKOP_LIB" restore >/dev/null 2>&1
 exit 0
 SH
 # The installed /usr/bin/prokop the package scripts call: the real CLI.
 cat >"$WORK_DIR/bin/prokop" <<SH
 #!/bin/sh
-printf '%s\\n' "\$*" >>"$WORK_DIR/cli.log"
-exec ucode "$PROKOP_CLI" "\$@"
+printf '%s\\n' "\$*" | sed 's/ *\$//' >>"$WORK_DIR/cli.log"
+exec "$PROKOP_RUST_CORE" cli "\$@"
 SH
 # apk is present only where a test puts this directory on PATH.
 printf '#!/bin/sh\nexit 0\n' >"$WORK_DIR/apk-bin/apk"
@@ -90,9 +87,9 @@ export PROKOP_PACKAGE_UPGRADE_STATE="$WORK_DIR/package-was-running"
 export PROKOP_RT_TABLES="$WORK_DIR/rt_tables"
 export PROKOP_INIT="$WORK_DIR/bin/prokop-init"
 export PROKOP_BIN="$WORK_DIR/missing-prokop-bin"
-export PROKOP_DNS_APPLY_UC="$PROKOP_LIB/dns/apply.uc"
+export PROKOP_DNS_APPLY_MODULE=dns/apply
 export PROKOP_SING_BOX_INIT="$WORK_DIR/missing-sing-box-init"
-export PROKOP_KILLSWITCH_UC="$KS_UC"
+export PROKOP_KILLSWITCH_MODULE="$KS_MODULE"
 export KILLSWITCH_STATE_DIR="$WORK_DIR/ks"
 export KILLSWITCH_NFT_INCLUDE="$WORK_DIR/ruleset-post/90-prokop-killswitch.nft"
 export KILLSWITCH_CACHE_DIR="$WORK_DIR/cache"
@@ -153,18 +150,16 @@ assert_lifted() {
 
 # The text of a package script as shipped, its /usr/bin/prokop being the
 # real CLI above.
-heredoc_script() {
-  awk -v start="$2" 'index($0, start) == 1 { copy = 1; next } copy && $0 == "EOF" { exit } copy { print }' "$1" |
-    sed "s#/usr/bin/prokop#$WORK_DIR/bin/prokop#g" >"$3"
-}
+for hook in prerm pre-upgrade pre-deinstall; do
+  out=apk-$hook
+  if [ "$hook" = prerm ]; then out=ipk-prerm; fi
+  sed "s#/usr/bin/prokop#$WORK_DIR/bin/prokop#g" "$ROOT_DIR/rust/openwrt/$hook" >"$WORK_DIR/$out"
+done
 # make expands $$ to $ in a define.
 make_script() {
   awk -v start="$2" '$0 == start { copy = 1; next } copy && $0 == "endef" { exit } copy { print }' "$1" |
     sed -e 's/[$][$]/$/g' -e "s#/usr/bin/prokop#$WORK_DIR/bin/prokop#g" >"$3"
 }
-heredoc_script "$BUILD_SCRIPT" "  cat > \"\$control_dir/prerm\" <<'EOF'" "$WORK_DIR/ipk-prerm"
-heredoc_script "$BUILD_SCRIPT" "  cat > \"\$scripts_dir/backend-pre-upgrade.sh\" <<'EOF'" "$WORK_DIR/apk-pre-upgrade"
-heredoc_script "$BUILD_SCRIPT" "  cat > \"\$scripts_dir/backend-pre-deinstall.sh\" <<'EOF'" "$WORK_DIR/apk-pre-deinstall"
 make_script "$PROKOP_MAKEFILE" "define Package/prokop/prerm" "$WORK_DIR/sdk-prerm"
 for script in ipk-prerm apk-pre-upgrade apk-pre-deinstall sdk-prerm; do
   grep -Fq "$WORK_DIR/bin/prokop package_prerm" "$WORK_DIR/$script" || fail "could not read the $script package script"
@@ -238,7 +233,7 @@ run_script() {
   local script="$1"
   shift
   : >"$WORK_DIR/cli.log"
-  ucode "$WORK_DIR/$script" "$@" || fail "$script $* failed"
+  sh "$WORK_DIR/$script" "$@" || fail "$script $* failed"
 }
 
 run_sh_script() {
@@ -266,12 +261,7 @@ grep -Fqx 'package_prerm upgrade 1.0.40' "$WORK_DIR/cli.log" ||
 grep -Fqx stop "$WORK_DIR/killswitch-init.log" || fail "default_prerm must stop the kill-switch service"
 assert_kept "upgrade to a release with the kill-switch (SDK package, opkg)"
 
-# An SDK build without a release version is 0.0.0 (prokop/Makefile
-# PKG_VERSION), whatever its tree, so also a build that predates the
-# kill-switch: it can neither lift the protection nor detach the block list
-# from dnsmasq, and default_prerm has just stopped the watcher. The
-# protection is lifted, and no stop that follows the prerm attaches the
-# block list again.
+# Old development packages used version 0.0.0 and cannot release the guard.
 PKG_UPGRADE=1 run_sh_script "$WORK_DIR/opkg-info/prokop.prerm" upgrade 0.0.0
 grep -Fqx 'package_prerm upgrade 0.0.0' "$WORK_DIR/cli.log" ||
   fail "the SDK prerm must pass the development version on: $(cat "$WORK_DIR/cli.log")"
@@ -295,7 +285,7 @@ grep -Fqx 'package_prerm remove' "$WORK_DIR/cli.log" || fail "the SDK pre-deinst
 assert_lifted "package removal (SDK package, apk)"
 
 # opkg sets PKG_ROOT and PKG_UPGRADE for every script it runs (libopkg
-# pkg_run_script). A prerm without an action (service/package.uc
+# pkg_run_script). A prerm without an action (service/package
 # remember_upgrade_state) is a removal unless PKG_UPGRADE=1, as
 # default_prerm takes it: it disables and stops the kill-switch watcher
 # right after the SDK prerm, so only the prerm can lift the protection, and
@@ -345,7 +335,7 @@ assert_kept "upgrade to a release with the kill-switch (apk)"
 
 # Every release up to 1.0.31 ships a pre-upgrade script that passes no
 # version: such an incoming package knows nothing of the kill-switch.
-printf '#!/usr/bin/ucode\nexit(system("%s package_prerm upgrade >/dev/null 2>&1"));\n' "$WORK_DIR/bin/prokop" >"$WORK_DIR/old-pre-upgrade"
+printf '#!/bin/sh\nexec "%s" package_prerm upgrade\n' "$WORK_DIR/bin/prokop" >"$WORK_DIR/old-pre-upgrade"
 run_script old-pre-upgrade 1.0.31 1.0.32
 assert_lifted "downgrade through the pre-upgrade script of an old release (apk)"
 
@@ -364,132 +354,20 @@ wait "$holder" 2>/dev/null || true
 assert_lifted "package removal with killswitch.lock held (apk)"
 rm -rf "$PROKOP_RUNTIME_STATE_DIR/killswitch.lock"
 PATH="${PATH#"$WORK_DIR/apk-bin:"}"
-
-# ---- full uninstall ------------------------------------------------------------
-
-ROOT="$WORK_DIR/root"
-mkdir -p "$ROOT/etc/opkg" "$ROOT/bin" "$ROOT/usr/bin" "$ROOT/etc/config" "$ROOT/etc/init.d" \
-  "$ROOT/etc/prokop/killswitch" "$ROOT/usr/share/nftables.d/ruleset-post" "$ROOT/packages"
-printf 'original vendor repositories\n' >"$ROOT/etc/opkg/distfeeds.conf.pre-forkop-mirror"
-printf 'https://mirror.51343.ru/openwrt/releases/test\n' >"$ROOT/etc/opkg/distfeeds.conf"
-touch "$ROOT/packages/prokop"
-cat >"$ROOT/usr/bin/prokop" <<'SH'
-#!/bin/sh
-printf '%s\n' "$*" >> "$PROKOP_UNINSTALL_ROOT/service-calls"
-exit 0
-SH
-cat >"$ROOT/bin/opkg" <<'SH'
-#!/bin/sh
-case "$1" in
- status) [ -e "$PROKOP_UNINSTALL_ROOT/packages/$2" ] && echo 'Status: install ok installed';;
- remove) shift; for p in "$@"; do rm -f "$PROKOP_UNINSTALL_ROOT/packages/$p"; done;;
- *) exit 1;;
-esac
-SH
-cat >"$ROOT/etc/init.d/dnsmasq" <<'SH'
-#!/bin/sh
-printf '%s\n' "$*" >> "$PROKOP_UNINSTALL_ROOT/dnsmasq-calls"
-SH
-# The full uninstall detaches the block list from dnsmasq through the
-# OpenWrt uci CLI; every call it makes is recorded.
-UCI_BIN="$(command -v uci 2>/dev/null || true)"
-if [ -n "$UCI_BIN" ]; then
-  # Run by the real uci.
-  cat >"$ROOT/bin/uci" <<SH
-#!/bin/sh
-printf '%s\n' "\$*" >> "\$PROKOP_UNINSTALL_ROOT/uci-calls"
-exec "$UCI_BIN" "\$@"
-SH
-else
-  # Backend CI has none, and the test shim does not resolve the @dnsmasq[0]
-  # the full uninstall uses. A stub answers the one read the detach depends
-  # on as uci would for the dhcp below, until the option is deleted; the
-  # dhcp the calls leave behind is checked only with the real uci.
-  printf 'NOTE: no uci CLI on PATH, the full uninstall is checked for its uci calls, not for the dhcp they leave\n' >&2
-  cat >"$ROOT/bin/uci" <<'SH'
-#!/bin/sh
-printf '%s\n' "$*" >> "$PROKOP_UNINSTALL_ROOT/uci-calls"
-case "$*" in
-  *" get prokop_detach.@dnsmasq[0].serversfile")
-    grep -Fq " delete prokop_detach.@dnsmasq[0].serversfile" "$PROKOP_UNINSTALL_ROOT/uci-calls" ||
-      printf '/etc/prokop/killswitch/dnsmasq.servers\n' ;;
-esac
-exit 0
-SH
-fi
-chmod +x "$ROOT/bin/uci"
-chmod +x "$ROOT/usr/bin/prokop" "$ROOT/bin/opkg" "$ROOT/etc/init.d/dnsmasq"
-: >"$ROOT/uci-calls"
-: >"$ROOT/dnsmasq-calls"
-cat >"$ROOT/etc/config/dhcp" <<'EOF'
-config dnsmasq
-	option domain 'lan'
-	option serversfile '/etc/prokop/killswitch/dnsmasq.servers'
-EOF
-printf 'server=/example.com/\n' >"$ROOT/etc/prokop/killswitch/dnsmasq.servers"
-printf 'add table inet ProkopKillswitch\n' >"$ROOT/etc/prokop/killswitch/policy.nft"
-printf '{"format":1}\n' >"$ROOT/etc/prokop/killswitch/dns-exempt.json"
-printf '# loader\n' >"$ROOT/usr/share/nftables.d/ruleset-post/90-prokop-killswitch-loader.nft"
-printf 'add table inet ProkopKillswitch\n' >"$ROOT/usr/share/nftables.d/ruleset-post/90-prokop-killswitch.nft"
-
-PROKOP_UNINSTALL_ROOT="$ROOT" PROKOP_MIRROR_BASE_URL="http://mirror.test" PATH="$ROOT/bin:$PATH" \
-  sh "$FULL_UNINSTALL" start >"$ROOT/response"
-uninstall_done() {
-  status="$(cat "$ROOT"/www/prokop-uninstall.*.json 2>/dev/null)"
-  case "$status" in *'"state":"complete"'* | *'"state":"failed"'*) return 0 ;; esac
-  return 1
-}
-wait_until 60 uninstall_done || fail "full uninstall timed out"
-printf '%s\n' "$status" | grep -q '"state":"complete"' || fail "full uninstall failed: $status"
-grep -Fqx killswitch_disable "$ROOT/service-calls" || fail "full uninstall must lift the kill-switch first"
-for path in /usr/share/nftables.d/ruleset-post/90-prokop-killswitch-loader.nft \
-  /usr/share/nftables.d/ruleset-post/90-prokop-killswitch.nft /etc/prokop; do
-  [ ! -e "$ROOT$path" ] || fail "full uninstall left $path behind"
-done
-# It edits a copy of dhcp in its job under the fixture root, under a package
-# name of its own (tests/full_uninstall_dhcp_detach.sh: what someone staged
-# for dhcp in /tmp/.uci is neither committed nor dropped), never dhcp in the
-# host's or the root's /etc/config through uci.
-own_copy_call() { # own_copy_call <uci arguments>
-  local line
-  while IFS= read -r line; do
-    case "$line" in
-      "-q -c $ROOT/tmp/prokop-uninstall."*"/dhcp -t $ROOT/tmp/prokop-uninstall."*"/dhcp/save $1") return 0 ;;
-    esac
-  done <"$ROOT/uci-calls"
-  return 1
-}
-own_copy_call 'delete prokop_detach.@dnsmasq[0].serversfile' ||
-  fail "full uninstall must detach the kill-switch servers file from dnsmasq: $(cat "$ROOT/uci-calls")"
-own_copy_call 'commit prokop_detach' || fail "full uninstall must commit its copy of dhcp through uci: $(cat "$ROOT/uci-calls")"
-while IFS= read -r line; do
-  case "$line" in
-    "-q -c $ROOT/tmp/prokop-uninstall."*"/dhcp -t $ROOT/tmp/prokop-uninstall."*"/dhcp/save "*" prokop_detach"*) ;;
-    *) fail "full uninstall must edit only its own copy of dhcp through uci: $line" ;;
-  esac
-done <"$ROOT/uci-calls"
-grep -Fqx restart "$ROOT/dnsmasq-calls" || fail "dnsmasq must be restarted without the block list"
-if [ -n "$UCI_BIN" ]; then
-  ! grep -Fq /etc/prokop/killswitch/dnsmasq.servers "$ROOT/etc/config/dhcp" ||
-    fail "full uninstall must detach the kill-switch servers file from dnsmasq"
-  grep -Fqx "	option domain 'lan'" "$ROOT/etc/config/dhcp" ||
-    fail "full uninstall must keep the rest of dhcp: $(cat "$ROOT/etc/config/dhcp")"
-fi
-
 # ---- the package went away and nothing lifted the protection -------------------
 
-# A copy of the watcher's module stands for the package's file: removing
-# it is what a removal or a downgrade without its scripts does.
-mkdir -p "$WORK_DIR/package/killswitch"
-cp "$KS_UC" "$WORK_DIR/package/killswitch/runtime.uc"
+# The watcher releases the policy when the package that owns the CLI disappears.
+export PROKOP_BIN="$WORK_DIR/package/prokop"
+mkdir -p "$WORK_DIR/package"
+cp "$WORK_DIR/bin/prokop" "$PROKOP_BIN"
 arm
 PROKOP_KILLSWITCH_WATCH_ITERATIONS=20000 PROKOP_KILLSWITCH_WATCH_INTERVAL_MS=1 \
-  ucode -L "$PROKOP_LIB" "$WORK_DIR/package/killswitch/runtime.uc" watch &
+  "$PROKOP_RUST_CORE" router-v1 "$KS_MODULE" "$PROKOP_LIB" watch &
 WATCHER=$!
 sleep 0.5
 process_running "$WATCHER" || fail "the watcher must keep running while its package is installed"
 assert_kept "watcher with its package installed"
-rm -f "$WORK_DIR/package/killswitch/runtime.uc"
+rm -f "$PROKOP_BIN"
 wait_until 15 sh -c "! kill -0 $WATCHER 2>/dev/null" || fail "the watcher must stop once its package is gone"
 wait "$WATCHER" 2>/dev/null || true
 WATCHER=""

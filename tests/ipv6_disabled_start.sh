@@ -8,11 +8,11 @@ set -euo pipefail
 # no proxy at all. Prokop now runs IPv4 only there. With IPv6 enabled, or a
 # kernel without the sysctl, nothing changes.
 #
-# nft/apply.uc, the generator and the diagnostics run for real on a fake
+# nft/apply, the generator and the diagnostics run for real on a fake
 # /proc/sys/net/ipv6; `ip` is a double that has no IPv6.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -61,8 +61,8 @@ sysctl() { # sysctl <all> <lo>: disable_ipv6 values; "-" leaves the file out
     printf '%s\n' "$value" >"$PROKOP_IPV6_SYSCTL_DIR/conf/$name/disable_ipv6"
   done
 }
-available() { ucode -L "$LIB" -e 'exit(require("core.ipv6").available() ? 0 : 1)'; }
-nft() { ucode -L "$LIB" "$LIB/nft/apply.uc" "$@"; }
+available() { "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" ipv6-available; }
+nft() { "$PROKOP_RUST_CORE" router-v1 nft/apply "$LIB" "$@"; }
 
 # 1. IPv6 is off when all or lo has disable_ipv6=1.
 sysctl 1 0
@@ -102,9 +102,9 @@ cat >"$WORK/fixture.json" <<'JSON'
 }
 JSON
 inbounds() {
-  ucode -L "$LIB" "$LIB/singbox/generator.uc" generate-config-fixture \
+  "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" generate-config-fixture \
     "$WORK/fixture.json" "$WORK/config.json" 192.0.2.1 0 1 '' 1.12.0 || fail "the generator failed"
-  ucode -e 'for (let i in json(require("fs").readfile(ARGV[0])).inbounds) print(i.tag, "\n");' "$WORK/config.json"
+  node -e 'for (let i of JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).inbounds) process.stdout.write([i.tag, "\n"].join(""));' -- "$WORK/config.json"
 }
 sysctl 1 0
 inbounds >"$WORK/inbounds"
@@ -117,7 +117,7 @@ grep -qx tproxy6-in "$WORK/inbounds" || fail "the IPv6 TPROXY inbound is missing
 # 4. sing-box is ready without a ::1 listener when IPv6 is disabled.
 netstat_v4='tcp 0 0 127.0.0.42:53 0.0.0.0:* LISTEN 1/sing-box
 tcp 0 0 0.0.0.0:1602 0.0.0.0:* LISTEN 1/sing-box'
-listening() { printf '%s\n' "$netstat_v4" | ucode -L "$LIB" "$LIB/diagnostics/runtime.uc" sing-box-standard-ports-listening-fixture >/dev/null 2>&1; }
+listening() { printf '%s\n' "$netstat_v4" | "$PROKOP_RUST_CORE" router-v1 diagnostics/runtime "$LIB" sing-box-standard-ports-listening-fixture >/dev/null 2>&1; }
 sysctl 1 1
 listening || fail "sing-box without a ::1 listener is not ready with IPv6 disabled"
 sysctl 0 0

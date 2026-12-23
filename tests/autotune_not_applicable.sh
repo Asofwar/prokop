@@ -3,7 +3,7 @@ set -euo pipefail
 
 # A recommendation the rule's strategy cannot take is "not_applicable" before
 # hysteresis, autonomous apply and the page see it (UC-032, D-7a). Autotune
-# replaces only the TCP/443 profile of a strategy (autotune/apply.uc plan);
+# replaces only the TCP/443 profile of a strategy (autotune/apply plan);
 # a strategy that handles HTTPS together with HTTP in one profile has none of
 # its own. Such a group is measured and shows what was measured, but it is
 # never confirmed, never offered for a manual apply and never planned on
@@ -25,7 +25,7 @@ manager run youtube >/dev/null
 manager run youtube >"$WORK/run.json"
 [ "$(json_get "$WORK/run.json" groups.youtube.result.status)" = '"not_applicable"' ] ||
   fail "a shared HTTPS profile must be not applicable: $(cat "$WORK/run.json")"
-[ "$(json_get "$WORK/run.json" groups.youtube.result.reason)" = '"tcp443_profile_shared"' ] || fail "the reason apply.uc would give"
+[ "$(json_get "$WORK/run.json" groups.youtube.result.reason)" = '"tcp443_profile_shared"' ] || fail "the reason apply would give"
 [ "$(json_get "$WORK/run.json" groups.youtube.result.candidate)" = '"fake"' ] || fail "the measured candidate is still shown"
 [ "$(json_get "$PROKOP_AUTOTUNE_STATE_FILE" groups.youtube.ready)" = false ] || fail "a not applicable group is never confirmed"
 [ "$(json_get "$PROKOP_AUTOTUNE_STATE_FILE" groups.youtube.pending)" = null ] || fail "nothing is pending for it"
@@ -65,7 +65,7 @@ export ZAPRET_DEFAULT_NFQWS_OPT='--filter-tcp=443 --dpi-desync=fake --dpi-desync
 manager run youtube >"$WORK/default.json"
 [ "$(json_get "$WORK/default.json" groups.youtube.result.status)" = '"no_change"' ] ||
   fail "a recommendation equal to the default strategy is no change: $(cat "$WORK/default.json")"
-[ "$(json_get "$WORK/default.json" groups.youtube.result.reason)" = '"candidate_already_active"' ] || fail "the reason apply.uc gives"
+[ "$(json_get "$WORK/default.json" groups.youtube.result.reason)" = '"candidate_already_active"' ] || fail "the reason apply gives"
 [ "$(json_get "$PROKOP_AUTOTUNE_STATE_FILE" groups.youtube.pending)" = null ] || fail "nothing stays pending for a no-op"
 unset ZAPRET_DEFAULT_NFQWS_OPT
 

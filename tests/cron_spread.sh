@@ -5,11 +5,11 @@ set -eu
 # bridge, instead of every router asking the mirror at 00:00. The same router
 # keeps the same schedule; one without the bridge keeps 00:00.
 ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
+LIB="$ROOT/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
-sched() { PROKOP_CRON_SEED_FILE="$WORK/$1" ucode -L "$LIB" "$LIB/components/updates.uc" due-check-cron-schedule "$2"; }
+sched() { PROKOP_CRON_SEED_FILE="$WORK/$1" "$PROKOP_RUST_CORE" router-v1 components/updates "$LIB" due-check-cron-schedule "$2"; }
 printf '94:83:c4:12:34:56\n' >"$WORK/a"
 printf '94:83:c4:ab:cd:ef\n' >"$WORK/b"
 

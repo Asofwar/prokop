@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Whether the TPROXY marking rule (`ip rule add fwmark M/M table prokop
-# priority 105`, nft/apply.uc ensure_tproxy_route_rule) is present is read
+# priority 105`, nft/apply ensure_tproxy_route_rule) is present is read
 # from `ip rule list`, one rule per line (UC-163). The lookup and the fwmark
 # of two different rules do not make one; the rule counts by its numeric
 # table id (105) as well as by the rt_tables name, which `ip` only prints
@@ -8,7 +8,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR:?}"' EXIT
 
@@ -30,7 +30,7 @@ chmod 0755 "$WORK_DIR/bin/ip"
 export PATH="$WORK_DIR/bin:$PATH"
 
 present() {
-  RULES="$1" ucode -L "$PROKOP_LIB" "$PROKOP_LIB/nft/apply.uc" tproxy-marking-rule-present prokop 0x04000000
+  RULES="$1" "$PROKOP_RUST_CORE" router-v1 nft/apply "$PROKOP_LIB" tproxy-marking-rule-present prokop 0x04000000
 }
 expect_present() {
   present "$2" || fail "$1: the marking rule was not found in: $2"
@@ -83,7 +83,7 @@ IP
   RULES="$many" PROKOP_RT_TABLES="$WORK_DIR/rt_tables" PATH="$WORK_DIR/many/bin:$PATH" \
     PROKOP_IPV6_SYSCTL_DIR="$WORK_DIR/many/ipv6" PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/many/run" \
     strace -f -e trace=open,openat -o "$WORK_DIR/strace.log" \
-    ucode -L "$PROKOP_LIB" "$PROKOP_LIB/nft/apply.uc" remove-tproxy-route-rule prokop 0x04000000 ||
+    "$PROKOP_RUST_CORE" router-v1 nft/apply "$PROKOP_LIB" remove-tproxy-route-rule prokop 0x04000000 ||
     fail "the stop with many rules failed"
   reads="$(grep -c "$WORK_DIR/rt_tables\"" "$WORK_DIR/strace.log" || true)"
   [ "$reads" -le 4 ] || fail "rt_tables was read $reads times for the rule listings of one stop"

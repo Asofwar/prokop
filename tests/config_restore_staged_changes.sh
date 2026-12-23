@@ -10,12 +10,11 @@ set -eu
 # back (UC-068). The restore is refused before anything changes and is no
 # restore attempt in the history. An empty delta file (left by uci commit or
 # revert) and changes to other packages do not count.
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
-SCRIPT="$LIB/config/snapshots.uc"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+LIB="$ROOT/rust/src/router"
+SCRIPT=config/snapshots
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
-REAL_UCODE="$(command -v ucode)"
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 ok() { printf 'OK: %s\n' "$1"; }
 
@@ -34,17 +33,18 @@ export PROKOP_RUNTIME_STATE_DIR="$WORK/run"
 export PROKOP_UCI_SAVEDIR="$WORK/uci-save"
 export STATE="$WORK/state"
 
-cat > "$WORK/bin/ucode" <<'STUB'
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat > "$WORK/bin/peer" <<'STUB'
 #!/bin/sh
-case "${3:-}" in
-  */nft/apply.uc)
+case "${2:-}" in
+  nft/apply)
     echo "$4" >> "$STATE/events"
     case "$4" in
       dpi-transition-guard-state) echo absent ;;
     esac
     exit 0 ;;
-  */config/validator.uc) echo validate >> "$STATE/events"; exit 0 ;;
-  */diagnostics/health.uc) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
+  config/validator) echo validate >> "$STATE/events"; exit 0 ;;
+  diagnostics/health) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
 esac
 exit 0
 STUB
@@ -53,7 +53,7 @@ cat > "$WORK/reload" <<'STUB'
 echo "reload:$*" >> "$STATE/events"
 exit 0
 STUB
-chmod +x "$WORK/bin/ucode" "$WORK/reload"
+chmod +x "$WORK/bin/peer" "$WORK/reload"
 
 config() { printf "config settings 'settings'\n\toption dns_server '1.1.1.1'\n\toption marker '%s'\n" "$1" > "$PROKOP_CONFIG_FILE"; }
 marker() { grep -o "marker '[a-z]*'" "$PROKOP_CONFIG_FILE" | sed "s/marker '\(.*\)'/\1/"; }
@@ -61,11 +61,11 @@ field() { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1]
 count() { find "$PROKOP_SNAPSHOT_DIR" -name '*.json' | wc -l; }
 restore() {
   : > "$STATE/events"
-  PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" restore "$good_id" > "$WORK/result.json" || true
+  PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" restore "$good_id" > "$WORK/result.json" || true
 }
 
 config good
-good_id="$("$REAL_UCODE" -L "$LIB" "$SCRIPT" create manual | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
+good_id="$("$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
 [ -n "$good_id" ] || fail "fixture: target snapshot not created"
 config bad
 echo stale > "$PROKOP_SNAPSHOT_DIR/last-known-working"

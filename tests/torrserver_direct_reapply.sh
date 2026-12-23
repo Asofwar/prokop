@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# TorrServer Direct (torrserver/direct.uc) against a fake /proc and cgroup
+# TorrServer Direct (torrserver/direct) against a fake /proc and cgroup
 # tree, an nft that records what it is asked, and a libuci stand-in with the
 # binding's cache.
 #
@@ -19,8 +19,8 @@ set -euo pipefail
 # again, and the worker keeps running (procd would respawn it if it ended).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-DIRECT_UC="$LIB/torrserver/direct.uc"
+LIB="$ROOT_DIR/rust/src/router"
+DIRECT_MODULE=torrserver/direct
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK:?}"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -34,11 +34,13 @@ fail() {
 }
 
 REAL_SLEEP="$(command -v sleep)"
-mkdir -p "$WORK/bin" "$WORK/modules" "$WORK/tmp" "$WORK/proc/4242" "$WORK/cgroup/services/torrserver"
+mkdir -p "$WORK/bin" "$WORK/tmp" "$WORK/proc/4242" "$WORK/cgroup/services/torrserver"
 export PATH="$WORK/bin:$PATH" TMPDIR="$WORK/tmp" NFT_LOG="$WORK/nft.log" NFT_STATE="$WORK/nft.applied"
-export PROKOP_PROC_DIR="$WORK/proc" PROKOP_CGROUP_DIR="$WORK/cgroup" STUB_STATE="$WORK/uci.json"
+export PROKOP_PROC_DIR="$WORK/proc" PROKOP_CGROUP_DIR="$WORK/cgroup"
 export SLEEP_COUNT="$WORK/sleep.count" POLL_LOG="$WORK/poll.log" POLL_DONE="$WORK/poll.done" REAL_SLEEP
 unset PROKOP_UCI_STATE_FILE
+export PROKOP_UCI_CONFIG_DIR="$WORK/config"
+mkdir "$PROKOP_UCI_CONFIG_DIR"
 
 # A TorrServer in a cgroup of its own.
 printf '/usr/bin/torrserver\0--port\08090\0' >"$WORK/proc/4242/cmdline"
@@ -87,39 +89,14 @@ case "$count" in
   2) value=1 ;;
   *) echo $$ >"$POLL_DONE"; exec "$REAL_SLEEP" 60 ;;
 esac
-printf '{"prokop":{"settings":{".name":"settings",".type":"settings","torrserver_direct_enabled":"%s"}}}' "$value" >"$STUB_STATE"
+printf "config settings 'settings'\n option torrserver_direct_enabled '%s'\n" "$value" >"$PROKOP_UCI_CONFIG_DIR/prokop"
 SH
 chmod +x "$WORK/bin/nft" "$WORK/bin/sleep"
 
-# libuci as the ucode binding uses it: load reads the file, get answers from
-# what was loaded until the package is unloaded or loaded again.
-cat >"$WORK/modules/uci.uc" <<'UC'
-let fs = require("fs");
-function cursor() {
-    let loaded = {};
-    return {
-        load: function(p) {
-            let state = json(fs.readfile(getenv("STUB_STATE")) || "{}");
-            if (state[p] == null) return null;
-            loaded[p] = state[p];
-            return true;
-        },
-        unload: function(p) { delete loaded[p]; return true; },
-        get: function(p, s, o) {
-            let sections = loaded[p];
-            if (sections == null || sections[s] == null) return null;
-            return o == null ? sections[s][".type"] : sections[s][o];
-        },
-        foreach: function(p, t, cb) { return true; }
-    };
-}
-return { cursor };
-UC
-
 set_enabled() {
-  printf '{"prokop":{"settings":{".name":"settings",".type":"settings","torrserver_direct_enabled":"%s"}}}' "$1" >"$STUB_STATE"
+  printf "config settings 'settings'\n option torrserver_direct_enabled '%s'\n" "$1" >"$PROKOP_UCI_CONFIG_DIR/prokop"
 }
-direct() { ucode -L "$WORK/modules" -L "$LIB" "$DIRECT_UC" "$@"; }
+direct() { "$PROKOP_RUST_CORE" router-v1 "$DIRECT_MODULE" "$LIB" "$@"; }
 reset() { : >"$NFT_LOG"; rm -f "$NFT_STATE" "$SLEEP_COUNT" "$POLL_LOG" "$POLL_DONE"; }
 
 # ---- UC-108: one transaction --------------------------------------------------
@@ -166,7 +143,7 @@ printf 'ok - a re-apply is one nft transaction from a fresh temporary file\n'
 reset
 set_enabled 1
 # In a process group of its own, which the test stops as a whole.
-setsid ucode -L "$WORK/modules" -L "$LIB" "$DIRECT_UC" worker &
+setsid "$PROKOP_RUST_CORE" router-v1 "$DIRECT_MODULE" "$LIB" worker &
 worker_pid=$!
 for _ in $(seq 200); do
   [ -s "$POLL_DONE" ] && break

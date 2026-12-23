@@ -8,11 +8,11 @@ set -euo pipefail
 # action waits) ended at once. `ntpd -q`, run under reload.lock when the year
 # is before 2024, never returned without an answer (WAN down, NTP blocked).
 #
-# service/state.uc runs for real; `date` and ntpd are doubles. `date` steps
+# service/state runs for real; `date` and ntpd are doubles. `date` steps
 # the wall clock by a year at every call.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
@@ -53,7 +53,7 @@ exec sleep 120
 SH
 chmod +x "$WORK_DIR/bin/"*
 
-state() { ucode -L "$LIB" "$LIB/service/state.uc" "$@"; }
+state() { "$PROKOP_RUST_CORE" router-v1 service/state "$LIB" "$@"; }
 
 # 1. The NTP query of a clock in the past ends after its bound.
 started=$SECONDS

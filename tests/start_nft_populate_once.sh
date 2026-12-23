@@ -8,11 +8,11 @@ set -euo pipefail
 # candidate had already filled. Start now passes populate 0 to init-config,
 # as reload's prepare-config-stage does.
 #
-# The real service/lifecycle.uc start; every module it calls is a double that
+# The real service/lifecycle start; every module it calls is a double that
 # records its call (the harness of tests/cron_refresh_failure.sh).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -76,90 +76,32 @@ printf 'prokop.settings=settings\nprokop.settings.yacd_secret_key=0123456789abcd
   >"$PROKOP_UCI_STATE_FILE"
 
 # Every module call: records "<module> <arguments>" and succeeds, except as
-# below. Locks and the stop request go to the real service/state.uc; the
+# below. Locks and the stop request go to the real service/state; the
 # runtime runs while RUNNING is 1, not yet otherwise (a start).
-fake_module() {
-  mkdir -p "$(dirname "$FAKE_LIB/$1")"
-  cat >"$FAKE_LIB/$1" <<UC
-function q(value) { return "'" + replace("" + value, /'/g, "'\\\\''") + "'"; }
-let mode = "" + (ARGV[0] ?? "");
-let name = "$1";
-if (name == "service/state.uc" && (index(mode, "runtime-dir-lock") >= 0 || mode == "runtime-apply-allowed" ||
-    mode == "stop-requested")) {
-    let command = "ucode -L " + q(getenv("TEST_LIB")) + " " + q(getenv("TEST_LIB") + "/service/state.uc");
-    for (let arg in ARGV)
-        command += " " + q(arg);
-    exit(system(command));
-}
-system("printf '%s\\\\n' " + q(name + " " + join(" ", ARGV)) + " >> " + q(getenv("EVENTS")));
-let running = getenv("RUNNING") == "1";
-if (name == "service/state.uc" && (mode == "has-list-update-sources" || mode == "has-nft-list-update-sources" ||
-    mode == "sing-box-process-conflict"))
-    exit(1);
-if (name == "service/state.uc" && (mode == "prokop-stably-running" || mode == "prokop-running"))
-    exit(running ? 0 : 1);
-if (name == "service/state.uc" && mode == "sing-box-service-runtime-pid") {
-    print("4242\\n");
-    exit(0);
-}
-// REAL_RELOAD_STATE=1: the reload state goes through the real service/state.uc
-// (without its cleanup of the rule-condition caches) and, without PLAN, the
-// reload plan through the real service/reload.uc.
-let real_state = { "capture-reload-state": true, "write-captured-reload-state": true,
-    "write-current-reload-state-clean": true, "mark-reload-state-cron-unapplied": true };
-if (getenv("REAL_RELOAD_STATE") == "1" && ((name == "service/state.uc" && real_state[mode]) ||
-    (name == "service/reload.uc" && mode == "plan-state-files" && getenv("PLAN") == null))) {
-    let args = [ ...ARGV ];
-    if (mode == "write-current-reload-state-clean")
-        args = [ "write-current-reload-state", ARGV[1], ARGV[2] ];
-    else if (mode == "write-captured-reload-state")
-        args = [ mode, ARGV[1], ARGV[2], ARGV[3], "", "0", ARGV[6] ];
-    let command = "ucode -L " + q(getenv("TEST_LIB")) + " " + q(getenv("TEST_LIB") + "/" + name);
-    for (let arg in args)
-        command += " " + q(arg);
-    exit(system(command));
-}
-if (name == "service/reload.uc" && mode == "plan-state-files") {
-    for (let item in split(trim(getenv("PLAN") ?? ""), " "))
-        if (item != "")
-            print(replace(item, "=", "\\t"), "\\n");
-    exit(0);
-}
-if (name == "components/updates.uc" && mode == "refresh-cron-from-uci")
-    exit(int(getenv("CRON_FAILS") ?? "0"));
-exit(mode == "runtime-cache-needs-rebuild" ? 1 : 0);
-UC
-}
-for module in service/state.uc subscription/cache.uc config/validator.uc nft/apply.uc singbox/runtime.uc \
-  singbox/priority.uc singbox/dns_failover.uc singbox/ruleset_cache.uc components/updates.uc \
-  autotune/manager.uc providers/byedpi/runtime.uc providers/zapret/runtime.uc providers/zapret2/runtime.uc \
-  dns/apply.uc diagnostics/runtime.uc diagnostics/health.uc config/snapshots.uc core/packages.uc \
-  service/ui.uc service/reload.uc service/lifecycle.uc killswitch/runtime.uc; do
-  fake_module "$module"
-done
+ln -s "$ROOT_DIR/tests/helpers/lifecycle_peer.sh" "$FAKE_LIB/peer"
 
 has_event() { grep -Fq -- "$1" "$EVENTS"; }
 line_of() { grep -nF -- "$1" "$EVENTS" | head -n 1 | cut -d: -f1; }
 
 : >"$EVENTS"
 STATUS=0
-env PROKOP_LIB="$FAKE_LIB" RUNNING=0 ucode -L "$LIB" "$LIB/service/lifecycle.uc" start >"$WORK_DIR/lifecycle.out" 2>&1 ||
+env PROKOP_TEST_DRIVER="$FAKE_LIB/peer" RUNNING=0 "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$LIB" start >"$WORK_DIR/lifecycle.out" 2>&1 ||
   STATUS=$?
 wait_until 20 no_fake_modules || fail "the background workers of the start did not finish"
 [ "$STATUS" = 0 ] || fail "the start failed (status $STATUS)"
-has_event 'service/state.uc start-managed-sing-box-runtime' || fail "the start did not start sing-box"
+has_event 'service/state start-managed-sing-box-runtime' || fail "the start did not start sing-box"
 
-[ "$(grep -cF 'nft/apply.uc nft-populate-runtime-sets-from-uci 1 ' "$EVENTS")" = 1 ] ||
+[ "$(grep -cF 'nft/apply nft-populate-runtime-sets-from-uci 1 ' "$EVENTS")" = 1 ] ||
   fail "the start must fill the runtime sets exactly once"
-populate="$(line_of 'nft/apply.uc nft-populate-runtime-sets-from-uci 1 ')"
-commit="$(line_of 'nft/apply.uc nft-apply-candidate-batch ')"
-[ -n "$commit" ] || commit="$(line_of 'nft/apply.uc nft-commit-candidate-batch ')"
+populate="$(line_of 'nft/apply nft-populate-runtime-sets-from-uci 1 ')"
+commit="$(line_of 'nft/apply nft-apply-candidate-batch ')"
+[ -n "$commit" ] || commit="$(line_of 'nft/apply nft-commit-candidate-batch ')"
 [ -n "$commit" ] || fail "the start did not commit an nft candidate"
 [ "$populate" -lt "$commit" ] || fail "the runtime sets were not filled inside the candidate"
-init="$(grep -F 'singbox/runtime.uc init-config ' "$EVENTS" | head -n 1)"
+init="$(grep -F 'singbox/runtime init-config ' "$EVENTS" | head -n 1)"
 [ -n "$init" ] || fail "the start did not generate the sing-box configuration"
 case "$init" in
-  'singbox/runtime.uc init-config 0 '*) ;;
+  'singbox/runtime init-config 0 '*) ;;
   *) fail "init-config after the committed candidate must not fill the nft sets again live: $init" ;;
 esac
 ok "start fills the nft sets once, inside the atomic candidate"

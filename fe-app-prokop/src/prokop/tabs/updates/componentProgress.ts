@@ -4,7 +4,7 @@ import type { Prokop } from '../../types';
 
 // What a component card shows while its action runs and after it ends:
 // the stages the router reported, the bytes of the current download, and the
-// time spent. Everything comes from the router (components/progress.uc);
+// time spent. Everything comes from the router (components/progress);
 // there is no estimate of the time left, only the stages still ahead.
 //
 // This file is the LuCI module component_progress.js (src/modules), loaded

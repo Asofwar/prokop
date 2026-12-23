@@ -10,7 +10,7 @@ set -euo pipefail
 # that cannot even mark itself running leaves that failure in RAM, so the
 # page shows it without a flash write. A manual apply whose mark cannot be
 # written is refused before any plan. A write fails here when its flush
-# fails (sync, core/durable.uc).
+# fails (sync, core/durable).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=tests/helpers/autotune_scheduler/setup.sh
@@ -19,6 +19,7 @@ source "$ROOT_DIR/tests/helpers/autotune_scheduler/setup.sh"
 # sync fails while a file of $SYNC_FAIL_GLOB exists that holds
 # $SYNC_FAIL_MATCH (any such file when it is not set).
 mkdir -p "$WORK/bin"
+export PROKOP_TEST_FLUSH="$WORK/bin/sync"
 cat >"$WORK/bin/sync" <<'SH'
 #!/bin/sh
 for file in ${SYNC_FAIL_GLOB:-}; do

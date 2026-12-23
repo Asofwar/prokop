@@ -1,9 +1,8 @@
 import { asText } from '../../../helpers/asText';
 import { executeShellCommand } from '../../../helpers/executeShellCommand';
 import { renderButton } from '../../../partials';
-import { releaseLacksKillSwitch } from './killSwitchRelease';
+import { isProkopRelease } from './releaseVersion';
 
-const RELEASE_VERSION = /^\d+\.\d+\.\d+$/;
 const RELEASES_TIMEOUT_MS = 75_000;
 
 interface CatalogRelease {
@@ -28,7 +27,7 @@ async function loadReleases(): Promise<CatalogRelease[]> {
   }
 
   return (result.releases as CatalogRelease[]).filter((release) =>
-    RELEASE_VERSION.test(`${release?.version}`),
+    isProkopRelease(release?.version),
   );
 }
 
@@ -52,17 +51,6 @@ function confirmVersionChange(
           'A configuration backup will be saved in /etc/prokop-backups. Older versions may not support all current settings.',
         ),
       ),
-      ...(releaseLacksKillSwitch(version)
-        ? [
-            E(
-              'p',
-              {},
-              _(
-                'Prokop 1.0.31 and older have no VPN kill-switch. If it is enabled, the installation removes its protection, and protected traffic is no longer blocked while Prokop is stopped.',
-              ),
-            ),
-          ]
-        : []),
       E('div', { class: 'right' }, [
         cancel,
         renderButton({

@@ -4,8 +4,8 @@ set -eu
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-UPDATES_UC="$PROKOP_LIB/components/updates.uc"
+export PROKOP_LIB="${PROKOP_LIB:-/usr/lib/prokop}"
+PROKOP_RUST_CORE="${PROKOP_RUST_CORE:-/usr/libexec/prokop-core}"
 WORK_DIR="$(mktemp -d)"
 TARGET_DIR="$WORK_DIR/target"
 SOURCE_DIR="$WORK_DIR/source"
@@ -36,8 +36,7 @@ sleep 1
 
 download() {
   PROKOP_LIST_DOWNLOAD_MIN_FREE_BYTES=8388608 \
-  PROKOP_LIB="$PROKOP_LIB" \
-    ucode -L "$PROKOP_LIB" "$UPDATES_UC" download-list-file "$1" "$2"
+    "$PROKOP_RUST_CORE" router-v1 components/updates "$PROKOP_LIB" download-list-file "$1" "$2"
 }
 
 download http://127.0.0.1:18089/small "$TARGET_DIR/small" ||

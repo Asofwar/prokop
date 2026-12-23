@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Kill-switch locking (UC-210): killswitch.lock follows core/runtime_lock (the
 # owner is a pid with its start time), a manual sync or removal takes
-# reload.lock first (global order: service/state.uc), a removal for the
+# reload.lock first (global order: service/state), a removal for the
 # package never stays behind a lock, and the watcher tells a planned restart
 # from a stale reload.lock.
 set -eo pipefail
+export PROKOP_BIN="$PROKOP_RUST_CORE"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-KS_UC="$PROKOP_LIB/killswitch/runtime.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+KS_MODULE=killswitch/runtime
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -101,7 +102,7 @@ dhcp.@dnsmasq[0]=dnsmasq
 dhcp.@dnsmasq[0].server=127.0.0.42
 EOF
 
-ks() { ucode -L "$PROKOP_LIB" "$KS_UC" "$@"; }
+ks() { "$PROKOP_RUST_CORE" router-v1 "$KS_MODULE" "$PROKOP_LIB" "$@"; }
 POLICY="$KILLSWITCH_STATE_DIR/policy.nft"
 KS_LOCK="$PROKOP_RUNTIME_STATE_DIR/killswitch.lock"
 

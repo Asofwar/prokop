@@ -11,13 +11,12 @@ set -euo pipefail
 # whose reload.lock stays busy, is stopped and started as before.
 #
 # The init script is the real one behind an rc.common stand-in that holds the
-# procd lock on fd 1000 like procd.sh; service/initd.uc and the lock helpers
+# procd lock on fd 1000 like procd.sh; service/initd and the lock helpers
 # are real; `prokop` is a double.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 REAL_INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
-REAL_UCODE="$(command -v ucode)"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -50,7 +49,7 @@ printf 'prokop.settings=settings\n' >"$WORK_DIR/uci.state"
 
 export TMPDIR="$WORK_DIR/tmp"
 export PATH="$WORK_DIR/bin:$PATH"
-export TEST_WORK="$WORK_DIR" EVENTS REAL_INITD REAL_UCODE
+export TEST_WORK="$WORK_DIR" EVENTS REAL_INITD PROKOP_RUST_CORE
 export TEST_LIB="$LIB"
 export RC_PROCD_LOCK="$WORK_DIR/procd_prokop.lock"
 export RELOAD_LOCK="$WORK_DIR/run/prokop.reload.lock"
@@ -91,11 +90,11 @@ case "$1" in
   start) ev "prokop start"; : >"$TEST_WORK/runtime.up" ;;
   stop) ev "prokop stop"; rm -f "$TEST_WORK/runtime.up" ;;
   restart)
-    owner="$(ucode -L "$TEST_LIB" "$TEST_LIB/service/state.uc" runtime-dir-lock-owner "$RELOAD_LOCK" || true)"
+    owner="$("$PROKOP_RUST_CORE" router-v1 service/state "$TEST_LIB" runtime-dir-lock-owner "$RELOAD_LOCK" || true)"
     cmd=""
     [ -z "$owner" ] || cmd="$(tr '\0' ' ' <"/proc/$owner/cmdline" 2>/dev/null || true)"
     case "$cmd" in
-      *"service/initd.uc restart-service"*) ev "prokop restart" ;;
+      *"router-v1 service/initd "*" restart-service"*) ev "prokop restart" ;;
       *) ev "prokop restart (without reload.lock)" ;;
     esac
     [ ! -e "$TEST_WORK/restart.refuse" ] || exit 1
@@ -134,7 +133,7 @@ rc_procd() { printf '%s\n' "procd register" >>"$EVENTS"; "$@"; }
 # shellcheck disable=SC1090
 . "$REAL_INITD"
 PROKOP_LIB="$TEST_LIB"
-PROKOP_INITD_UC="$TEST_LIB/service/initd.uc"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 case "$action" in
   start) start "$@" ;;
   stop) stop "$@" ;;
@@ -143,24 +142,25 @@ case "$action" in
 esac
 SH
 
-# The restart-blocked check asks service/state.uc about foreign sing-box
-# processes; service/ui.uc whether the runtime runs stably.
-cat >"$WORK_DIR/bin/ucode" <<'SH'
+# The restart-blocked check asks service/state about foreign sing-box
+# processes; service/ui whether the runtime runs stably.
+export PROKOP_TEST_DRIVER="$WORK_DIR/bin/peer"
+cat >"$WORK_DIR/bin/peer" <<'SH'
 #!/bin/sh
-case "${3:-}" in
-  */service/state.uc)
+case "${2:-}" in
+  service/state)
     case "${4:-}" in
       foreign-sing-box-present) exit 1 ;;
       prokop-stably-running) [ -e "$TEST_WORK/runtime.up" ]; exit $? ;;
     esac
     ;;
-  */dns/apply.uc | */diagnostics/health.uc) exit 0 ;;
+  dns/apply | diagnostics/health) exit 0 ;;
 esac
-exec "$REAL_UCODE" "$@"
+exec "$PROKOP_RUST_CORE" "$@"
 SH
 chmod +x "$WORK_DIR/bin/"* "$WORK_DIR/rc"
 
-initd() { "$REAL_UCODE" -L "$LIB" "$LIB/service/initd.uc" "$@"; }
+initd() { "$PROKOP_RUST_CORE" router-v1 "service/initd" "$LIB" "$@"; }
 has_event() { grep -qx "$1" "$EVENTS" 2>/dev/null; }
 no_event() { ! grep -qx "$1" "$EVENTS" 2>/dev/null; }
 
@@ -173,7 +173,7 @@ reset_case() {
 
 restart_and_wait() {
   local status=0
-  setsid timeout -s KILL 60 "$REAL_UCODE" -L "$LIB" "$LIB/service/initd.uc" start-and-wait restart "" 30 \
+  setsid timeout -s KILL 60 "$PROKOP_RUST_CORE" router-v1 "service/initd" "$LIB" start-and-wait restart "" 30 \
     >"$WORK_DIR/wait.out" 2>&1 &
   local pid=$!
   actors+=("$pid")

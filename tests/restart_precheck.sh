@@ -11,12 +11,11 @@ set -euo pipefail
 # which goes afterwards whatever happened. A restart of a stopped Prokop has nothing to keep and goes
 # straight to the start, which checks the same itself.
 #
-# The real service/lifecycle.uc runs against a library where every module is
+# The real service/lifecycle runs against a library where every module is
 # a double that records its call (as in tests/runtime_guard_lifecycle.sh).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-LIFECYCLE_UC="$LIB/service/lifecycle.uc"
+LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -43,13 +42,11 @@ STATE_DIR="$WORK_DIR/run/prokop"
 TABLES="$WORK_DIR/tables"
 mkdir -p "$WORK_DIR/bin" "$TABLES" "$STATE_DIR" "$WORK_DIR/tmp" "$FAKE_LIB/service"
 # Copies, not links: the doubles below replace modules inside the library.
-cp -R "$LIB/core" "$FAKE_LIB/core"
-cp "$LIFECYCLE_UC" "$FAKE_LIB/service/lifecycle.uc"
 
 export TMPDIR="$WORK_DIR/tmp"
 export PATH="$WORK_DIR/bin:$PATH"
 export TEST_WORK="$WORK_DIR" TEST_LIB="$LIB" EVENTS TABLES
-export PROKOP_LIB="$FAKE_LIB"
+export PROKOP_TEST_DRIVER="$FAKE_LIB/peer"
 export PROKOP_BIN="$WORK_DIR/bin/prokop"
 export PROKOP_SERVICE_INIT="$WORK_DIR/bin/init"
 export PROKOP_CONFIG_FILE="$WORK_DIR/prokop.conf"
@@ -86,53 +83,10 @@ chmod +x "$WORK_DIR/bin/"*
 
 # Every module records "<module> <arguments>" and succeeds, except the state
 # predicates that decide the paths; runtime-dir locks go to the real
-# service/state.uc. The nft double removes what the lifecycle removes: the
+# service/state. The nft double removes what the lifecycle removes: the
 # DPI guard table (remove-dpi-transition-guard) and, as the real rebuild
 # does, the production table with its chains (nft-rebuild-runtime-from-uci).
-fake_module() {
-  mkdir -p "$(dirname "$FAKE_LIB/$1")"
-  cat >"$FAKE_LIB/$1" <<UC
-function q(value) { return "'" + replace("" + value, /'/g, "'\\\\''") + "'"; }
-let mode = "" + (ARGV[0] ?? "");
-let name = "$1";
-if (name == "service/state.uc" && index(mode, "runtime-dir-lock") >= 0) {
-    let command = "ucode -L " + q(getenv("TEST_LIB")) + " " + q(getenv("TEST_LIB") + "/service/state.uc");
-    for (let arg in ARGV)
-        command += " " + q(arg);
-    exit(system(command));
-}
-system("printf '%s\\\\n' " + q(name + " " + join(" ", ARGV)) + " >> " + q(getenv("EVENTS")));
-let tables = getenv("TABLES");
-if (name == "nft/apply.uc" && mode == "remove-dpi-transition-guard")
-    system("rm -f " + q(tables + "/" + ARGV[1] + "DpiGuard"));
-if (name == "nft/apply.uc" && mode == "nft-rebuild-runtime-from-uci")
-    system("rm -f " + q(tables + "/ProkopTable") + " " + q(tables) + "/ProkopTable.*");
-if (name == "service/state.uc" && mode == "sing-box-process-conflict")
-    exit(1);
-if (name == "service/state.uc" && mode == "prokop-stably-running")
-    exit((getenv("FAKE_STABLE") || "") == "1" ? 0 : 1);
-if (name == "service/state.uc" && mode == "prokop-running")
-    exit((getenv("FAKE_RUNNING") || "") == "1" ? 0 : 1);
-if (name == "config/validator.uc" && mode == "validate-runtime" && (getenv("FAKE_INVALID") || "") == "1")
-    exit(1);
-if (name == "singbox/runtime.uc" && mode == "prepare-config-stage" && (getenv("FAKE_STAGE_FAILS") || "") == "1")
-    exit(1);
-if (name == "service/state.uc" && mode == "stop-managed-sing-box-runtime" && (getenv("FAKE_STOP_FAILS") || "") == "1")
-    exit(1);
-if (name == "service/state.uc" && mode == "has-list-update-sources")
-    exit(1);
-if (name == "singbox/ruleset_cache.uc" && mode == "refresh-if-due")
-    exit(1);
-exit(0);
-UC
-}
-for module in service/state.uc subscription/cache.uc config/validator.uc nft/apply.uc singbox/runtime.uc \
-  singbox/priority.uc singbox/dns_failover.uc singbox/ruleset_cache.uc components/updates.uc \
-  autotune/manager.uc providers/byedpi/runtime.uc providers/zapret/runtime.uc providers/zapret2/runtime.uc \
-  dns/apply.uc diagnostics/runtime.uc diagnostics/health.uc config/snapshots.uc core/packages.uc \
-  service/ui.uc service/reload.uc; do
-  fake_module "$module"
-done
+ln -s "$ROOT_DIR/tests/helpers/lifecycle_peer.sh" "$FAKE_LIB/peer"
 
 reset_case() {
   : >"$EVENTS"
@@ -147,11 +101,11 @@ reset_case() {
 }
 
 has_event() { grep -q "$1" "$EVENTS" 2>/dev/null; }
-confirmed() { grep -q '^config/snapshots.uc confirm-working lifecycle ' "$EVENTS" 2>/dev/null; }
+confirmed() { grep -q '^config/snapshots confirm-working lifecycle ' "$EVENTS" 2>/dev/null; }
 logged() { grep -q "$1" "$WORK_DIR/syslog" 2>/dev/null; }
 lifecycle() {
   local status=0
-  timeout -s KILL 60 ucode -L "$FAKE_LIB" "$FAKE_LIB/service/lifecycle.uc" "$@" >/dev/null 2>&1 || status=$?
+  timeout -s KILL 60 "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$TEST_LIB" "$@" >/dev/null 2>&1 || status=$?
   printf '%s\n' "$status"
 }
 kept_dpi_guard() { : >"$TABLES/ProkopTableDpiGuard"; }
@@ -161,9 +115,9 @@ restore_guard() { : >"$TABLES/ProkopConfigRestoreDpiGuard"; }
 stopped_nothing() {
   local what="$1"
   ! has_event '^nft delete table' || fail "$what: the table was deleted"
-  ! has_event '^service/state.uc stop-' || fail "$what: sing-box was stopped"
-  ! has_event '^nft/apply.uc nft-rebuild-runtime-from-uci' || fail "$what: the policy was rebuilt"
-  ! has_event '^singbox/runtime.uc init-config' || fail "$what: a start ran"
+  ! has_event '^service/state stop-' || fail "$what: sing-box was stopped"
+  ! has_event '^nft/apply nft-rebuild-runtime-from-uci' || fail "$what: the policy was rebuilt"
+  ! has_event '^singbox/runtime init-config' || fail "$what: a start ran"
   [ -e "$TABLES/ProkopTable" ] || fail "$what: the table is gone"
   logged 'the running Prokop is kept' || fail "$what: the refusal is not described"
 }
@@ -172,61 +126,61 @@ stopped_nothing() {
 reset_case
 export FAKE_RUNNING=1 FAKE_STABLE=1 FAKE_STAGE_FAILS=1
 [ "$(lifecycle restart)" != 0 ] || fail "a restart with a failing sing-box configuration succeeded"
-has_event '^singbox/runtime.uc prepare-config-stage 0 0 1  ' || fail "the candidate was not prepared from cached data"
+has_event '^singbox/runtime prepare-config-stage 0 0 1  ' || fail "the candidate was not prepared from cached data"
 stopped_nothing "failing sing-box configuration"
-has_event '^singbox/runtime.uc discard-config-stage ' || fail "the candidate stage was not discarded"
+has_event '^singbox/runtime discard-config-stage ' || fail "the candidate stage was not discarded"
 
 # 2. Running, an invalid Prokop configuration: refused before any generation.
 reset_case
 export FAKE_RUNNING=1 FAKE_STABLE=1 FAKE_INVALID=1
 [ "$(lifecycle restart)" != 0 ] || fail "a restart with an invalid configuration succeeded"
-! has_event '^singbox/runtime.uc prepare-config-stage' || fail "an invalid configuration was generated"
+! has_event '^singbox/runtime prepare-config-stage' || fail "an invalid configuration was generated"
 stopped_nothing "invalid configuration"
 
 # 3. Running, a valid candidate: checked first, then the restart as before.
 reset_case
 export FAKE_RUNNING=1 FAKE_STABLE=1
 [ "$(lifecycle restart)" = 0 ] || fail "a restart with a valid candidate failed"
-check_line="$(grep -n '^singbox/runtime.uc prepare-config-stage' "$EVENTS" | head -1 | cut -d: -f1)"
-rebuild_line="$(grep -n '^nft/apply.uc nft-rebuild-runtime-from-uci' "$EVENTS" | head -1 | cut -d: -f1)"
+check_line="$(grep -n '^singbox/runtime prepare-config-stage' "$EVENTS" | head -1 | cut -d: -f1)"
+rebuild_line="$(grep -n '^nft/apply nft-rebuild-runtime-from-uci' "$EVENTS" | head -1 | cut -d: -f1)"
 { [ -n "$check_line" ] && [ -n "$rebuild_line" ]; } || fail "a valid restart did not check and then rebuild"
 [ "$check_line" -lt "$rebuild_line" ] || fail "the candidate was checked after the stop"
-has_event '^singbox/runtime.uc init-config' || fail "a valid restart did not start"
+has_event '^singbox/runtime init-config' || fail "a valid restart did not start"
 # B6: the start is handed the checked stage, to publish it when nothing it
 # was generated from changed, and the stage goes afterwards either way.
-stage="$(sed -n 's/^singbox\/runtime.uc prepare-config-stage 0 0 1  \(.*\) reusable$/\1/p' "$EVENTS" | head -1)"
+stage="$(sed -n 's/^singbox\/runtime prepare-config-stage 0 0 1  \(.*\) reusable$/\1/p' "$EVENTS" | head -1)"
 [ -n "$stage" ] || fail "the restart did not ask for a reusable stage"
-init_line="$(grep -n "^singbox/runtime.uc init-config 0 .* $stage\$" "$EVENTS" | head -1 | cut -d: -f1)"
+init_line="$(grep -n "^singbox/runtime init-config 0 .* $stage\$" "$EVENTS" | head -1 | cut -d: -f1)"
 [ -n "$init_line" ] || fail "the start was not handed the checked stage $stage"
-discard_line="$(grep -n "^singbox/runtime.uc discard-config-stage $stage\$" "$EVENTS" | tail -1 | cut -d: -f1)"
+discard_line="$(grep -n "^singbox/runtime discard-config-stage $stage\$" "$EVENTS" | tail -1 | cut -d: -f1)"
 { [ -n "$discard_line" ] && [ "$discard_line" -gt "$init_line" ]; } ||
   fail "the checked stage was not discarded after the start"
-grep -c "^singbox/runtime.uc discard-config-stage" "$EVENTS" | grep -qx 1 ||
+grep -c "^singbox/runtime discard-config-stage" "$EVENTS" | grep -qx 1 ||
   fail "the checked stage was discarded before the start used it"
 # A restart keeps dnsmasq forwarding to sing-box between its stop and its
 # start: handed to the upstream resolvers meanwhile, clients would cache
 # real addresses that bypass FakeIP.
-first_restore="$(grep -n '^dns/apply.uc restore' "$EVENTS" | head -1 | cut -d: -f1)"
+first_restore="$(grep -n '^dns/apply restore' "$EVENTS" | head -1 | cut -d: -f1)"
 { [ -z "$first_restore" ] || [ "$first_restore" -gt "$init_line" ]; } ||
   fail "a restart handed DNS back to the upstream resolvers between stop and start"
-! has_event '^dns/apply.uc failsafe-restore' || fail "a successful restart rolled DNS back"
+! has_event '^dns/apply failsafe-restore' || fail "a successful restart rolled DNS back"
 
 # 3b. Running, a valid candidate, a stop that fails: the checked stage goes.
 reset_case
 export FAKE_RUNNING=1 FAKE_STABLE=1 FAKE_STOP_FAILS=1
 [ "$(lifecycle restart)" != 0 ] || fail "a restart whose stop failed succeeded"
-stage="$(sed -n 's/^singbox\/runtime.uc prepare-config-stage 0 0 1  \(.*\) reusable$/\1/p' "$EVENTS" | head -1)"
+stage="$(sed -n 's/^singbox\/runtime prepare-config-stage 0 0 1  \(.*\) reusable$/\1/p' "$EVENTS" | head -1)"
 [ -n "$stage" ] || fail "the restart did not check its candidate"
-has_event "^singbox/runtime.uc discard-config-stage $stage\$" || fail "a restart whose stop failed left the checked stage"
-! has_event '^singbox/runtime.uc init-config' || fail "a restart whose stop failed started"
+has_event "^singbox/runtime discard-config-stage $stage\$" || fail "a restart whose stop failed left the checked stage"
+! has_event '^singbox/runtime init-config' || fail "a restart whose stop failed started"
 # A stop that failed halfway leaves no forwarding to a dead sing-box.
-has_event '^dns/apply.uc failsafe-restore' || fail "a restart whose stop failed did not restore DNS"
+has_event '^dns/apply failsafe-restore' || fail "a restart whose stop failed did not restore DNS"
 
 # 4. Stopped: nothing to keep, no separate check; the start checks itself.
 reset_case
 rm -f "$TABLES/ProkopTable"
 export FAKE_STABLE=1 FAKE_STAGE_FAILS=1
 [ "$(lifecycle restart)" = 0 ] || fail "a restart of a stopped Prokop failed"
-! has_event '^singbox/runtime.uc prepare-config-stage' || fail "a stopped Prokop was checked before its start"
+! has_event '^singbox/runtime prepare-config-stage' || fail "a stopped Prokop was checked before its start"
 
 echo "restart_precheck: OK"

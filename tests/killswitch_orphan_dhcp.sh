@@ -1,28 +1,23 @@
 #!/usr/bin/env bash
 # The kill-switch watcher that finds its package gone detaches the DNS block
-# list from dnsmasq through the edit core/uci.uc gives every dhcp writer
+# list from dnsmasq through the edit core/uci gives every dhcp writer
 # (S5 integration, UC-236): /etc/config/dhcp is replaced only while it holds
 # what the edit read, and what someone staged for dhcp with `uci set` (an
 # unsaved LuCI change) is neither committed nor lost. It committed through
 # the libuci binding, whose commit also commits those staged changes (and
-# without the binding, which some ucode builds lack, it detached nothing).
+# without the binding, which some Rust builds lack, it detached nothing).
 #
 # A detach that fails is said in the system log, and the block list that
 # dhcp still names is emptied, not removed: dnsmasq does not start with a
 # servers file that is gone, and its blocks are lifted all the same (S5
 # integration review).
 #
-# The real watcher (killswitch/runtime.uc watch) on a dhcp file through the
-# OpenWrt uci CLI; skipped without one (the test shim does not resolve
-# @dnsmasq[0]). What someone staged sits in the CLI's staging directory
-# here, which a libuci cursor of the watcher would not read: that the
-# watcher edits dhcp through the session is checked by its calls of the uci
-# CLI on a private copy.
+# A separate uci client stages user edits while the watcher uses libuci.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-KS_UC="$PROKOP_LIB/killswitch/runtime.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+KS_MODULE=killswitch/runtime
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -119,16 +114,15 @@ EOF
   : >"$WORK_DIR/dnsmasq-init.log"
 }
 
-# A copy of the watcher's module stands for the package's file: removing it,
-# once the watcher has loaded it, is what a removal or a downgrade without
-# its scripts does.
+# Package removal takes the CLI away while the watcher is running.
 orphaned_watcher() {
-  cp "$KS_UC" "$WORK_DIR/package/killswitch/runtime.uc"
+  export PROKOP_BIN="$WORK_DIR/package/prokop"
+  touch "$PROKOP_BIN"
   PROKOP_KILLSWITCH_WATCH_ITERATIONS=20000 PROKOP_KILLSWITCH_WATCH_INTERVAL_MS=1 \
-    ucode -L "$PROKOP_LIB" "$WORK_DIR/package/killswitch/runtime.uc" watch &
+    "$PROKOP_RUST_CORE" router-v1 "$KS_MODULE" "$PROKOP_LIB" watch &
   WATCHER=$!
   wait_until 15 watcher_running || fail "the watcher did not start"
-  rm -f "$WORK_DIR/package/killswitch/runtime.uc"
+  rm -f "$PROKOP_BIN"
   wait_until 15 sh -c "! kill -0 $WATCHER 2>/dev/null" || fail "the watcher did not stop once its package was gone"
   wait "$WATCHER" 2>/dev/null || true
   WATCHER=""
@@ -138,8 +132,7 @@ protected
 orphaned_watcher
 
 [ -z "$(uci_get 'dhcp.@dnsmasq[0].serversfile')" ] || fail "the watcher did not detach the block list from dnsmasq"
-grep -E -- ' -c [^ ]+ -t [^ ]+ delete ' "$WORK_DIR/uci.calls" | grep -Fqv -- "-c $WORK_DIR/etc/config " ||
-  fail "the watcher did not edit dhcp through the uci CLI on a private copy: $(cat "$WORK_DIR/uci.calls")"
+[ ! -s "$WORK_DIR/uci.calls" ] || fail "the native watcher invoked the uci command"
 [ "$(uci_get 'dhcp.@dnsmasq[0].domain')" = lan ] || fail "the watcher changed more of dhcp than the block list"
 [ "$(uci_get 'dhcp.lan.leasetime')" = 12h ] ||
   fail "the watcher committed a change someone else had staged for dhcp: leasetime $(uci_get 'dhcp.lan.leasetime')"
@@ -154,7 +147,8 @@ printf 'ok - the orphaned watcher detaches the block list through the session\n'
 # The detach fails: dhcp keeps naming the block list.
 protected
 : >"$WORK_DIR/uci-delete-fails"
-orphaned_watcher
+# Refuse the private edit without modifying the live DHCP file.
+  PROKOP_DNSMASQ_CONFIG_FILE="$WORK_DIR/etc/missing" orphaned_watcher
 rm -f "$WORK_DIR/uci-delete-fails"
 [ "$(uci_get 'dhcp.@dnsmasq[0].serversfile')" = "$SERVERS" ] || fail "the failing uci CLI still detached the block list"
 grep -F '[error]' "$WORK_DIR/logger.log" | grep -F "$SERVERS" | grep -Fq serversfile ||

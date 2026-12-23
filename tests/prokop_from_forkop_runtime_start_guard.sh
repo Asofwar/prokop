@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prokop never starts next to the active product before the rename
-# (core/legacy_forkop.uc): both drive the same sing-box service, dnsmasq and
+# (core/legacy_forkop): both drive the same sing-box service, dnsmasq and
 # policy routing table. A start, a restart and init.d's start (a package
 # install starts every init script) are refused with the installer to run,
 # record no explicit start and schedule no retry, while that product's nft
@@ -10,7 +10,7 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REAL_LIB="$ROOT_DIR/prokop/files/usr/lib"
+REAL_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 FAKE_LIB="$WORK_DIR/fake-lib"
 LEGACY_ROOT="$WORK_DIR/legacy-root"
@@ -31,24 +31,26 @@ fail() {
 }
 
 mkdir -p "$WORK_DIR/bin" "$WORK_DIR/tables" "$RUN"
-# Every module lifecycle.uc runs is a double that records its call. The
+# Every module lifecycle runs is a double that records its call. The
 # ownership check reports a conflict (unless FAKE_CONFLICT=1): a start that
 # passed the guard stops there, before any runtime change. Prokop's own
 # runtime is down.
-for module in service/state.uc diagnostics/health.uc dns/apply.uc nft/apply.uc singbox/dns_failover.uc \
-  singbox/priority.uc subscription/cache.uc components/updates.uc providers/zapret/runtime.uc \
-  providers/zapret2/runtime.uc providers/byedpi/runtime.uc config/validator.uc config/snapshots.uc; do
+for module in service/state diagnostics/health dns/apply nft/apply singbox/dns_failover \
+  singbox/priority subscription/cache components/updates providers/zapret/runtime \
+  providers/zapret2/runtime providers/byedpi/runtime config/validator config/snapshots; do
   mkdir -p "$(dirname "$FAKE_LIB/$module")"
-  cat >"$FAKE_LIB/$module" <<UCODE
-let fs = require("fs");
-let log = fs.open(getenv("EVENTS"), "a");
-log.write("$module " + join(" ", ARGV) + "\n");
-log.close();
-if (ARGV[0] == "sing-box-process-conflict")
-    exit(int(getenv("FAKE_CONFLICT") || "0"));
-exit(ARGV[0] == "prokop-stably-running" || ARGV[0] == "prokop-running" || ARGV[0] == "has-managed-state" ? 1 : 0);
-UCODE
+  cat >"$FAKE_LIB/$module" <<'SH'
+#!/bin/sh
+echo "${0#"$PROKOP_TEST_MODULES"/} $*" >>"$EVENTS"
+case "$1" in
+    sing-box-process-conflict) exit "${FAKE_CONFLICT:-0}" ;;
+    prokop-stably-running|prokop-running|has-managed-state) exit 1 ;;
+esac
+exit 0
+SH
+  chmod +x "$FAKE_LIB/$module"
 done
+export PROKOP_TEST_MODULES="$FAKE_LIB"
 cat >"$WORK_DIR/bin/nft" <<'SH'
 #!/bin/sh
 printf 'nft %s\n' "$*" >>"$EVENTS"
@@ -65,7 +67,7 @@ SH
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s"\n' "$WORK_DIR/syslog" >"$WORK_DIR/bin/logger"
 printf '#!/bin/sh\nexit 0\n' >"$WORK_DIR/bin/ip"
 # `prokop start|stop` behind init.d: records the call; FAKE_START_FAILURE makes
-# the start fail with a not-retryable mark, as service/lifecycle.uc does.
+# the start fail with a not-retryable mark, as service/lifecycle does.
 cat >"$WORK_DIR/bin/prokop" <<'SH'
 #!/bin/sh
 printf 'prokop %s\n' "$*" >>"$EVENTS"
@@ -98,7 +100,8 @@ export PROKOP_UI_ACTION_TRACKED=1
 export TMP_SING_BOX_FOLDER="$WORK_DIR/singbox-tmp"
 : >"$WORK_DIR/prokop.config"
 
-INSTALL_HINT='Run the Prokop installer to migrate: wget -qO- https://asofwar.github.io/prokop/install.sh | sh'
+version="$(sed -n 's/^version = "\([^"]*\)".*/\1/p' "$ROOT_DIR/rust/Cargo.toml" | head -n1)"
+INSTALL_HINT="Run the Prokop installer to migrate: wget -qO- 'https://github.com/Asofwar/prokop/releases/download/$version/install.sh' | sh"
 
 reset_case() {
   rm -rf "$LEGACY_ROOT" "$RUN" "$WORK_DIR/tables"/*
@@ -120,18 +123,18 @@ legacy() {
 }
 
 lifecycle() {
-  env PROKOP_LIB="$FAKE_LIB" ucode -L "$REAL_LIB" "$REAL_LIB/service/lifecycle.uc" "$@" >"$WORK_DIR/out" 2>&1
+  env PROKOP_LIB="$FAKE_LIB" "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$REAL_LIB" "$@" >"$WORK_DIR/out" 2>&1
 }
 
 initd() {
-  env PROKOP_LIB="$FAKE_LIB" ucode -L "$REAL_LIB" "$REAL_LIB/service/initd.uc" "$@" >"$WORK_DIR/out" 2>&1
+  env PROKOP_LIB="$FAKE_LIB" "$PROKOP_RUST_CORE" router-v1 service/initd "$REAL_LIB" "$@" >"$WORK_DIR/out" 2>&1
 }
 
 # reload.lock (taken by the command-line lifecycle itself, LC-3) is no runtime.
-runtime_events() { grep -Ev '^service/state.uc (acquire|release)-runtime-dir-lock' "$EVENTS" || true; }
+runtime_events() { grep -Ev '^service/state (acquire|release)-runtime-dir-lock' "$EVENTS" || true; }
 
 refused_quietly() {
-  if runtime_events | grep -Eq '^service/state.uc|^dns/apply.uc|^nft/apply.uc|^prokop '; then
+  if runtime_events | grep -Eq '^service/state|^dns/apply|^nft/apply|^prokop '; then
     fail "$1 reached the runtime"
   fi
   [ ! -e "$RUN/start.explicit" ] || fail "$1 was recorded as an explicit start"
@@ -171,18 +174,18 @@ legacy stopped table
 FAKE_CONFLICT=1 lifecycle reload manual || true
 grep -Fq 'Refusing Prokop reload restart: Forkop is still active' "$WORK_DIR/syslog" ||
   fail "a reload must not start the runtime next to the old product"
-if grep -Eq '^service/state.uc (stop|start)-|^nft/apply.uc' "$EVENTS"; then fail "a refused reload restart changed the runtime"; fi
+if grep -Eq '^service/state (stop|start)-|^nft/apply' "$EVENTS"; then fail "a refused reload restart changed the runtime"; fi
 
 # 4. Installed but stopped old files alone do not block a start.
 reset_case
 legacy stopped
 lifecycle start || true
-grep -Fq 'service/state.uc sing-box-process-conflict' "$EVENTS" || fail "a start next to stopped old files must go on"
+grep -Fq 'service/state sing-box-process-conflict' "$EVENTS" || fail "a start next to stopped old files must go on"
 if grep -Fq 'Forkop is still active' "$WORK_DIR/syslog"; then fail "stopped old files must not block a start"; fi
 [ -e "$RUN/start.explicit" ] || fail "the start that went on must be recorded"
 reset_case
 lifecycle start || true
-grep -Fq 'service/state.uc sing-box-process-conflict' "$EVENTS" || fail "a start without the old product must go on"
+grep -Fq 'service/state sing-box-process-conflict' "$EVENTS" || fail "a start without the old product must go on"
 if grep -q '^nft list tables' "$EVENTS"; then fail "without any old traces nothing may be queried"; fi
 
 # 5. Prokop's stop with the old product running and no runtime of its own:
@@ -191,14 +194,14 @@ reset_case
 legacy running table
 lifecycle stop || fail "a stop next to the running old product failed"
 grep -Fq 'Prokop has no runtime to stop' "$WORK_DIR/syslog" || fail "the skipped stop must be logged"
-if runtime_events | grep -Eq '^service/state.uc|^dns/apply.uc|^nft/apply.uc|^singbox/|^providers/'; then
+if runtime_events | grep -Eq '^service/state|^dns/apply|^nft/apply|^singbox/|^providers/'; then
   fail "a stop next to the running old product touched shared state"
 fi
 reset_case
 legacy running table
 touch "$WORK_DIR/tables/ProkopTable"
 lifecycle stop || true
-grep -Fq 'dns/apply.uc restore' "$EVENTS" && grep -Eq '^service/state.uc stop-' "$EVENTS" ||
+grep -Fq 'dns/apply restore' "$EVENTS" && grep -Eq '^service/state stop-' "$EVENTS" ||
   fail "a stop of Prokop's own runtime must stop it"
 
 # 6. init.d: the start a package install makes is refused before it records

@@ -8,7 +8,7 @@ set -euo pipefail
 #     number, which it keeps replacing by 60 as before (a configuration that
 #     ran keeps running).
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -34,7 +34,7 @@ validate() {
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s/syslog"\n' "$WORK" >"$WORK/bin/logger"
   chmod +x "$WORK/bin/logger"
   : >"$WORK/syslog"
-  PATH="$WORK/bin:$PATH" PROKOP_LIB="$LIB" ucode -L "$LIB" "$LIB/config/validator.uc" validate-runtime-fixture "$WORK/fixture.json" '{}' >"$WORK/out" 2>&1
+  PATH="$WORK/bin:$PATH" PROKOP_LIB="$LIB" "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" validate-runtime-fixture "$WORK/fixture.json" '{}' >"$WORK/out" 2>&1
 }
 validate 300 || fail "a valid TTL was refused: $(cat "$WORK/out")"
 ! validate 99999999999 || fail "a TTL sing-box cannot take was accepted"

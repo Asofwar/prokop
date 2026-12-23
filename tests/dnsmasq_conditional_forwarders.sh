@@ -8,10 +8,10 @@ set -euo pipefail
 # stay next to sing-box, a restore puts the list back as it was, and a
 # router configured by an earlier release gets them back at the next start.
 #
-# dns/apply.uc runs for real on the UCI fixture.
+# dns/apply runs for real on the UCI fixture.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -32,7 +32,7 @@ export PROKOP_CONFIG_NAME=prokop SB_DNS_INBOUND_ADDRESS=127.0.0.42
 export PROKOP_UCI_STATE_FILE="$STATE" PROKOP_UCI_LOG_FILE="$WORK/uci.log"
 export PROKOP_DNSMASQ_CONFIG_FILE="$WORK/no-dhcp"
 
-dns_apply() { ucode -L "$LIB" "$LIB/dns/apply.uc" "$@" || fail "dns/apply.uc $* failed"; }
+dns_apply() { "$PROKOP_RUST_CORE" router-v1 dns/apply "$LIB" "$@" || fail "dns/apply $* failed"; }
 servers() { sed -n 's/^dhcp\.@dnsmasq\[0\]\.server=//p' "$STATE"; }
 conditional='/corp.example/10.0.0.1 /onion/127.0.0.1#9053'
 

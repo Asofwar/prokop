@@ -11,7 +11,7 @@ set -euo pipefail
 # has sources that do not wait, so the start does not lose them.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 W="$(mktemp -d)"
 trap 'rm -rf "$W"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; [ ! -s "$W/logger.log" ] || sed 's/^/  log: /' "$W/logger.log" >&2; exit 1; }
@@ -47,7 +47,7 @@ prepare() {
   env PATH="$W/bin:$PATH" PROKOP_LIB="$LIB" PROKOP_UCI_STATE_FILE="$W/uci.state" PROKOP_RUNTIME_STATE_DIR="$W/run" \
     TMP_SING_BOX_FOLDER="$W/tmp" TMP_SUBSCRIPTION_FOLDER="$W/tmp/subscriptions" \
     PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$W/subcache" TMPDIR="$W/tmp" \
-    ucode -L "$LIB" "$LIB/subscription/cache.uc" prepare-caches startup 0 0 >"$W/out" 2>"$W/err"
+    "$PROKOP_RUST_CORE" router-v1 subscription/cache "$LIB" prepare-caches startup 0 0 >"$W/out" 2>"$W/err"
 }
 
 # 1. Rule main has its own node: vpn waits for it.

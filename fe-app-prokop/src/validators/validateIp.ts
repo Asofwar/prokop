@@ -7,7 +7,7 @@ export function isIPv4(ip: string): boolean {
   return ipRegex.test(ip);
 }
 
-// The hextets themselves, as the router parses them (core/ip.uc), not the
+// The hextets themselves, as the router parses them (core/ip), not the
 // browser's URL parser, which takes 'fd00::1]?' or '::1]#junk' (FE-6).
 function ipv6PartsCount(parts: string[]): number {
   let count = 0;

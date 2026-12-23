@@ -3,20 +3,20 @@ set -euo pipefail
 
 # Whether the last Prokop runtime was stopped cleanly (UC-160).
 #
-# The lifecycle records it for dns/apply.uc, which skips dnsmasq work that is
+# The lifecycle records it for dns/apply, which skips dnsmasq work that is
 # already done. It is runtime state, not configuration: start and stop do not
 # write /etc/config/prokop for it (a flash write and a commit of the whole
 # package on every start and stop), a failure to record it fails neither of
 # them (a full or read-only overlay must not keep Prokop from starting), it
-# is written only when it changes, and dns/apply.uc reads the record, not the
+# is written only when it changes, and dns/apply reads the record, not the
 # shutdown_correctly option that older releases kept in the configuration.
 #
-# Part 1 runs the real dns/apply.uc on the UCI fixture. Part 2 runs the real
-# service/lifecycle.uc start and stop with every module they call replaced by
+# Part 1 runs the real dns/apply on the UCI fixture. Part 2 runs the real
+# service/lifecycle start and stop with every module they call replaced by
 # a double (as tests/stop_during_start.sh does).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -77,7 +77,7 @@ chmod 0755 "$WORK_DIR"/bin/*
 printf 'config dnsmasq\n' >"$PROKOP_DNSMASQ_CONFIG_FILE"
 : >"$PROKOP_CONFIG_FILE"
 
-# ---- 1. dns/apply.uc follows the runtime record ------------------------------
+# ---- 1. dns/apply follows the runtime record ------------------------------
 
 # dnsmasq already forwards to sing-box.
 complete_dhcp() {
@@ -106,7 +106,7 @@ record() {
 dns_apply() {
   : >"$EVENTS"
   : >"$PROKOP_UCI_LOG_FILE"
-  ucode -L "$LIB" "$LIB/dns/apply.uc" "$@" >/dev/null 2>&1
+  "$PROKOP_RUST_CORE" router-v1 dns/apply "$LIB" "$@" >/dev/null 2>&1
 }
 restarted() { grep -Fxq 'dnsmasq restart' "$EVENTS"; }
 
@@ -147,35 +147,27 @@ ok "restore ignores the shutdown_correctly option older releases kept in UCI"
 
 # ---- 2. lifecycle start and stop -----------------------------------------------
 
-# Every module start and stop call: records "<module> <mode>" and succeeds.
-# Locks go to the real service/state.uc.
-fake_module() {
-  mkdir -p "$(dirname "$FAKE_LIB/$1")"
-  cat >"$FAKE_LIB/$1" <<UC
-function q(value) { return "'" + replace("" + value, /'/g, "'\\\\''") + "'"; }
-let mode = "" + (ARGV[0] ?? "");
-let name = "$1";
-if (name == "service/state.uc" && index(mode, "runtime-dir-lock") >= 0) {
-    let command = "ucode -L " + q(getenv("TEST_LIB")) + " " + q(getenv("TEST_LIB") + "/service/state.uc");
-    for (let arg in ARGV)
-        command += " " + q(arg);
-    exit(system(command));
-}
-system("printf '%s\\\\n' " + q(name + " " + mode) + " >> " + q(getenv("EVENTS")));
-if (name == "service/state.uc" && (mode == "has-list-update-sources" || mode == "prokop-stably-running" ||
-    mode == "sing-box-process-conflict" || mode == "prokop-running"))
-    exit(1);
-exit(0);
-UC
-}
-for module in service/state.uc subscription/cache.uc config/validator.uc nft/apply.uc singbox/runtime.uc \
-  singbox/priority.uc singbox/dns_failover.uc singbox/ruleset_cache.uc components/updates.uc \
-  autotune/manager.uc providers/byedpi/runtime.uc providers/zapret/runtime.uc providers/zapret2/runtime.uc \
-  dns/apply.uc diagnostics/runtime.uc diagnostics/health.uc config/snapshots.uc core/packages.uc \
-  service/ui.uc service/reload.uc service/lifecycle.uc killswitch/runtime.uc; do
-  fake_module "$module"
-done
-
+cat >"$WORK_DIR/peer" <<'SH'
+#!/bin/sh
+case "$2 $4" in
+  'service/state '*runtime-dir-lock*) exec "$PROKOP_RUST_CORE" "$@" ;;
+  'dns/apply '*)
+    if [ -n "${TEST_REAL_DNS:-}" ]; then
+      printf 'dns/apply' >>"$EVENTS"
+      shift 3
+      printf ' %s' "$@" >>"$EVENTS"
+      printf '\n' >>"$EVENTS"
+      exec "$PROKOP_RUST_CORE" router-v1 dns/apply "$TEST_LIB" "$@"
+    fi ;;
+esac
+echo "$2 $4" >>"$EVENTS"
+case "$2 $4" in
+  'service/state wait-prokop-stable-start') [ -z "${TEST_FAIL_WAIT:-}" ] || exit 1 ;;
+  'service/state has-list-update-sources'|'service/state prokop-stably-running'|'service/state sing-box-process-conflict'|'service/state prokop-running') exit 1 ;;
+esac
+exit 0
+SH
+chmod +x "$WORK_DIR/peer"
 printf 'prokop.settings=settings\nprokop.settings.yacd_secret_key=0123456789abcdef\nprokop.settings.dont_touch_dhcp=0\n' \
   >"$WORK_DIR/uci.base"
 
@@ -184,7 +176,7 @@ lifecycle() {
   : >"$EVENTS"
   : >"$WORK_DIR/syslog"
   LIFECYCLE_STATUS=0
-  env PROKOP_LIB="$FAKE_LIB" ucode -L "$LIB" "$LIB/service/lifecycle.uc" "$1" >"$WORK_DIR/lifecycle.out" 2>&1 ||
+  env PROKOP_TEST_DRIVER="$WORK_DIR/peer" PROKOP_LIB="$FAKE_LIB" "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$LIB" "$1" >"$WORK_DIR/lifecycle.out" 2>&1 ||
     LIFECYCLE_STATUS=$?
   wait_until 20 no_fake_modules || fail "the background workers of $1 did not finish"
 }
@@ -197,25 +189,25 @@ mkdir "$PROKOP_UCI_LOG_FILE"
 UCI_LOG="/dev/null"
 lifecycle start
 [ "$LIFECYCLE_STATUS" = 0 ] || fail "start failed (status $LIFECYCLE_STATUS) while the configuration cannot be committed"
-grep -Fxq 'dns/apply.uc configure' "$EVENTS" || fail "the start did not configure dnsmasq"
+grep -Fxq 'dns/apply configure' "$EVENTS" || fail "the start did not configure dnsmasq"
 [ "$(cat "$RECORD" 2>/dev/null)" = 0 ] || fail "the start did not record a running Prokop"
 grep -q 'shutdown_correctly' "$PROKOP_UCI_STATE_FILE" && fail "the start wrote shutdown_correctly into the configuration"
 ok "start records the running runtime outside the configuration and succeeds on a read-only overlay"
 lifecycle stop
 [ "$LIFECYCLE_STATUS" = 0 ] || fail "stop failed (status $LIFECYCLE_STATUS) while the configuration cannot be committed"
-grep -Fxq 'dns/apply.uc restore' "$EVENTS" || fail "the stop did not restore dnsmasq"
-grep -Fxq 'dns/apply.uc failsafe-restore' "$EVENTS" && fail "a clean stop ran the DNS failsafe"
+grep -Fxq 'dns/apply restore' "$EVENTS" || fail "the stop did not restore dnsmasq"
+grep -Fxq 'dns/apply failsafe-restore' "$EVENTS" && fail "a clean stop ran the DNS failsafe"
 [ "$(cat "$RECORD" 2>/dev/null)" = 1 ] || fail "the stop did not record a clean stop"
 grep -q 'shutdown_correctly' "$PROKOP_UCI_STATE_FILE" && fail "the stop wrote shutdown_correctly into the configuration"
 ok "stop records the clean stop outside the configuration and succeeds on a read-only overlay"
 # br_netfilter's hooks go back at the stop, not at the start (D-19, UC-109).
-grep -Fxq 'nft/apply.uc restore-bridge-netfilter' "$EVENTS" || fail "the stop did not restore br_netfilter's hooks"
+grep -Fxq 'nft/apply restore-bridge-netfilter' "$EVENTS" || fail "the stop did not restore br_netfilter's hooks"
 lifecycle start
-grep -Fxq 'nft/apply.uc restore-bridge-netfilter' "$EVENTS" && fail "the start restored br_netfilter's hooks"
-grep -Fxq 'nft/apply.uc ensure-bridge-netfilter-disabled' "$EVENTS" || fail "the start did not turn br_netfilter's hooks off"
+grep -Fxq 'nft/apply restore-bridge-netfilter' "$EVENTS" && fail "the start restored br_netfilter's hooks"
+grep -Fxq 'nft/apply ensure-bridge-netfilter-disabled' "$EVENTS" || fail "the start did not turn br_netfilter's hooks off"
 lifecycle restart
-grep -Fxq 'nft/apply.uc ensure-bridge-netfilter-disabled' "$EVENTS" || fail "the restart did not start again"
-grep -Fxq 'nft/apply.uc restore-bridge-netfilter' "$EVENTS" && fail "lifecycle's restart put br_netfilter's hooks back between its stop and start"
+grep -Fxq 'nft/apply ensure-bridge-netfilter-disabled' "$EVENTS" || fail "the restart did not start again"
+grep -Fxq 'nft/apply restore-bridge-netfilter' "$EVENTS" && fail "lifecycle's restart put br_netfilter's hooks back between its stop and start"
 lifecycle stop
 # (/etc/init.d/prokop restart is a stop and a start: it puts them back and
 # turns them off again.)
@@ -255,7 +247,7 @@ lifecycle start
 grep -q 'Could not record' "$WORK_DIR/syslog" || fail "a record that cannot be written was not logged"
 lifecycle stop
 [ "$LIFECYCLE_STATUS" = 0 ] || fail "stop failed (status $LIFECYCLE_STATUS) because the record cannot be written"
-grep -Fxq 'dns/apply.uc failsafe-restore' "$EVENTS" && fail "a record that cannot be written ran the DNS failsafe"
+grep -Fxq 'dns/apply failsafe-restore' "$EVENTS" && fail "a record that cannot be written ran the DNS failsafe"
 rmdir "$RECORD"
 ok "a record that cannot be written fails neither start nor stop"
 
@@ -264,32 +256,21 @@ ok "a record that cannot be written fails neither start nor stop"
 rm -f "$RECORD"
 : >"$UCI_LOG"
 cp "$WORK_DIR/uci.base" "$PROKOP_UCI_STATE_FILE"
-fake_module_fail() {
-  sed -i 's|^exit(0);$|if (name + " " + mode == "service/state.uc wait-prokop-stable-start") exit(1);\nexit(0);|' \
-    "$FAKE_LIB/service/state.uc"
-}
-fake_module_fail
+export TEST_FAIL_WAIT=1
 lifecycle start
 [ "$LIFECYCLE_STATUS" != 0 ] || fail "a start whose verification failed reported success"
-grep -Fxq 'dns/apply.uc failsafe-restore' "$EVENTS" || fail "the failed start did not roll back dnsmasq"
+grep -Fxq 'dns/apply failsafe-restore' "$EVENTS" || fail "the failed start did not roll back dnsmasq"
 [ "$(cat "$RECORD" 2>/dev/null)" = 1 ] || fail "the cleaned-up start was not recorded as stopped cleanly"
 uci_flag_written && fail "the failed start wrote the configuration: $(cat "$UCI_LOG")"
 ok "a failed start is cleaned up and recorded as stopped, outside the configuration"
 
 # ---- 3. a dhcp change that cannot be saved (UC-024) ----------------------------
 
-# The real dns/apply.uc behind the lifecycle, on the UCI fixture, whose
+# The real dns/apply behind the lifecycle, on the UCI fixture, whose
 # commits fail while its log cannot be written (a full or read-only
 # overlay). The stop and the start then fail and run their DNS failsafe.
-cat >"$FAKE_LIB/dns/apply.uc" <<'UC'
-function q(value) { return "'" + replace("" + value, /'/g, "'\\''") + "'"; }
-system("printf '%s\\n' " + q("dns/apply.uc " + join(" ", ARGV)) + " >> " + q(getenv("EVENTS")));
-let command = "ucode -L " + q(getenv("TEST_LIB")) + " " + q(getenv("TEST_LIB") + "/dns/apply.uc");
-for (let arg in ARGV)
-    command += " " + q(arg);
-exit(system(command));
-UC
-sed -i 's|^if (name + " " + mode == "service/state.uc wait-prokop-stable-start") exit(1);$||' "$FAKE_LIB/service/state.uc"
+unset TEST_FAIL_WAIT
+export TEST_REAL_DNS=1
 rm -f "$PROKOP_UCI_LOG_FILE"
 mkdir "$PROKOP_UCI_LOG_FILE"
 
@@ -304,7 +285,7 @@ EOF
 printf '0\n' >"$RECORD"
 lifecycle stop
 [ "$LIFECYCLE_STATUS" != 0 ] || fail "a stop whose dnsmasq settings could not be saved reported success"
-grep -Fxq 'dns/apply.uc failsafe-restore' "$EVENTS" || fail "the failed stop did not run the DNS failsafe"
+grep -Fxq 'dns/apply failsafe-restore' "$EVENTS" || fail "the failed stop did not run the DNS failsafe"
 grep -Fxq 'dnsmasq restart' "$EVENTS" && fail "the stop restarted dnsmasq with settings that were not saved"
 grep -q 'Could not save the dnsmasq settings' "$WORK_DIR/syslog" || fail "the failed dhcp commit was not logged"
 ok "a stop whose dnsmasq settings cannot be saved fails and runs the DNS failsafe"
@@ -315,11 +296,11 @@ EOF
 printf '1\n' >"$RECORD"
 lifecycle start
 [ "$LIFECYCLE_STATUS" != 0 ] || fail "a start whose dnsmasq settings could not be saved reported success"
-grep -Fxq 'dns/apply.uc configure' "$EVENTS" || fail "the start did not configure dnsmasq"
-grep -Fxq 'dns/apply.uc failsafe-restore' "$EVENTS" || fail "the failed start did not run the DNS failsafe"
+grep -Fxq 'dns/apply configure' "$EVENTS" || fail "the start did not configure dnsmasq"
+grep -Fxq 'dns/apply failsafe-restore' "$EVENTS" || fail "the failed start did not run the DNS failsafe"
 # The failsafe finds the settings as they were (nothing of the configure was
 # saved) and may restart dnsmasq with them; the configure must not.
-sed '/^dns\/apply.uc failsafe-restore$/,$d' "$EVENTS" | grep -Fxq 'dnsmasq restart' &&
+sed '/^dns\/apply failsafe-restore$/,$d' "$EVENTS" | grep -Fxq 'dnsmasq restart' &&
   fail "the start restarted dnsmasq with settings that were not saved"
 grep -Fxq 'dhcp.@dnsmasq[0].server=1.1.1.1' "$PROKOP_UCI_STATE_FILE" && ! grep -q '127.0.0.42\|prokop_' "$PROKOP_UCI_STATE_FILE" ||
   fail "the failed start left Prokop settings in dnsmasq: $(cat "$PROKOP_UCI_STATE_FILE")"

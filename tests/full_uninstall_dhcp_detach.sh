@@ -24,7 +24,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SCRIPT="$ROOT_DIR/prokop/files/usr/lib/full-uninstall.sh"
+CORE=$(realpath "${PROKOP_RUST_CORE:-$ROOT_DIR/rust/target/release/prokop-core}")
 NAMESPACE=(unshare --user --map-root-user --mount --propagation private)
 
 namespaces() { printf '%s %s' "$(readlink /proc/self/ns/user)" "$(readlink /proc/self/ns/mnt)"; }
@@ -62,15 +62,16 @@ if [ -z "${host_user:-}" ] || [ "$own_user" = "$host_user" ] || [ "$own_mnt" = "
 fi
 # The checkout may itself be under /tmp, which the private /tmp hides: the
 # script and the wait helper are read before and copied into it.
-exec 3<"$SCRIPT" 4<"$ROOT_DIR/tests/helpers/wait.sh"
+exec 3<"$CORE" 4<"$ROOT_DIR/tests/helpers/wait.sh"
 mount -t tmpfs -o mode=1777 tmpfs /tmp || refuse "cannot mount a private /tmp"
 
 export TMPDIR=/tmp
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK:?}"' EXIT
 trap 'exit 1' HUP INT TERM
-SCRIPT="$WORK/full-uninstall.sh"
-cat <&3 >"$SCRIPT"
+CORE="$WORK/prokop-core"
+cat <&3 >"$CORE"
+chmod 0755 "$CORE"
 cat <&4 >"$WORK/wait.sh"
 exec 3<&- 4<&-
 # shellcheck source=tests/helpers/wait.sh
@@ -142,7 +143,7 @@ EOF
 
 remove_prokop() {
   PROKOP_UNINSTALL_ROOT="$ROOT" PROKOP_MIRROR_BASE_URL=https://mirror.51343.ru PATH="$ROOT/bin:$PATH" \
-    sh "$SCRIPT" start >"$ROOT/response" || fail "the removal did not start: $(cat "$ROOT/response")"
+    "$CORE" cli full_uninstall >"$ROOT/response" || fail "the removal did not start: $(cat "$ROOT/response")"
   wait_until 60 settled || fail "the removal did not finish"
   printf '%s\n' "$status" | grep -q '"state":"complete"' || fail "the removal failed: $status"
 }
@@ -192,21 +193,15 @@ detached
 # 3. Someone commits dhcp while the removal edits its copy: that change is
 #    kept, and the block list is detached all the same.
 fixture concurrent
-cat >"$ROOT/bin/uci" <<SH
-#!/bin/sh
-case " \$* " in
-  *" commit prokop_detach "*)
-    if [ ! -e "$ROOT/committed-meanwhile" ]; then
-      : >"$ROOT/committed-meanwhile"
-      sed "s/option domain 'lan'/option domain 'lan'\n\toption localuse '1'/" "$DHCP" >"$DHCP.someone"
-      mv "$DHCP.someone" "$DHCP"
-    fi ;;
-esac
-exec "$UCI" "\$@"
-SH
-chmod +x "$ROOT/bin/uci"
-remove_prokop
-[ -e "$ROOT/committed-meanwhile" ] || fail "the removal did not edit a copy of dhcp"
+# Hold the committed inode until the worker has staged its edit.
+exec 9<"$DHCP"
+flock -x 9
+PROKOP_UNINSTALL_ROOT="$ROOT" PATH="$ROOT/bin:$PATH" "$CORE" cli full_uninstall 9<&- >"$ROOT/response"
+wait_until 10 compgen -G "$ROOT/etc/config/.prokop-uci-*" >/dev/null || fail "no staged edit"
+sed "s/option domain 'lan'/option domain 'lan'\n\toption localuse '1'/" "$DHCP" >"$DHCP.someone"
+mv "$DHCP.someone" "$DHCP"
+exec 9<&-
+wait_until 20 settled || fail "timeout"
 detached
 has "	option localuse '1'" || fail "the removal overwrote what someone committed meanwhile"
 

@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The service/ui.uc directory locks (service-actions.lock and the sing-box
+# The service/ui directory locks (service-actions.lock and the sing-box
 # version cache lock) follow the runtime lock protocol of core/runtime_lock
 # (UC-011): the lock is published together with an owner.<pid>.<start ticks>
 # record, a dead owner or a reused pid leaves a stale lock that the next
 # caller reclaims, a lock still being set up is not taken, and a holder
-# releases only its own record. service/ui.uc is the real code.
+# releases only its own record. service/ui is the real code.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-UI_UC="$LIB/service/ui.uc"
+LIB="$ROOT_DIR/rust/src/router"
+UI_MODULE=service/ui
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -64,9 +64,9 @@ printf '#!/bin/sh\nexit 0\n' >"$WORK_DIR/bin/logger"
 printf '#!/bin/sh\nexit 1\n' >"$WORK_DIR/bin/nft"
 printf '#!/bin/sh\nexit 1\n' >"$WORK_DIR/bin/apk"
 printf '#!/bin/sh\nexit 0\n' >"$WORK_DIR/bin/opkg"
-# `sing-box version`, run by service/ui.uc while it holds the version cache
+# `sing-box version`, run by service/ui while it holds the version cache
 # lock: records the lock as it sees it and the record its caller (the first
-# ucode ancestor) should own, or, with PROBE_MODE=takeover, stands for
+# Rust ancestor) should own, or, with PROBE_MODE=takeover, stands for
 # another caller that took the lock over meanwhile.
 cat >"$WORK_DIR/sing-box" <<'SH'
 #!/bin/sh
@@ -80,7 +80,7 @@ start_ticks() {
 }
 caller=$PPID
 while [ "$caller" -gt 1 ]; do
-  case "$(readlink "/proc/$caller/exe")" in */ucode) break ;; esac
+  case "$(readlink "/proc/$caller/exe")" in "$(readlink -f "$PROKOP_RUST_CORE")") break ;; esac
   caller="$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$caller/status")"
 done
 lock="$PROKOP_UI_SING_BOX_VERSION_CACHE_LOCK_DIR"
@@ -122,7 +122,7 @@ b_ticks="$(start_ticks "$B")"
 begin() {
   local status=0
   rm -rf "$PROKOP_UI_SERVICE_ACTION_DIR"
-  ucode -L "$LIB" "$UI_UC" service-action-begin-if-idle restart ui >/dev/null 2>&1 || status=$?
+  "$PROKOP_RUST_CORE" router-v1 "$UI_MODULE" "$LIB" service-action-begin-if-idle restart ui >/dev/null 2>&1 || status=$?
   printf '%s\n' "$status"
 }
 set_lock() {
@@ -169,15 +169,15 @@ if [ ! -d "$SERVICE_LOCK" ] || [ -n "$(ls -A "$SERVICE_LOCK")" ]; then
 fi
 rm -rf "$SERVICE_LOCK"
 
-# 2. The version cache lock, seen while service/ui.uc holds it, names its
+# 2. The version cache lock, seen while service/ui holds it, names its
 #    holder by pid and start ticks; the holder's release leaves a lock that
 #    another caller took over meanwhile alone.
 capabilities() {
   rm -f "$PROKOP_UI_SING_BOX_VERSION_CACHE_FILE" "$PROBE_LOG"
-  ucode -L "$LIB" "$UI_UC" get-ui-capabilities >/dev/null
+  "$PROKOP_RUST_CORE" router-v1 "$UI_MODULE" "$LIB" get-ui-capabilities >/dev/null
 }
 capabilities
-[ -s "$PROBE_LOG" ] || fail "service/ui.uc did not probe sing-box under the version cache lock"
+[ -s "$PROBE_LOG" ] || fail "service/ui did not probe sing-box under the version cache lock"
 expected="$(sed -n 's/^expected //p' "$PROBE_LOG")"
 [ "$(sed -n 's/^held //p' "$PROBE_LOG")" = "$expected " ] ||
   fail "the held version cache lock is not published with its owner: $(cat "$PROBE_LOG")"
@@ -194,7 +194,7 @@ mkdir "$VERSION_LOCK"
 : >"$VERSION_LOCK/owner.$B.$b_ticks"
 touch -d '1 minute ago' "$VERSION_LOCK"
 capabilities
-[ ! -e "$PROBE_LOG" ] || fail "service/ui.uc probed sing-box next to a live version cache lock owner"
+[ ! -e "$PROBE_LOG" ] || fail "service/ui probed sing-box next to a live version cache lock owner"
 [ "$(ls -A "$VERSION_LOCK")" = "owner.$B.$b_ticks" ] || fail "the live version cache lock owner lost its lock"
 rm -rf "$VERSION_LOCK"
 

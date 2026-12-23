@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# R2 pin_guard (singbox/pin_guard.uc, after cergo666/netshift 28560be6): a
+# R2 pin_guard (singbox/pin_guard, after cergo666/netshift 28560be6): a
 # server chosen by hand in a rule's selector that stops answering stays
 # selected, and the rule silently stops working. With the rule's opt-in
 # option pin_guard, three failed checks in a row switch the selector to the
@@ -22,8 +22,8 @@ set -euo pipefail
 #  5. the dashboard metadata carries the record.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-GUARD_UC="$LIB/singbox/pin_guard.uc"
+LIB="$ROOT_DIR/rust/src/router"
+GUARD_MODULE=singbox/pin_guard
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
 W="$(mktemp -d)"
@@ -36,7 +36,6 @@ cleanup() {
 trap cleanup EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 
-[ -f "$GUARD_UC" ] || fail "there is no pin guard: a dead server chosen by hand stays selected (singbox/pin_guard.uc is missing)"
 
 # 1. Generation.
 links='"vless://00000000-0000-4000-8000-000000000001@alpha.example:443?encryption=none&security=tls&sni=alpha.example#Alpha",
@@ -56,9 +55,12 @@ JSON
 }
 generate() {
   mkdir -p "$W/$1-config.json.section-cache"
-  ucode -L "$LIB" "$LIB/singbox/generator.uc" generate-config-fixture "$W/$1.json" "$W/$1-config.json" 127.0.0.1 \
+  "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" generate-config-fixture "$W/$1.json" "$W/$1-config.json" 127.0.0.1 \
     >/dev/null 2>"$W/$1.log" || fail "$1 was not generated: $(cat "$W/$1.log")"
-  ucode -e 'let c = json(require("fs").readfile(ARGV[0])); print(sprintf("%J", c.pinGuard ?? null));' -- \
+  node -e '
+let c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+process.stdout.write([JSON.stringify(c.pinGuard ?? null)].join(""));
+' -- \
     "$W/$1-config.json.section-cache/proxy.json"
 }
 fixture on 1 1
@@ -67,24 +69,29 @@ fixture absent "" 1
 fixture nogroup 1 0
 guard="$(generate on)"
 printf '%s' "$guard" | grep -q '"selector": *"proxy-out"' || fail "the guard does not name the rule's selector: $guard"
-fallback="$(ucode -e 'print(json(ARGV[0]).fallback);' -- "$guard")"
+fallback="$(node -e 'process.stdout.write([JSON.parse(process.argv[1]).fallback].join(""));' -- "$guard")"
 case "$fallback" in proxy-*) ;; *) fail "the guard does not fall back to the rule's URLTest group: $guard" ;; esac
-ucode -e '
-  let c = json(require("fs").readfile(ARGV[0]));
-  let sel = null, ut = null;
-  for (let o in c.outbounds) { if (o.tag == "proxy-out") sel = o; if (o.tag == ARGV[1]) ut = o; }
-  exit(sel && ut && ut.type == "urltest" && index(sel.outbounds, ARGV[1]) >= 0 && json(ARGV[2]).url == ut.url ? 0 : 1);' -- \
+node -e '
+let c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+let sel = null,
+  ut = null;
+for (let o of c.outbounds) {
+  if (o.tag == "proxy-out") sel = o;
+  if (o.tag == process.argv[2]) ut = o;
+}
+process.exit(sel && ut && ut.type == "urltest" && sel.outbounds.indexOf(process.argv[2]) >= 0 && JSON.parse(process.argv[3]).url == ut.url ? 0 : 1);
+' -- \
   "$W/on-config.json" "$fallback" "$guard" || fail "the fallback is not the selector's URLTest group, or its test URL differs"
 [ "$(generate off)" = null ] || fail "pin_guard=0 still asks for the guard"
 [ "$(generate absent)" = null ] || fail "the guard is on by default"
 [ "$(generate nogroup)" = null ] || fail "a rule without a URLTest group asks for the guard"
 cmp -s "$W/on-config.json" "$W/off-config.json" || fail "the guard changes the sing-box configuration itself"
 for name in on off absent; do
-  ucode -L "$LIB" "$LIB/service/state.uc" reload-state-text-fixture "$W/$name.json" >"$W/state-$name" ||
+  "$PROKOP_RUST_CORE" router-v1 service/state "$LIB" reload-state-text-fixture "$W/$name.json" >"$W/state-$name" ||
     fail "no reload state for $name"
 done
 cmp -s "$W/state-off" "$W/state-absent" || fail "pin_guard=0 changed the signature of a rule that never had it"
-ucode -L "$LIB" "$LIB/service/reload.uc" plan-state-files "$W/state-off" "$W/state-on" 0 0 0 0 0 >"$W/plan"
+"$PROKOP_RUST_CORE" router-v1 service/reload "$LIB" plan-state-files "$W/state-off" "$W/state-on" 0 0 0 0 0 >"$W/plan"
 actual="$(awk -F'\t' '$2 == 1 && ($1 ~ /^(changed|needs)_/ || $1 == "has_work") { print $1 }' "$W/plan" | tr '\n' ' ')"
 [ "$actual" = "changed_sing_box needs_sing_box_reload has_work " ] ||
   fail "turning the guard on does not plan a sing-box reload (which restarts the workers) and nothing more: $actual"
@@ -94,41 +101,10 @@ actual="$(awk -F'\t' '$2 == 1 && ($1 ~ /^(changed|needs)_/ || $1 == "has_work") 
 #    passes) and writes a latency entry as sing-box does; autobump makes a
 #    URLTest group test the node on every read; api.down fails every call.
 mkdir -p "$W/run/section-cache" "$W/api"
-cat >"$W/clash.uc" <<'UC'
-let fs = require("fs");
-let dir = getenv("PIN_TEST_API");
-let args = slice(ARGV, 1);
-let log = fs.open(dir + "/calls", "a"); log.write(join(" ", args) + "\n"); log.close();
-if (fs.stat(dir + "/api.down") != null) exit(1);
-let p = json(fs.readfile(dir + "/proxies.json"));
-let n = int(trim(fs.readfile(dir + "/stamp") || "0"));
-function save() { fs.writefile(dir + "/proxies.json", sprintf("%J", p)); fs.writefile(dir + "/stamp", "" + n); }
-if (args[0] == "get_proxies") {
-  for (let tag in split(trim(fs.readfile(dir + "/autobump") || ""), " "))
-    if (tag != "") p.proxies[tag].history = [ { time: "t" + (++n), delay: 30 } ];
-  save();
-  print(sprintf("%J", p));
-  exit(0);
-}
-if (args[0] == "get_proxy_latency") {
-  let plan = split(trim(fs.readfile(dir + "/probe-plan") || ""), " ");
-  let result = plan[0] || "P";
-  fs.writefile(dir + "/probe-plan", join(" ", slice(plan, 1)));
-  if (result == "F") { p.proxies[args[1]].history = []; save(); exit(1); }
-  p.proxies[args[1]].history = [ { time: "t" + (++n), delay: 40 } ];
-  save();
-  print('{"delay":40}');
-  exit(0);
-}
-if (args[0] == "set_group_proxy") {
-  p.proxies[args[1]].now = args[2];
-  save();
-  exit(0);
-}
-exit(1);
-UC
+mkdir -p "$W/peers/diagnostics"
+ln -s "$ROOT_DIR/tests/helpers/clash_peer.js" "$W/peers/diagnostics/runtime"
 printf '{"section":"proxy","pinGuard":%s}\n' "$guard" >"$W/run/section-cache/proxy.json"
-export PROKOP_RUNTIME_STATE_DIR="$W/run" PROKOP_DIAGNOSTICS_UC="$W/clash.uc" PIN_TEST_API="$W/api" \
+export PROKOP_RUNTIME_STATE_DIR="$W/run" PROKOP_TEST_MODULES="$W/peers" PIN_TEST_API="$W/api" \
   PROKOP_PIN_GUARD_INTERVAL_MS=1 PROKOP_LIB="$LIB"
 EVENTS="$W/run/pin-guard.json"
 
@@ -145,8 +121,8 @@ JSON
   : >"$W/api/calls"
   rm -f "$W/api/probe-plan" "$W/api/autobump" "$W/api/api.down" "$W/api/stamp"
 }
-run() { PROKOP_PIN_GUARD_CYCLES="$1" ucode -L "$LIB" "$GUARD_UC" worker || fail "the worker failed"; }
-now() { ucode -e 'print(json(require("fs").readfile(ARGV[0])).proxies["proxy-out"].now);' -- "$W/api/proxies.json"; }
+run() { PROKOP_PIN_GUARD_CYCLES="$1" "$PROKOP_RUST_CORE" router-v1 "$GUARD_MODULE" "$LIB" worker || fail "the worker failed"; }
+now() { node -e 'process.stdout.write([JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).proxies["proxy-out"].now].join(""));' -- "$W/api/proxies.json"; }
 count() { grep -c "^$1" "$W/api/calls" || true; }
 
 # 2a. A dead server: two failures are not enough, the third switches.
@@ -164,9 +140,10 @@ grep -qx "set_group_proxy proxy-out $fallback auto" "$W/api/calls" ||
   fail "the switch is not marked auto, so it would replace the saved choice: $(grep set_group "$W/api/calls")"
 [ "$(count get_proxy_latency)" = 3 ] || fail "one delay test per check expected: $(count get_proxy_latency)"
 grep -q 'get_proxy_latency node-a 5000 https\?://' "$W/api/calls" || fail "the test does not use the group's URL"
-ucode -e '
-  let e = json(require("fs").readfile(ARGV[0]))["proxy-out"];
-  exit(e.section == "proxy" && e.from == "node-a" && e.to == ARGV[1] && e.time > 0 ? 0 : 1);' -- "$EVENTS" "$fallback" ||
+node -e '
+let e = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))["proxy-out"];
+process.exit(e.section == "proxy" && e.from == "node-a" && e.to == process.argv[2] && e.time > 0 ? 0 : 1);
+' -- "$EVENTS" "$fallback" ||
   fail "the switch was not recorded: $(cat "$EVENTS" 2>&1)"
 
 # 2b. The record stays while the selector is where the guard put it, the
@@ -218,24 +195,24 @@ run 4
 api "$fallback"
 export PROKOP_PIN_GUARD_INTERVAL_MS=60000
 cp "$W/events.saved" "$EVENTS"
-ucode -L "$LIB" "$LIB/singbox/priority.uc" start-runtime || fail "the Priority start failed"
+"$PROKOP_RUST_CORE" router-v1 singbox/priority "$LIB" start-runtime || fail "the Priority start failed"
 pid="$(head -n1 "$W/run/pin-guard.pid" 2>/dev/null || true)"
 [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || fail "the pin guard did not start with the Priority worker"
 [ -e "$EVENTS" ] || fail "a start dropped the record of a rule that still has the guard"
-ucode -L "$LIB" "$LIB/singbox/priority.uc" stop-runtime
+"$PROKOP_RUST_CORE" router-v1 singbox/priority "$LIB" stop-runtime
 for _ in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
 ! kill -0 "$pid" 2>/dev/null || fail "the pin guard did not stop with the Priority worker"
 [ ! -e "$W/run/pin-guard.pid" ] || fail "the pid file stayed"
 [ -e "$EVENTS" ] || fail "a stop dropped the record the stop capture needs"
 printf '{"section":"proxy"}\n' >"$W/run/section-cache/proxy.json"
-ucode -L "$LIB" "$LIB/singbox/priority.uc" start-runtime || fail "the Priority start failed without guards"
+"$PROKOP_RUST_CORE" router-v1 singbox/priority "$LIB" start-runtime || fail "the Priority start failed without guards"
 [ ! -e "$W/run/pin-guard.pid" ] || fail "a pin guard started without a rule asking for it"
 [ ! -e "$EVENTS" ] || fail "the record of a rule without the guard stayed"
-ucode -L "$LIB" "$LIB/singbox/priority.uc" stop-runtime
+"$PROKOP_RUST_CORE" router-v1 singbox/priority "$LIB" stop-runtime
 
 # 4. The stop capture: the selector the guard switched keeps the server the
 #    user chose as the saved choice; any other selection is kept as before.
-unset PROKOP_DIAGNOSTICS_UC
+unset PROKOP_TEST_MODULES
 mkdir -p "$W/bin" "$W/etc"
 cat >"$W/bin/curl" <<'SH'
 #!/bin/sh
@@ -248,8 +225,8 @@ CHOICES="$W/etc/selector-choices.json"
 capture() {
   printf '{"proxy-out":"node-a"}\n' >"$CHOICES"
   PATH="$W/bin:$PATH" PROKOP_UCI_STATE_FILE="$W/uci-state" PROKOP_SELECTOR_CHOICES_FILE="$CHOICES" \
-    ucode -L "$LIB" "$LIB/service/lifecycle.uc" selector-capture-fixture >/dev/null 2>&1
-  ucode -e 'print(json(require("fs").readfile(ARGV[0]))["proxy-out"]);' -- "$CHOICES"
+    "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$LIB" selector-capture-fixture >/dev/null 2>&1
+  node -e 'process.stdout.write([JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))["proxy-out"]].join(""));' -- "$CHOICES"
 }
 api "$fallback"
 rm -rf "$W/run/section-cache"
@@ -261,11 +238,12 @@ rm -f "$EVENTS"
 # 5. The dashboard reads the record (read-only, no secrets: tags and a time).
 cp "$W/events.saved" "$EVENTS"
 PATH="$W/bin:$PATH" PROKOP_UCI_STATE_FILE="$W/uci-state" \
-  ucode -L "$LIB" "$LIB/diagnostics/runtime.uc" get-dashboard-runtime-metadata >"$W/meta.json" ||
+  "$PROKOP_RUST_CORE" router-v1 diagnostics/runtime "$LIB" get-dashboard-runtime-metadata >"$W/meta.json" ||
   fail "no dashboard metadata"
-ucode -e '
-  let e = json(require("fs").readfile(ARGV[0])).pinGuardEvents["proxy-out"];
-  exit(e && e.from == "node-a" && e.to == ARGV[1] && e.time > 0 ? 0 : 1);' -- "$W/meta.json" "$fallback" ||
+node -e '
+let e = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).pinGuardEvents["proxy-out"];
+process.exit(e && e.from == "node-a" && e.to == process.argv[2] && e.time > 0 ? 0 : 1);
+' -- "$W/meta.json" "$fallback" ||
   fail "the dashboard metadata does not carry the switch: $(cat "$W/meta.json")"
 
 printf 'pin_guard: OK\n'

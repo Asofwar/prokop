@@ -1,6 +1,6 @@
 "use strict";
 
-// The shared /proc/<pid>/stat parser of core/process_identity.uc (UC-158).
+// The shared /proc/<pid>/stat parser of core/process_identity (UC-158).
 // The command name (field 2) is the only field that may contain spaces and
 // parentheses: prctl and the executable name set it freely, up to 15 bytes.
 // It therefore ends at the last ") " of the line, never the first. For
@@ -10,7 +10,7 @@
 // Usage: proc_stat.js <prokop lib>
 
 const assert = require("node:assert/strict");
-const { Rng, seedFrom, casesFrom, ucodeBatch, forAll, exercised } = require("./scaffold");
+const { Rng, seedFrom, casesFrom, nativeBatch, forAll, exercised } = require("./scaffold");
 
 const [lib] = process.argv.slice(2);
 const seed = seedFrom(1580001);
@@ -42,15 +42,10 @@ for (const c of cases) {
   c.text = statLine(c);
 }
 
-const out = ucodeBatch(lib, `
-let identity = require("core.process_identity");
-function evaluate(input) {
-    return { fields: identity.stat_fields(input.text) };
-}
-`, cases);
+const out = nativeBatch(lib, "stat", cases.map(c => c.text));
 
 forAll("stat_fields reads the fields after the last \") \"", seed, cases, (c, i) => {
-  const fields = out[i].fields;
+  const fields = out[i];
   assert(Array.isArray(fields), "a stat line has fields");
   assert.equal(fields[0], c.state, "state");
   assert.equal(fields[1], String(c.ppid), "parent pid");
@@ -61,12 +56,7 @@ exercised("command names with \") \"", cases.filter((c) => c.name.includes(") ")
 exercised("command names with spaces", cases.filter((c) => c.name.includes(" ")).length, 40);
 
 // Lines without a command name are not parsed.
-const [bad] = ucodeBatch(lib, `
-let identity = require("core.process_identity");
-function evaluate(input) {
-    return map(input, (text) => identity.stat_fields(text));
-}
-`, [["", "123", "123 sleep S 1 2", null]]);
+const bad = nativeBatch(lib, "stat", ["", "123", "123 sleep S 1 2", null]);
 assert.deepEqual(bad, [null, null, null, null], "lines without a command name");
 
 console.log(`proc stat parser properties passed (${cases.length} cases, seed ${seed})`);

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # A service reload from the UI is reported as done only when it ran (UC-061).
 #
-# service/ui.uc runs `init.d reload` for the job of a UI reload (the URLTest
+# service/ui runs `init.d reload` for the job of a UI reload (the URLTest
 # settings save on the dashboard asks for one) and for the reload that
 # applies a queued request after a service action. While another operation
 # holds reload.lock (a list or subscription update, a start, another reload)
-# service/initd.uc only queues the request and init.d exits 0: the job said
+# service/initd only queues the request and init.d exits 0: the job said
 # "Service reload completed" for a reload that had not run, and, as a
 # success, applied the queued request at once in a job of its own, which was
 # queued again. After an explicit stop init.d skips the reload: the job said
@@ -21,7 +21,7 @@
 # request itself once the lock is free, or it would wait for an unrelated
 # later reload.
 #
-# service/ui.uc, service/initd.uc, service/state.uc and the init.d script
+# service/ui, service/initd, service/state and the init.d script
 # are real; init.d runs behind an rc.common stand-in that holds fd 1000 like
 # procd.sh, and `prokop reload` only records that it ran.
 set -euo pipefail
@@ -31,7 +31,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$ROOT_DIR/tests/helpers/wait.sh"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 REAL_INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
 WORK_DIR="$(mktemp -d)"
 
@@ -148,7 +148,7 @@ initscript="$REAL_INITD"
 # shellcheck disable=SC1090
 . "$REAL_INITD"
 PROKOP_LIB="$TEST_LIB"
-PROKOP_INITD_UC="$TEST_LIB/service/initd.uc"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 case "$action" in
   reload) reload_service "$@" ;;
   *) exit 64 ;;
@@ -156,11 +156,14 @@ esac
 SH
 chmod +x "$WORK_DIR/bin/"* "$WORK_DIR/rc"
 
-ui() { ucode -L "$LIB" "$LIB/service/ui.uc" "$@"; }
+ui() { "$PROKOP_RUST_CORE" router-v1 service/ui "$LIB" "$@"; }
 
 # job_state JOB: "running=<bool> success=<bool> outcome=<token> message=<text>"
 job_state() {
-  ucode -e 'let s = json(require("fs").readfile(ARGV[0])); print(sprintf("running=%s success=%s outcome=%s message=%s\n", s.running, s.success, s.outcome ?? "", s.message));' \
+  node -e '
+let s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+process.stdout.write([require("node:util").format("running=%s success=%s outcome=%s message=%s\n", s.running, s.success, s.outcome ?? "", s.message)].join(""));
+' -- \
     "$PROKOP_UI_SERVICE_ACTION_DIR/$1.json"
 }
 
@@ -208,7 +211,7 @@ reset_case() {
 ui_reload() {
   local job
   job="$(ui service-action-begin-if-idle reload "${2:-ui}")" || fail "the reload job was not opened"
-  timeout -s KILL 60 ucode -L "$LIB" "$LIB/service/ui.uc" service-action-worker \
+  timeout -s KILL 60 "$PROKOP_RUST_CORE" router-v1 service/ui "$LIB" service-action-worker \
     "$PROKOP_UI_SERVICE_ACTION_DIR/$job.json" reload "$job" "$1" >/dev/null 2>&1 ||
     fail "the reload job worker did not finish in time"
   printf '%s\n' "$job"
@@ -276,14 +279,14 @@ for variant in drain release; do
   hold_lock
   : >"$WORK_DIR/init.hold"
   job="$(ui service-action-begin-if-idle reload ui)" || fail "$variant: the reload job was not opened"
-  timeout -s KILL 60 ucode -L "$LIB" "$LIB/service/ui.uc" service-action-worker \
+  timeout -s KILL 60 "$PROKOP_RUST_CORE" router-v1 service/ui "$LIB" service-action-worker \
     "$PROKOP_UI_SERVICE_ACTION_DIR/$job.json" reload "$job" "" >/dev/null 2>&1 &
   worker=$!
   wait_until 20 test -e "$WORK_DIR/init.held" || fail "$variant: init.d of the UI reload did not return"
   [ -e "$PROKOP_PENDING_RELOAD_FILE" ] || fail "$variant: init.d did not queue the UI reload"
   release_lock
   if [ "$variant" = drain ]; then
-    ucode -L "$LIB" "$LIB/service/state.uc" run-pending-reload-if-requested \
+    "$PROKOP_RUST_CORE" router-v1 service/state "$LIB" run-pending-reload-if-requested \
       "$PROKOP_PENDING_RELOAD_FILE" "$PROKOP_SERVICE_INIT" || fail "drain: the holder's drain failed"
     [ -e "$PROKOP_PENDING_RELOAD_FILE" ] ||
       fail "drain: the holder's drain did not leave the request to the running UI job"

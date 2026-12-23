@@ -4,13 +4,12 @@ set -euo pipefail
 # autotune_groups resolves every target in one process while the page waits
 # for it (45s RPC timeout, a read-only session can call it and the page asks
 # again every two minutes). Each target may spend the budget of one pass in
-# sing-box list questions (routing/resolve.uc), so the call limits the whole
+# sing-box list questions (routing/resolve), so the call limits the whole
 # process: past the limit, lists are undecidable and the remaining targets
 # are outside the groups instead of keeping the page waiting (UC-220).
 # PROKOP_AUTOTUNE_GROUPS_LIST_SECONDS stands in for the limit here.
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB=/usr/lib/prokop
 WORK="$(mktemp -d)"
 cleanup() {
   pkill -KILL -f -- "$WORK/" 2>/dev/null || true
@@ -32,7 +31,7 @@ mkdir -p "$WORK/config" "$WORK/uci-save" "$WORK/tmp"
 
 cat >"$WORK/sing-box" <<EOF
 #!/bin/sh
-exec ucode -- "$ROOT_DIR/tests/helpers/sing_box_rule_set_stub.uc" "\$@"
+exec "$PROKOP_RUST_CORE" router-v1 tests/fixtures /usr/lib/prokop sing-box "\$@"
 EOF
 chmod +x "$WORK/sing-box"
 export PROKOP_RULESET_MATCH_BIN="$WORK/sing-box"
@@ -75,19 +74,17 @@ JSON
 groups() { # -> groups.json, prints the seconds it took
   local start=$SECONDS
   : >"$WORK/calls"
-  timeout 60 ucode -L "$LIB" "$LIB/autotune/manager.uc" groups >"$WORK/groups.json" || fail "groups failed"
+  timeout 60 "$PROKOP_RUST_CORE" router-v1 autotune/manager "$LIB" groups >"$WORK/groups.json" || fail "groups failed"
   echo $((SECONDS - start))
 }
 summary() {
-  ucode -e 'let g = json(require("fs").readfile(ARGV[0]));
-    let o = {}; for (let x in g.outside) o[x.id] = x.detail;
-    print(join(",", (g.groups.youtube || { targets: [] }).targets), " ", sprintf("%J", o), "\n");' "$WORK/groups.json"
+  jq -r '[(.groups.youtube.targets // [] | join(",")), (.outside | map({key:.id, value:.detail}) | from_entries | tojson)] | join(" ")' "$WORK/groups.json"
 }
 asked() { grep -c '^rule-set match ' "$WORK/calls" || true; }
 
 # Fast answers: every target is asked once and decided.
 groups >/dev/null
-[ "$(summary)" = 't1,t2,t3,t4 { }' ] || fail "fast lists: got $(summary)"
+[ "$(summary)" = 't1,t2,t3,t4 {}' ] || fail "fast lists: got $(summary)"
 [ "$(asked)" = 4 ] || fail "fast lists: asked $(asked) times"
 
 # The list hangs for the second target. A budget of 30s per target, the
@@ -96,7 +93,7 @@ groups >/dev/null
 # outside as undecidable and the call ends in time.
 took="$(RULESET_STUB_HANG=m.youtube.com PROKOP_RULESET_MATCH_BUDGET=30 PROKOP_AUTOTUNE_GROUPS_LIST_SECONDS=4 groups)"
 [ "$(asked)" = 2 ] || fail "limited: asked $(asked) times"
-[ "$(summary)" = 't1 { "t2": "undecidable_matcher", "t3": "undecidable_matcher", "t4": "undecidable_matcher" }' ] ||
+[ "$(summary)" = 't1 {"t2":"undecidable_matcher","t3":"undecidable_matcher","t4":"undecidable_matcher"}' ] ||
   fail "limited: got $(summary)"
 [ "$took" -le 8 ] || fail "limited: groups took ${took}s"
 if pgrep -f -- "$WORK/other.json" >/dev/null; then fail "limited: the hung sing-box was left running"; fi

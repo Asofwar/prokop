@@ -31,14 +31,15 @@ decision() { json_get "$WORK/$1.json" groups.youtube.decision; }
 history_kinds() { if [ -e "$PROKOP_HISTORY_FILE" ]; then node -e 'console.log(require("fs").readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse).filter(e=>e.kind=="autotune_apply").map(e=>e.status).join(","))' "$PROKOP_HISTORY_FILE"; fi; }
 
 # ---- pure decision and outcome matrix --------------------------------------
-cat >"$WORK/pure.uc" <<'UC'
-let a = require("autotune.autoapply");
+node - "$ROOT_DIR/tests/helpers/property/scaffold.js" "$LIB" <<'NODE'
+const { nativeBatch } = require(process.argv[2]);
+const one = (mode, input) => nativeBatch(process.argv[3], mode, [input])[0];
 let policy = { mode: "auto", apply_min_confidence: "high", max_applies_per_day: 1 };
 let ok = { status: "recommendation", candidate: "fake", confidence: "high" };
 let base = { policy, trigger: "schedule", group: { ready: true, ready_auto: true }, result: ok, custom: false, applies: [], now: 100000, cooldown_until: null };
-let d = (over) => a.decide({ ...base, ...over }).reason;
-print(sprintf("%J\n", {
-  ok: a.decide(base),
+const d = over => one("decision", { ...base, ...over }).reason;
+const p = {
+  ok: one("decision", base),
   recommend: d({ policy: { ...policy, mode: "recommend" } }),
   manual: d({ trigger: "manual" }),
   unconfirmed: d({ group: { ready: false } }),
@@ -54,16 +55,12 @@ print(sprintf("%J\n", {
   limit: d({ applies: [ { at: 99000, counted: true } ] }),
   limit_old: d({ applies: [ { at: 100000 - 86400, counted: true } ] }),
   limit_uncounted: d({ applies: [ { at: 99000, counted: false } ] }),
-  outcomes: map([ { status: "applied" }, { status: "rolled_back" }, { status: "no_change_required" }, { status: "stale" },
+  outcomes: nativeBatch(process.argv[3], "outcome", [ { status: "applied" }, { status: "rolled_back" }, { status: "no_change_required" }, { status: "stale" },
     { status: "busy" }, { status: "failed" }, { status: "needs_attention" }, null,
     { status: "rolled_back", reason: "verification_network_unavailable" },
-    { status: "rolled_back", reason: "verification_clock_problem" } ], (r) => a.outcome(r))
-}));
-UC
-ucode -L "$LIB" "$WORK/pure.uc" >"$WORK/pure.json"
-node - "$WORK/pure.json" <<'NODE'
-const assert = require('node:assert/strict');
-const p = require(process.argv[2]);
+    { status: "rolled_back", reason: "verification_clock_problem" } ])
+};
+const assert = require("node:assert/strict");
 assert.deepEqual(p.ok, { apply: true, reason: null });
 assert.equal(p.manual_only, 'not_confirmed', 'manual confirmations never allow an automatic apply (D-11a)');
 assert.equal(p.not_applicable, 'plan_not_applicable:tcp443_profile_shared');
@@ -123,7 +120,7 @@ scheduled_youtube applied
 [ "$(json_get "$WORK/applied.json" applied.status)" = '"applied"' ] || fail "apply: $(cat "$WORK/applied.json")"
 grep -Fxq 'plan www.youtube.com fake 192.0.2.53' "$WORK/tune/apply.log" || fail "plan from the representative's tune of this run: $(cat "$WORK/tune/apply.log")"
 # Observed: its candidate becomes last-known-working only when the
-# observation passes (autotune/apply.uc confirm).
+# observation passes (autotune/apply confirm).
 grep -Fxq 'apply youtube fake 192.0.2.53 observed' "$WORK/tune/apply.log" || fail "observed apply of that plan: $(cat "$WORK/tune/apply.log")"
 [ "$(json_get "$PROKOP_AUTOTUNE_STATE_FILE" applies.0.counted)" = true ] || fail "the apply counts"
 [ "$(json_get "$PROKOP_AUTOTUNE_STATE_FILE" groups.youtube.pending)" = null ] || fail "confirmations start over"
@@ -220,7 +217,7 @@ manager policy-set max_applies_per_day 3 >/dev/null
 # ---- the mode switched off during the run --------------------------------------
 before="$(applies)"
 confirm_youtube
-printf '%s\n' "ucode -L '$LIB' '$LIB/autotune/manager.uc' policy-set mode recommend >/dev/null" >"$WORK/tune/i.ytimg.com.hook"
+printf '%s\n' "'$PROKOP_RUST_CORE' router-v1 autotune/manager '$LIB' policy-set mode recommend >/dev/null" >"$WORK/tune/i.ytimg.com.hook"
 scheduled_youtube mode-changed
 [ "$(json_get "$WORK/mode-changed.json" applied.reason)" = '"mode_changed"' ] || fail "mode changed: $(cat "$WORK/mode-changed.json")"
 [ "$(applies)" = "$before" ] || fail "no apply after the mode was switched off"

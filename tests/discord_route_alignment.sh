@@ -10,7 +10,7 @@ set -euo pipefail
 # (or sing-box on PATH) the configuration passes "sing-box check".
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -30,7 +30,7 @@ generate() {
   ]
 }
 JSON
-  ucode -L "$LIB" "$LIB/singbox/generator.uc" generate-config-fixture \
+  "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" generate-config-fixture \
     "$WORK/$name.json" "$WORK/$name.config.json" 192.0.2.1 0 1 '' 1.12.0 >"$WORK/$name.log" 2>&1 ||
     fail "generator failed for $name: $(cat "$WORK/$name.log")"
 }
@@ -38,7 +38,7 @@ generate proxy connection discord
 generate block block discord
 generate other connection telegram
 
-ucode -L "$LIB" -e 'let ip = require("core.ip"); print(sprintf("%J", { cidrs: ip.CLOUDFLARE_SHARED_CIDRS, ports: ip.DISCORD_VOICE_PORTS_NFT }));' >"$WORK/constants.json"
+jq '{cidrs:.,ports:"5000-5020,3478,19294-19344,50000-65535"}' "$LIB/schema/networks.json" >"$WORK/constants.json"
 
 node - "$WORK/constants.json" "$WORK/proxy.config.json" "$WORK/block.config.json" "$WORK/other.config.json" <<'NODE'
 const assert = require('node:assert/strict');

@@ -8,11 +8,11 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-MIGRATION="$PROKOP_LIB/config/migration.uc"
+export PROKOP_LIB="$ROOT_DIR/rust/src/router"
+MIGRATION=config/migration
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
-# Forkop's package is gone (core/legacy_forkop.uc), as after the installer's
+# Forkop's package is gone (core/legacy_forkop), as after the installer's
 # point of no return.
 export PROKOP_LEGACY_FORKOP_ROOT="$WORK_DIR/no-forkop"
 
@@ -56,7 +56,7 @@ cat >"$WORK_DIR/fixture.json" <<'JSON'
   ]
 }
 JSON
-PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$MIGRATION" migrate-fixture "$WORK_DIR/fixture.json" \
+"$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate-fixture "$WORK_DIR/fixture.json" \
   >"$WORK_DIR/out.json" || fail "migrate-fixture failed"
 
 node - "$WORK_DIR/out.json" <<'NODE' || fail "state path migration (model)"
@@ -88,13 +88,13 @@ fs.writeFileSync(process.argv[2] + '.config', JSON.stringify(config));
 NODE
 
 # Once recorded, the migration never runs again.
-PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$MIGRATION" migrate-fixture "$WORK_DIR/out.json.config" \
+"$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate-fixture "$WORK_DIR/out.json.config" \
   >"$WORK_DIR/again.json" || fail "the second migrate-fixture failed"
 node -e 'const out = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
   if (out.changed) { console.error("a migrated configuration changed again"); process.exit(1); }' "$WORK_DIR/again.json" ||
   fail "state path migration must be idempotent"
 
-# --- the router (migrate, through core/uci.uc) ----------------------------------
+# --- the router (migrate, through core/uci) ----------------------------------
 STATE="$WORK_DIR/uci.state"
 cat >"$STATE" <<'EOF_UCI'
 prokop.settings=settings
@@ -120,7 +120,7 @@ migrate() {
   PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/run" \
   PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK_DIR/subscription-cache" \
   PROKOP_INTERNAL_CONFIG_TRIGGER_GUARD="$WORK_DIR/internal-config-change" \
-    ucode -L "$PROKOP_LIB" "$MIGRATION" migrate
+    "$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate
 }
 migrate || fail "migrate failed"
 

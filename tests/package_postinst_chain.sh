@@ -1,35 +1,12 @@
 #!/usr/bin/env bash
-# The install and upgrade scripts of the backend package as build.sh writes
-# them: the ipk's postinst and the apk's post-install and post-upgrade.
-#
-# UC-026: they ran the configuration migration, then mirror-migration.sh,
-# then `prokop package_postinst`, and stopped at the first that failed. The
-# mirror script needs its mirror on every upgrade (the platform index, on
-# apk the key): an unreachable mirror, or one that does not list this
-# platform yet, ended the script before package_postinst, the only step
-# that starts again a Prokop that the upgrade stopped. Prokop stayed down
-# and the package manager reported a broken package.
-#
-# Now the mirror step is best effort (the dependency mirror is opt-in; a
-# mirror problem only warns and leaves the feeds as they were), package_postinst always runs, and the script ends with the first
-# failure of the migration and package_postinst. package_postinst starts
-# Prokop only on a configuration that the migrations of this release have
-# migrated: when the migration could not be saved (a read-only overlay) it
-# runs, refuses the start, records it and fails (fail closed).
-#
-# UC-077: a missing or empty /etc/config/prokop came back from the packaged
-# defaults only in package_postinst, after the migrations that fail without
-# it. Now it comes back first.
-#
-# The real service/package.uc, service/initd.uc, config/migration.uc and
-# mirror-migration.sh run behind the real CLI; the init script, the package
-# managers, curl and logger are stubs, UCI is a state file.
+# Check the installed postinst chain for IPK, APK and SDK builds.
+# The package must finish restoring services even if the mirror is offline.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-CLI="$ROOT_DIR/prokop/files/usr/bin/prokop"
-MIRROR="$ROOT_DIR/prokop/files/usr/share/prokop/mirror-migration.sh"
+LIB="$ROOT_DIR/rust/src/router"
+SDK_MAKEFILE="$ROOT_DIR/prokop/Makefile"
+MIGRATED_HELPER="$ROOT_DIR/tests/helpers/migrated_config.sh"
 BUILD_SCRIPT="$ROOT_DIR/build.sh"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR:?}"' EXIT
@@ -37,7 +14,7 @@ trap 'exit 1' HUP INT TERM
 # shellcheck source=tests/helpers/build_recipe.sh
 . "$ROOT_DIR/tests/helpers/build_recipe.sh"
 # shellcheck source=tests/helpers/migrated_config.sh
-. "$ROOT_DIR/tests/helpers/migrated_config.sh"
+. "$MIGRATED_HELPER"
 
 EVENTS="$WORK_DIR/events"
 fail() {
@@ -48,24 +25,7 @@ fail() {
 }
 
 build_recipe_scripts "$BUILD_SCRIPT" "$WORK_DIR/scripts" || fail "could not write build.sh's package scripts"
-
-# A library with a migration whose outcome a case sets; every other mode is
-# the real config/migration.uc.
-STUB_LIB="$WORK_DIR/stub-lib"
-cp -a "$LIB" "$STUB_LIB"
-cat >"$STUB_LIB/config/migration.uc" <<UC
-let fs = require("fs");
-if (ARGV[0] != "migrate")
-    exit(system([ "ucode", "-L", "$LIB", "$LIB/config/migration.uc", ...ARGV ]));
-let config = fs.readfile(getenv("PROKOP_CONFIG_PATH"));
-let present = config != null && trim(config) != "";
-system("printf 'migrate config=%s\\\\n' " + (present ? "present" : "missing") + " >>'" + getenv("EVENTS") + "'");
-// The migrations need the configuration: without it they fail.
-if (getenv("MIGRATE_NEEDS_CONFIG") == "1" && !present)
-    exit(1);
-exit(int(getenv("MIGRATE_STATUS") || "0"));
-UC
-
+STUB_LIB="$WORK_DIR/stubs"
 mkdir -p "$WORK_DIR/bin" "$WORK_DIR/mroot/etc/opkg" "$WORK_DIR/defaults" "$WORK_DIR/tmp"
 export EVENTS
 export PATH="$WORK_DIR/bin:$PATH"
@@ -83,7 +43,7 @@ export PROKOP_HISTORY_FILE="$WORK_DIR/history.jsonl"
 export PROKOP_UI_STATE_DIR="$WORK_DIR/run/ui-state"
 export PROKOP_OPKG_RECOVERY_DIR="$WORK_DIR/opkg-recovery"
 export PROKOP_PACKAGE_UPGRADE_STATE="$WORK_DIR/package-was-running"
-export PROKOP_KILLSWITCH_UC="$WORK_DIR/missing-killswitch.uc"
+export PROKOP_KILLSWITCH_MODULE="$WORK_DIR/missing-killswitch"
 export PROKOP_LEGACY_GUARD_ROOT="$WORK_DIR/legacy"
 export PROKOP_COMPONENT_UPDATE_CHECK_CACHE_DIR="$WORK_DIR/run/component-update-checks"
 export PROKOP_COMPONENT_UPDATE_CHECK_STATE_FILE="$WORK_DIR/run/component-update-check.timestamp"
@@ -95,27 +55,33 @@ export TMP_SUBSCRIPTION_FOLDER="$WORK_DIR/tmp-subscriptions"
 export PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK_DIR/persistent-subscriptions"
 export PROKOP_MIGRATION_ROOT="$WORK_DIR/mroot"
 export PROKOP_MIGRATION_CURL_BIN="$WORK_DIR/bin/curl"
-export PROKOP_MIGRATION_UCI_BIN="$WORK_DIR/bin/uci-cli"
 export PROKOP_MIGRATION_OPKG_BIN="$WORK_DIR/bin/opkg"
 export PROKOP_MIGRATION_APK_BIN="$WORK_DIR/missing-apk"
-export REAL_CLI="$CLI" REAL_MIRROR="$MIRROR" WORK_DIR
-
-# /usr/bin/prokop: the real CLI.
-cat >"$WORK_DIR/bin/prokop" <<'SH'
+export WORK_DIR
+# Capture only the selected worker; delegate every other command.
+cat >"$WORK_DIR/bin/core" <<'SH'
 #!/bin/sh
-printf 'cli %s\n' "$*" >>"$EVENTS"
-exec ucode "$REAL_CLI" "$@"
-SH
-# /usr/share/prokop/mirror-migration.sh: the real one, or, for a case about
-# the configuration, one that needs it as the real one's uci set does.
-cat >"$WORK_DIR/bin/mirror" <<'SH'
-#!/bin/sh
-printf 'mirror config=%s\n' "$([ -s "$PROKOP_CONFIG_PATH" ] && echo present || echo missing)" >>"$EVENTS"
-if [ "${MIRROR_NEEDS_CONFIG:-}" = 1 ]; then
-  [ -s "$PROKOP_CONFIG_PATH" ]
-  exit $?
-fi
-exec sh "$REAL_MIRROR" "$@"
+present=missing
+if [ -s "$PROKOP_CONFIG_PATH" ]; then present=present; fi
+case "$2/$4" in
+  service/package/postinst)
+    printf 'restore services\n' >>"$EVENTS"
+    ;;
+  config/migration/migrate)
+    if [ "$3" = "$WORK_DIR/stubs" ]; then
+      printf 'migrate config=%s\n' "$present" >>"$EVENTS"
+      if [ "${MIGRATE_NEEDS_CONFIG:-}" = 1 ] && [ "$present" = missing ]; then exit 1; fi
+      exit "${MIGRATE_STATUS:-0}"
+    fi
+    ;;
+  service/feeds/reconcile-postinst)
+    printf 'mirror config=%s\n' "$present" >>"$EVENTS"
+    if [ "${MIRROR_NEEDS_CONFIG:-}" = 1 ]; then
+      [ "$present" = present ]; exit $?
+    fi
+    ;;
+esac
+exec "$PROKOP_RUST_CORE" "$@"
 SH
 # /etc/init.d/prokop under procd: init.d accepts the start, the start
 # worker reports it.
@@ -150,11 +116,6 @@ case "${MIRROR_INDEX:-unreachable}" in
   listed) printf 'x86/64\tx86_64\t24.10.6\tipk\n' >"$out" ;;
 esac
 SH
-cat >"$WORK_DIR/bin/uci-cli" <<'SH'
-#!/bin/sh
-printf 'uci %s\n' "$*" >>"$EVENTS"
-[ "$2" != get ] || exit 1
-SH
 for name in logger opkg apk nft ip conntrack; do
   # shellcheck disable=SC2016 # expanded by the stub when it runs
   printf '#!/bin/sh\nprintf "%s %%s\\n" "$*" >>"$EVENTS"\n' "$name" >"$WORK_DIR/bin/$name"
@@ -173,21 +134,10 @@ printf 'src/gz openwrt_core https://downloads.openwrt.org/releases/24.10.6/targe
 # $1: ipk/postinst, apk/backend-post-install.sh or apk/backend-post-upgrade.sh.
 hook() {
   local lib="$2"
-  sed -e "s#/usr/share/prokop/mirror-migration.sh#$WORK_DIR/bin/mirror#g" \
-    -e "s#/usr/bin/prokop#$WORK_DIR/bin/prokop#g" \
+  sed -e "s#/usr/libexec/prokop-core#$WORK_DIR/bin/core#g" \
     -e "s#/usr/lib/prokop#$lib#g" "$WORK_DIR/scripts/$1" >"$WORK_DIR/hook"
-  grep -q "$WORK_DIR/bin/prokop package_postinst" "$WORK_DIR/hook" || fail "could not read the $1 package script"
+  grep -Fq "$WORK_DIR/bin/core router-v1 service/package $lib install" "$WORK_DIR/hook" || fail "could not read the $1 package script"
 }
-cat >"$WORK_DIR/run-hook" <<'SH'
-#!/bin/sh
-# Runs the script with the interpreter its first line names.
-case "$(head -n 1 "$1")" in
-  '#!/usr/bin/ucode') exec ucode "$@" ;;
-  *) exec sh "$@" ;;
-esac
-SH
-chmod 0755 "$WORK_DIR/run-hook"
-
 # The arguments the package managers pass.
 hook_args() {
   case "$1" in
@@ -225,11 +175,11 @@ run_case() {
   [ "$3" != 1 ] || printf '1\n' >"$PROKOP_PACKAGE_UPGRADE_STATE"
   STATUS=0
   # shellcheck disable=SC2046 # the package manager's arguments
-  PROKOP_LIB="$2" "$WORK_DIR/run-hook" "$WORK_DIR/hook" $(hook_args "$1") 2>"$WORK_DIR/stderr" || STATUS=$?
+  PROKOP_TEST_DRIVER="$WORK_DIR/bin/core" PROKOP_LIB="$2" sh "$WORK_DIR/hook" $(hook_args "$1") 2>"$WORK_DIR/stderr" || STATUS=$?
 }
 
 started() { grep -Eq '^init start( |$)' "$EVENTS"; }
-postinst_ran() { grep -Fxq 'cli package_postinst' "$EVENTS"; }
+postinst_ran() { grep -Fxq 'restore services' "$EVENTS"; }
 handoff_consumed() { [ ! -e "$PROKOP_PACKAGE_UPGRADE_STATE" ]; }
 start_failure_recorded() {
   grep -q '"kind": *"start"' "$PROKOP_RUNTIME_STATE_DIR/health-events.json" 2>/dev/null &&
@@ -248,7 +198,7 @@ for script in ipk/postinst apk/backend-post-upgrade.sh; do
   [ "${script%%/*}" != apk ] || apk="$WORK_DIR/bin/apk"
   PROKOP_MIGRATION_APK_BIN="$apk" MIRROR_INDEX=unreachable run_case "$script" "$LIB" 1
   [ "$STATUS" -eq 0 ] || fail "$label: the script exited $STATUS"
-  grep -Fq 'platform index of https://mirror.example.test is unavailable; package feeds were not changed' "$WORK_DIR/stderr" ||
+  grep -Fq 'mirror platform index unavailable' "$WORK_DIR/stderr" ||
     fail "$label: the mirror step did not report its unreachable mirror"
   postinst_ran || fail "$label: package_postinst did not run"
   started || fail "$label: Prokop that ran before the upgrade was not started again"
@@ -259,7 +209,7 @@ label="ipk, platform not in the mirror's index"
 configure migrated
 MIRROR_INDEX=other run_case ipk/postinst "$LIB" 1
 [ "$STATUS" -eq 0 ] || fail "$label: the script exited $STATUS"
-grep -Fq 'does not carry x86/64' "$WORK_DIR/stderr" || fail "$label: the mirror step did not refuse the platform"
+grep -Fq 'does not list x86/64' "$WORK_DIR/stderr" || fail "$label: the mirror step did not refuse the platform"
 started || fail "$label: Prokop that ran before the upgrade was not started again"
 
 label="apk install, mirror unreachable"
@@ -310,11 +260,11 @@ else
     printf '1\n' >"$PROKOP_PACKAGE_UPGRADE_STATE"
     STATUS=0
     # shellcheck disable=SC2016,SC2046 # expanded by the inner sh; the package manager's arguments
-    MIRROR_INDEX=listed PROKOP_LIB="$LIB" unshare -rm sh -c '
+    MIRROR_INDEX=listed PROKOP_TEST_DRIVER="$WORK_DIR/bin/core" PROKOP_LIB="$LIB" unshare -rm sh -c '
       mount --bind "$1" "$1" && mount -o remount,bind,ro "$1" || exit 90
       shift
       exec "$@"
-    ' sh "$WORK_DIR/etc" "$WORK_DIR/run-hook" "$WORK_DIR/hook" $(hook_args "$script") 2>"$WORK_DIR/stderr" || STATUS=$?
+    ' sh "$WORK_DIR/etc" sh "$WORK_DIR/hook" $(hook_args "$script") 2>"$WORK_DIR/stderr" || STATUS=$?
     [ "$STATUS" -ne 90 ] || fail "$label: could not mount the read-only overlay"
     [ "$STATUS" -ne 0 ] || fail "$label: the script reported success"
     grep -q 'config_version=1.0.1' "$PROKOP_UCI_STATE_FILE" || fail "$label: the configuration changed on a read-only overlay"
@@ -353,7 +303,7 @@ done
 sh -n "$WORK_DIR/scripts/ipk/postinst" || fail "the postinst is no valid sh"
 # The SDK recipe's postinst is the same text; make reads $$ as $.
 awk '$0 == "define Package/prokop/postinst" { copy = 1; next } copy && $0 == "endef" { exit } copy { print }' \
-  "$ROOT_DIR/prokop/Makefile" | sed 's/[$][$]/$/g' >"$WORK_DIR/sdk-postinst"
+  "$SDK_MAKEFILE" | sed 's/[$][$]/$/g' >"$WORK_DIR/sdk-postinst"
 cmp -s "$WORK_DIR/scripts/ipk/postinst" "$WORK_DIR/sdk-postinst" ||
   fail "prokop/Makefile's postinst differs from build.sh's: $(diff "$WORK_DIR/scripts/ipk/postinst" "$WORK_DIR/sdk-postinst" | tr '\n' ' ')"
 

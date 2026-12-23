@@ -342,14 +342,14 @@
     "call": "%s is not available in this Prokop build",
     "key": "%s is not available in this Prokop build",
     "places": [
-      "src/prokop/tabs/updates/componentActionToast.ts:380"
+      "src/prokop/tabs/updates/componentActionToast.ts:406"
     ]
   },
   {
     "call": "%s is not installed",
     "key": "%s is not installed",
     "places": [
-      "src/prokop/tabs/updates/componentActionToast.ts:375"
+      "src/prokop/tabs/updates/componentActionToast.ts:401"
     ]
   },
   {
@@ -419,7 +419,7 @@
     "call": "%s was installed, but Prokop did not start cleanly",
     "key": "%s was installed, but Prokop did not start cleanly",
     "places": [
-      "src/prokop/tabs/updates/componentActionToast.ts:340"
+      "src/prokop/tabs/updates/componentActionToast.ts:366"
     ]
   },
   {
@@ -454,49 +454,49 @@
     "call": "%s: the action failed. The details are in the system log",
     "key": "%s: the action failed. The details are in the system log",
     "places": [
-      "src/prokop/tabs/updates/componentActionToast.ts:419"
+      "src/prokop/tabs/updates/componentActionToast.ts:445"
     ]
   },
   {
     "call": "%s: the change failed, and the previous state could not be restored. Check the system log",
     "key": "%s: the change failed, and the previous state could not be restored. Check the system log",
     "places": [
-      "src/prokop/tabs/updates/componentActionToast.ts:325"
+      "src/prokop/tabs/updates/componentActionToast.ts:351"
     ]
   },
   {
     "call": "%s: the change failed; the previous version was kept",
     "key": "%s: the change failed; the previous version was kept",
     "places": [
-      "src/prokop/tabs/updates/componentActionToast.ts:332"
+      "src/prokop/tabs/updates/componentActionToast.ts:358"
     ]
   },
   {
     "call": "%s: the download failed. Check the internet connection and try again",
     "key": "%s: the download failed. Check the internet connection and try again",
     "places": [
-      "src/prokop/tabs/updates/componentActionToast.ts:362"
+      "src/prokop/tabs/updates/componentActionToast.ts:388"
     ]
   },
   {
     "call": "%s: the downloaded file does not match its published checksum; it was not installed",
     "key": "%s: the downloaded file does not match its published checksum; it was not installed",
     "places": [
-      "src/prokop/tabs/updates/componentActionToast.ts:355"
+      "src/prokop/tabs/updates/componentActionToast.ts:381"
     ]
   },
   {
     "call": "%s: the release could not be checked. Check the internet connection and try again",
     "key": "%s: the release could not be checked. Check the internet connection and try again",
     "places": [
-      "src/prokop/tabs/updates/componentActionToast.ts:369"
+      "src/prokop/tabs/updates/componentActionToast.ts:395"
     ]
   },
   {
     "call": "%s: the router ran out of storage space",
     "key": "%s: the router ran out of storage space",
     "places": [
-      "src/prokop/tabs/updates/componentActionToast.ts:306"
+      "src/prokop/tabs/updates/componentActionToast.ts:332"
     ]
   },
   {
@@ -597,7 +597,7 @@
     "call": "A configuration backup will be saved in /etc/prokop-backups. Older versions may not support all current settings.",
     "key": "A configuration backup will be saved in /etc/prokop-backups. Older versions may not support all current settings.",
     "places": [
-      "src/prokop/tabs/updates/releaseSelector.ts:51"
+      "src/prokop/tabs/updates/releaseSelector.ts:50"
     ]
   },
   {
@@ -2439,9 +2439,9 @@
       "src/prokop/tabs/autotune/dialog.ts:37",
       "src/prokop/tabs/dashboard/initController.ts:1453",
       "src/prokop/tabs/updates/fullUninstall.ts:17",
-      "src/prokop/tabs/updates/releaseSelector.ts:41",
-      "src/prokop/tabs/updates/releaseSelector.ts:93",
-      "src/prokop/tabs/updates/releaseSelector.ts:139"
+      "src/prokop/tabs/updates/releaseSelector.ts:40",
+      "src/prokop/tabs/updates/releaseSelector.ts:81",
+      "src/prokop/tabs/updates/releaseSelector.ts:127"
     ]
   },
   {
@@ -2951,8 +2951,8 @@
     "call": "Choose Prokop version",
     "key": "Choose Prokop version",
     "places": [
-      "src/prokop/tabs/updates/releaseSelector.ts:96",
-      "src/prokop/tabs/updates/releaseSelector.ts:102"
+      "src/prokop/tabs/updates/releaseSelector.ts:84",
+      "src/prokop/tabs/updates/releaseSelector.ts:90"
     ]
   },
   {
@@ -3054,7 +3054,7 @@
       "src/prokop/tabs/dashboard/initController.ts:1316",
       "src/prokop/tabs/dashboard/initController.ts:1717",
       "src/prokop/tabs/history/initController.ts:318",
-      "src/prokop/tabs/updates/releaseSelector.ts:151"
+      "src/prokop/tabs/updates/releaseSelector.ts:139"
     ]
   },
   {
@@ -3187,7 +3187,7 @@
     "call": "Component",
     "key": "Component",
     "places": [
-      "src/prokop/tabs/updates/componentActionToast.ts:410"
+      "src/prokop/tabs/updates/componentActionToast.ts:436"
     ]
   },
   {
@@ -3364,7 +3364,7 @@
     "call": "Confirm version change",
     "key": "Confirm version change",
     "places": [
-      "src/prokop/tabs/updates/releaseSelector.ts:45"
+      "src/prokop/tabs/updates/releaseSelector.ts:44"
     ]
   },
   {
@@ -3622,8 +3622,8 @@
     "call": "Could not load available versions",
     "key": "Could not load available versions",
     "places": [
-      "src/prokop/tabs/updates/releaseSelector.ts:27",
-      "src/prokop/tabs/updates/releaseSelector.ts:147"
+      "src/prokop/tabs/updates/releaseSelector.ts:26",
+      "src/prokop/tabs/updates/releaseSelector.ts:135"
     ]
   },
   {
@@ -5648,7 +5648,7 @@
     "places": [
       "src/prokop/methods/shell/index.ts:192",
       "src/prokop/methods/shell/index.ts:198",
-      "src/prokop/tabs/updates/componentActionToast.ts:391",
+      "src/prokop/tabs/updates/componentActionToast.ts:417",
       "src/prokop/tabs/updates/initController.ts:698",
       "src/prokop/tabs/updates/initController.ts:781",
       "src/prokop/tabs/updates/initController.ts:1013"
@@ -5754,7 +5754,7 @@
     "call": "Failed to update the package lists. Check the internet connection and try again",
     "key": "Failed to update the package lists. Check the internet connection and try again",
     "places": [
-      "src/prokop/tabs/updates/componentActionToast.ts:348"
+      "src/prokop/tabs/updates/componentActionToast.ts:374"
     ]
   },
   {
@@ -6475,7 +6475,7 @@
       "src/prokop/tabs/updates/initController.ts:1048",
       "src/prokop/tabs/updates/initController.ts:1196",
       "src/prokop/tabs/updates/initController.ts:1686",
-      "src/prokop/tabs/updates/releaseSelector.ts:69"
+      "src/prokop/tabs/updates/releaseSelector.ts:57"
     ]
   },
   {
@@ -6504,7 +6504,7 @@
     "key": "Install selected version",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/core_versions.js:39",
-      "src/prokop/tabs/updates/releaseSelector.ts:123"
+      "src/prokop/tabs/updates/releaseSelector.ts:111"
     ]
   },
   {
@@ -6518,7 +6518,7 @@
     "call": "Installed",
     "key": "Installed",
     "places": [
-      "src/prokop/tabs/updates/releaseSelector.ts:112"
+      "src/prokop/tabs/updates/releaseSelector.ts:100"
     ]
   },
   {
@@ -7761,10 +7761,10 @@
     "call": "Latency test failed",
     "key": "Latency test failed",
     "places": [
-      "src/prokop/methods/shell/index.ts:708",
-      "src/prokop/methods/shell/index.ts:729",
       "src/prokop/tabs/dashboard/initController.ts:1061",
-      "src/prokop/tabs/dashboard/latencyJob.ts:9"
+      "src/prokop/tabs/dashboard/latencyJob.ts:9",
+      "src/prokop/methods/shell/index.ts:708",
+      "src/prokop/methods/shell/index.ts:729"
     ]
   },
   {
@@ -7963,7 +7963,7 @@
     "call": "Loading available versions…",
     "key": "Loading available versions…",
     "places": [
-      "src/prokop/tabs/updates/releaseSelector.ts:89"
+      "src/prokop/tabs/updates/releaseSelector.ts:77"
     ]
   },
   {
@@ -8660,7 +8660,8 @@
     "call": "No compatible releases available",
     "key": "No compatible releases available",
     "places": [
-      "src/prokop/tabs/updates/releaseSelector.ts:119"
+      "src/prokop/tabs/updates/componentActionToast.ts:291",
+      "src/prokop/tabs/updates/releaseSelector.ts:107"
     ]
   },
   {
@@ -8939,6 +8940,13 @@
     ]
   },
   {
+    "call": "No verified copy of %s is available. The installed version is unchanged. Use the local installer with both archives.",
+    "key": "No verified copy of %s is available. The installed version is unchanged. Use the local installer with both archives.",
+    "places": [
+      "src/prokop/tabs/updates/componentActionToast.ts:285"
+    ]
+  },
+  {
     "call": "No verified replacement",
     "key": "No verified replacement",
     "places": [
@@ -9130,7 +9138,7 @@
     "call": "Not enough free space for %s: %s KiB free, %s KiB needed",
     "key": "Not enough free space for %s: %s KiB free, %s KiB needed",
     "places": [
-      "src/prokop/tabs/updates/componentActionToast.ts:298"
+      "src/prokop/tabs/updates/componentActionToast.ts:324"
     ]
   },
   {
@@ -10347,27 +10355,6 @@
     ]
   },
   {
-    "call": "Prokop %s is not published in this release channel, so it cannot be kept for a rollback; the update was refused",
-    "key": "Prokop %s is not published in this release channel, so it cannot be kept for a rollback; the update was refused",
-    "places": [
-      "src/prokop/tabs/updates/componentActionToast.ts:291"
-    ]
-  },
-  {
-    "call": "Prokop %s is not published in this release channel, so it cannot be kept for a rollback; the update was refused. Run the one-line installer instead: %s",
-    "key": "Prokop %s is not published in this release channel, so it cannot be kept for a rollback; the update was refused. Run the one-line installer instead: %s",
-    "places": [
-      "src/prokop/tabs/updates/componentActionToast.ts:286"
-    ]
-  },
-  {
-    "call": "Prokop 1.0.31 and older have no VPN kill-switch. If it is enabled, the installation removes its protection, and protected traffic is no longer blocked while Prokop is stopped.",
-    "key": "Prokop 1.0.31 and older have no VPN kill-switch. If it is enabled, the installation removes its protection, and protected traffic is no longer blocked while Prokop is stopped.",
-    "places": [
-      "src/prokop/tabs/updates/releaseSelector.ts:60"
-    ]
-  },
-  {
     "call": "Prokop and sing-box have been removed. Original repositories have been restored.",
     "key": "Prokop and sing-box have been removed. Original repositories have been restored.",
     "places": [
@@ -10379,6 +10366,13 @@
     "key": "Prokop could not apply the change; see the Prokop log.",
     "places": [
       "src/prokop/tabs/dashboard/serviceReload.ts:72"
+    ]
+  },
+  {
+    "call": "Prokop could not complete the rollback. Keep the recovery files and check the system log.",
+    "key": "Prokop could not complete the rollback. Keep the recovery files and check the system log.",
+    "places": [
+      "src/prokop/tabs/updates/componentActionToast.ts:303"
     ]
   },
   {
@@ -10545,6 +10539,13 @@
     ]
   },
   {
+    "call": "Prokop needs more space in /tmp. %s KiB free, %s KiB required.",
+    "key": "Prokop needs more space in /tmp. %s KiB free, %s KiB required.",
+    "places": [
+      "src/prokop/tabs/updates/componentActionToast.ts:317"
+    ]
+  },
+  {
     "call": "Prokop never turns DPI bypass off by itself; remove the targets from the rule manually if you want.",
     "key": "Prokop never turns DPI bypass off by itself; remove the targets from the rule manually if you want.",
     "places": [
@@ -10661,7 +10662,7 @@
     "call": "Prokop was not stopped: another sing-box process runs on the router; the current sing-box was kept",
     "key": "Prokop was not stopped: another sing-box process runs on the router; the current sing-box was kept",
     "places": [
-      "src/prokop/tabs/updates/componentActionToast.ts:311"
+      "src/prokop/tabs/updates/componentActionToast.ts:337"
     ]
   },
   {
@@ -13650,7 +13651,7 @@
     "call": "The action failed. The details are in the system log",
     "key": "The action failed. The details are in the system log",
     "places": [
-      "src/prokop/tabs/updates/componentActionToast.ts:423"
+      "src/prokop/tabs/updates/componentActionToast.ts:449"
     ]
   },
   {
@@ -13988,7 +13989,7 @@
     "call": "The configured mirror uses http://; programs are installed only from an https:// mirror",
     "key": "The configured mirror uses http://; programs are installed only from an https:// mirror",
     "places": [
-      "src/prokop/tabs/updates/componentActionToast.ts:318"
+      "src/prokop/tabs/updates/componentActionToast.ts:344"
     ]
   },
   {
@@ -14764,10 +14765,24 @@
     ]
   },
   {
+    "call": "The Prokop packages failed validation before the service was stopped.",
+    "key": "The Prokop packages failed validation before the service was stopped.",
+    "places": [
+      "src/prokop/tabs/updates/componentActionToast.ts:310"
+    ]
+  },
+  {
     "call": "the Prokop transparent proxy",
     "key": "the Prokop transparent proxy",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:10094"
+    ]
+  },
+  {
+    "call": "The Prokop update failed. The previous version and settings were restored.",
+    "key": "The Prokop update failed. The previous version and settings were restored.",
+    "places": [
+      "src/prokop/tabs/updates/componentActionToast.ts:296"
     ]
   },
   {

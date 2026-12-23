@@ -2,9 +2,9 @@
 # A deferred protected section in the real nft dataplane (UC-192).
 #
 # While a protected section's subscription is deferred, sing-box rejects its
-# traffic (singbox/generator.uc), so its destinations must keep reaching
-# sing-box: the start/reload candidate (nft/apply.uc, as
-# service/lifecycle.uc builds it) holds them in the live ProkopTable, and a
+# traffic (singbox/generator), so its destinations must keep reaching
+# sing-box: the start/reload candidate (nft/apply, as
+# service/lifecycle builds it) holds them in the live ProkopTable, and a
 # kill-switch policy rendered from that table rejects them as well. An
 # unprotected deferred section stays out of both. nft checks (-c) and
 # applies (-f) every batch in a private user+net(+mount) namespace.
@@ -13,8 +13,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-NFT_UC="$PROKOP_LIB/nft/apply.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+NFT_MODULE=nft/apply
 NAMESPACE=(unshare --user --map-root-user --net --mount)
 
 namespaces() { printf '%s %s' "$(readlink /proc/self/ns/net)" "$(readlink /proc/self/ns/mnt)"; }
@@ -72,8 +72,8 @@ chmod 0755 "$WORK_DIR/bin/"*
 export PATH="$WORK_DIR/bin:$PATH"
 export PROKOP_RT_TABLES="$WORK_DIR/rt_tables" PROKOP_LIB
 
-nft_uc() { ucode -L "$PROKOP_LIB" "$NFT_UC" "$@"; }
-constant() { ucode -L "$PROKOP_LIB" "$PROKOP_LIB/core/constants.uc" get "$1"; }
+nft_uc() { "$PROKOP_RUST_CORE" router-v1 "$NFT_MODULE" "$PROKOP_LIB" "$@"; }
+constant() { "$PROKOP_RUST_CORE" router-v1 core/constants "$PROKOP_LIB" get "$1"; }
 
 TABLE="$(constant NFT_TABLE_NAME)"
 LOCALV4="$(constant NFT_LOCALV4_SET_NAME)"
@@ -129,7 +129,7 @@ prokop.other.subscription_urls=https://sub.example/other
 prokop.other.ip_cidr=203.0.113.0/24
 EOF
 
-# The start candidate (service/lifecycle.uc nft_rebuild_runtime and
+# The start candidate (service/lifecycle nft_rebuild_runtime and
 # nft_populate_runtime_sets) with both subscription sections deferred.
 batch="$WORK_DIR/live.nft"
 printf '# Prokop nft candidate\n' >"$batch"

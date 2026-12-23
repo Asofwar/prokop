@@ -11,6 +11,7 @@ import { ProkopShellMethods } from '../shell';
 import { parseClashControllerHosts } from './getClashControllerHosts';
 import { isReadonlyMode } from '../../services/accessMode.service';
 import { isSectionEnabled } from '../../helpers/sectionEnabled';
+import { subscriptionSource } from '../../helpers/subscriptionSource';
 import { uciListValues } from '../../helpers/uciList';
 
 interface IGetDashboardSectionsResponse {
@@ -823,7 +824,7 @@ function getUrlTestGroups(dashboardCache?: DashboardSectionCache) {
 }
 
 // R2: the selectors the pin guard moved off a dead server chosen by hand
-// (singbox/pin_guard.uc pin-guard.json, through get_dashboard_runtime_metadata).
+// (singbox/pin_guard pin-guard.json, through get_dashboard_runtime_metadata).
 export function parsePinGuardEvents(
   value: unknown,
 ): Record<string, PinGuardEvent> {
@@ -1300,110 +1301,6 @@ function buildProxyGroupOutbounds(
   };
 }
 
-function metadataMatchesCurrentSource(
-  sectionName: string,
-  sourceCount: number,
-  metadata: Prokop.SubscriptionMetadata,
-) {
-  const legacyMetadata = metadata as Prokop.SubscriptionMetadata & {
-    source_index?: number;
-    source_section?: string;
-  };
-  const sourceIndex = metadata.sourceIndex ?? legacyMetadata.source_index;
-  const sourceSection =
-    metadata.sourceSection || legacyMetadata.source_section || '';
-  const hasSourceIndex = typeof sourceIndex === 'number';
-  const hasSourceSection = sourceSection !== '';
-
-  if (!hasSourceIndex && !hasSourceSection) {
-    return sourceCount <= 1;
-  }
-
-  if (sourceCount > 1 && !hasSourceSection) {
-    return false;
-  }
-
-  if (hasSourceIndex && (sourceIndex < 1 || sourceIndex > sourceCount)) {
-    return false;
-  }
-
-  if (hasSourceSection) {
-    const expectedSourcePrefix = `${sectionName}-subscription-`;
-
-    if (!sourceSection.startsWith(expectedSourcePrefix)) {
-      return false;
-    }
-
-    const sourceSectionIndex = Number(
-      sourceSection.slice(expectedSourcePrefix.length),
-    );
-
-    if (
-      !Number.isInteger(sourceSectionIndex) ||
-      sourceSectionIndex < 1 ||
-      sourceSectionIndex > sourceCount
-    ) {
-      return false;
-    }
-
-    if (hasSourceIndex && sourceIndex !== sourceSectionIndex) {
-      return false;
-    }
-  }
-
-  return true;
-}
-
-function getSubscriptionMetadataSourceIndex(
-  sectionName: string,
-  sourceCount: number,
-  metadata: Prokop.SubscriptionMetadata,
-) {
-  const legacyMetadata = metadata as Prokop.SubscriptionMetadata & {
-    source_index?: number;
-    source_section?: string;
-  };
-  const sourceIndex = metadata.sourceIndex ?? legacyMetadata.source_index;
-
-  if (typeof sourceIndex === 'number') {
-    return sourceIndex;
-  }
-
-  const sourceSection =
-    metadata.sourceSection || legacyMetadata.source_section || '';
-  const expectedSourcePrefix = `${sectionName}-subscription-`;
-
-  if (sourceSection.startsWith(expectedSourcePrefix)) {
-    const parsed = Number(sourceSection.slice(expectedSourcePrefix.length));
-    return Number.isInteger(parsed) ? parsed : undefined;
-  }
-
-  return sourceCount <= 1 ? 1 : undefined;
-}
-
-function isSubscriptionMetadataVisible(
-  section: Prokop.ConfigSection,
-  sourceCount: number,
-  metadata: Prokop.SubscriptionMetadata,
-) {
-  const sourceIndex = getSubscriptionMetadataSourceIndex(
-    section['.name'],
-    sourceCount,
-    metadata,
-  );
-
-  if (!sourceIndex || sourceIndex < 1 || sourceIndex > sourceCount) {
-    return true;
-  }
-
-  const sourceEntry = uciListValues(section.subscription_urls)[sourceIndex - 1];
-  const settings = itemSettingsMap(section.subscription_url_settings)[
-    sourceEntry
-  ];
-
-  return settings?.show_dashboard_metadata !== '0';
-}
-
 function getSubscriptionMetadata(
   section: Prokop.ConfigSection,
   sourceCount: number,
@@ -1416,13 +1313,17 @@ function getSubscriptionMetadata(
   const metadataItems = Array.isArray(dashboardCache.subscriptionMetadata)
     ? dashboardCache.subscriptionMetadata
     : [dashboardCache.subscriptionMetadata];
-  const visibleMetadataItems = metadataItems.filter(
-    (metadata) =>
-      metadata &&
-      Object.keys(metadata).length > 1 &&
-      metadataMatchesCurrentSource(section['.name'], sourceCount, metadata) &&
-      isSubscriptionMetadataVisible(section, sourceCount, metadata),
-  );
+  const urls = uciListValues(section.subscription_urls);
+  const settings = itemSettingsMap(section.subscription_url_settings);
+  const visibleMetadataItems = metadataItems.filter((metadata) => {
+    if (!metadata || Object.keys(metadata).length <= 1) return false;
+    const index = subscriptionSource(section['.name'], sourceCount, metadata);
+    return (
+      index !== undefined &&
+      (sourceCount === 0 ||
+        settings[urls[index - 1]]?.show_dashboard_metadata !== '0')
+    );
+  });
 
   if (visibleMetadataItems.length > 0) {
     return visibleMetadataItems;
@@ -1453,11 +1354,7 @@ export function getSubscriptionNotices(
       notice &&
       typeof notice === 'object' &&
       SUBSCRIPTION_NOTICE_KINDS.has(notice.kind) &&
-      metadataMatchesCurrentSource(
-        section['.name'],
-        sourceCount,
-        notice as Prokop.SubscriptionMetadata,
-      ),
+      subscriptionSource(section['.name'], sourceCount, notice) !== undefined,
   );
 
   return visible.length ? visible : undefined;

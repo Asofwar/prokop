@@ -9,9 +9,9 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-KS_UC="$PROKOP_LIB/killswitch/runtime.uc"
-STATE_UC="$PROKOP_LIB/service/state.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+KS_MODULE=killswitch/runtime
+STATE_MODULE=service/state
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -94,10 +94,10 @@ write_config() {
 }
 # What a successful start or reload records for the configuration it applied.
 applied() {
-  ucode -L "$PROKOP_LIB" "$STATE_UC" capture-reload-state "$PROKOP_RELOAD_STATE_FILE" 1 ||
+  "$PROKOP_RUST_CORE" router-v1 "$STATE_MODULE" "$PROKOP_LIB" capture-reload-state "$PROKOP_RELOAD_STATE_FILE" 1 ||
     fail "the reload state could not be captured"
 }
-ks() { ucode -L "$PROKOP_LIB" "$KS_UC" "$@"; }
+ks() { "$PROKOP_RUST_CORE" router-v1 "$KS_MODULE" "$PROKOP_LIB" "$@"; }
 bypass_first() {
   awk '/prokop_rule_byp_subnets return/ { b = NR } /ks_vpn jump ks_reject/ { v = NR } END { exit !(b && v && b < v) }' "$POLICY"
 }
@@ -132,7 +132,7 @@ grep -Fq '"last_error_code": null' "$KILLSWITCH_STATE_DIR/state.json" || fail "a
 printf 'ok - a manual refresh follows the applied configuration\n'
 
 # A reload whose list source changed leaves the rebuild of the table to the
-# list worker (service/lifecycle.uc records it). No refresh, manual or from
+# list worker (service/lifecycle records it). No refresh, manual or from
 # a reload that rebuilds nothing, may run before the list-content reload.
 write_config byp vpn
 applied

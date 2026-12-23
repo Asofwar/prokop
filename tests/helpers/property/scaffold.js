@@ -1,18 +1,11 @@
 "use strict";
 
 // Scaffold for cheap seeded property tests (UC-156). No framework: node
-// generates cases with a deterministic PRNG, the production ucode modules
-// evaluate all of them in one process (ucodeBatch), node checks the
+// generates cases with a deterministic PRNG, the production Rust functions
+// evaluate all of them in one process (nativeBatch), node checks the
 // properties (forAll). A fixed default seed keeps CI reproducible;
 // PROPERTY_SEED and PROPERTY_CASES override the seed and the number of cases,
 // and every failure prints the seed and the case to replay it.
-//
-//   const { Rng, seedFrom, casesFrom, ucodeBatch, forAll } = require("./scaffold");
-//   const seed = seedFrom(20260929);
-//   const rng = new Rng(seed);
-//   const cases = Array.from({ length: casesFrom(300) }, () => ({ n: rng.int(0, 9) }));
-//   const out = ucodeBatch(LIB, 'function evaluate(input) { return input.n * 2; }', cases);
-//   forAll("doubles", seed, cases, (c, i) => assert.equal(out[i], c.n * 2));
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -85,29 +78,18 @@ function envInt(name, fallback) {
 const seedFrom = (fallback) => envInt("PROPERTY_SEED", fallback);
 const casesFrom = (fallback) => envInt("PROPERTY_CASES", fallback);
 
-// Runs every input through `function evaluate(input)` of a ucode program in
-// one ucode process with the Prokop library on the module path; returns the
-// results in input order. `body` may require() production modules. Temporary
-// files go to $PROPERTY_WORK (the calling test's work directory) or $TMPDIR.
-function ucodeBatch(lib, body, inputs, env = {}) {
+// One native process per batch. The operation selects a compiled adapter.
+function nativeBatch(lib, operation, inputs, env = {}) {
   const dir = fs.mkdtempSync(path.join(process.env.PROPERTY_WORK || os.tmpdir(), "prokop-property-"));
   try {
-    const script = path.join(dir, "batch.uc");
     const input = path.join(dir, "input.json");
-    fs.writeFileSync(script, `let __fs = require("fs");
-${body}
-let __out = [];
-for (let __input in json(__fs.readfile(ARGV[0])))
-    push(__out, evaluate(__input));
-print(sprintf("%J\\n", __out));
-`);
     fs.writeFileSync(input, JSON.stringify(inputs));
-    const out = execFileSync("ucode", ["-L", lib, script, input], {
+    const out = execFileSync(process.env.PROKOP_RUST_CORE, ["router-v1", "tests/fixtures", lib, "batch", operation, input], {
       env: { ...process.env, PROKOP_LIB: lib, ...env },
       maxBuffer: 256 * 1024 * 1024,
     });
     const results = JSON.parse(out.toString());
-    assert.equal(results.length, inputs.length, "ucode evaluated every case");
+    assert.equal(results.length, inputs.length, "Rust evaluated every case");
     return results;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -136,4 +118,4 @@ function exercised(name, count, min) {
   assert(count >= min, `property "${name}" was exercised by ${count} cases, want at least ${min}`);
 }
 
-module.exports = { Rng, seedFrom, casesFrom, ucodeBatch, forAll, exercised };
+module.exports = { Rng, seedFrom, casesFrom, nativeBatch, forAll, exercised };

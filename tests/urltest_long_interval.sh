@@ -6,7 +6,7 @@ set -euo pipefail
 # a shorter idle_timeout of its own, in a rule or a dashboard override, is
 # refused by the validator.
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -37,7 +37,7 @@ JS
 fixture "$WORK/long.json" '{"check_interval":"1h30m"}' '{"check_interval":"45m"}' '{"check_interval":"5m"}' \
   '{"check_interval":"2h","idle_timeout":"3h"}'
 mkdir -p "$WORK/out.json.section-cache"
-ucode -L "$LIB" "$LIB/singbox/generator.uc" generate-config-fixture "$WORK/long.json" "$WORK/out.json" "127.0.0.1" ||
+"$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" generate-config-fixture "$WORK/long.json" "$WORK/out.json" "127.0.0.1" ||
   fail "the generator failed"
 node - "$WORK/out.json" <<'JS' || fail "idle_timeout of long URLTest intervals"
 const assert = require('assert');
@@ -50,7 +50,7 @@ assert.equal(group(3).idle_timeout, '3h', 'an idle_timeout of its own stays');
 JS
 
 validate() {
-  PATH="$WORK/bin:$PATH" ucode -L "$LIB" "$LIB/config/validator.uc" validate-runtime-fixture "$1" '{}'
+  PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" validate-runtime-fixture "$1" '{}'
 }
 validate "$WORK/long.json" >/dev/null 2>&1 || fail "long intervals without an idle_timeout must be accepted"
 fixture "$WORK/short-idle.json" '{"check_interval":"1h","idle_timeout":"10m"}'

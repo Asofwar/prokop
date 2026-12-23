@@ -136,13 +136,12 @@ env -u GITHUB_ACTIONS PROKOP_TEST_GROUP_JOBS=7 TMPDIR="$WORK/tmp" PROKOP_TEST_HO
 
 # 6. --affected selects by path, basename, module name, users of a changed
 # module or helper, changed tests and the safety set.
-mkdir -p "$REPO/prokop/files/usr/lib/core" "$REPO/prokop/files/usr/lib/feature" "$REPO/tests/helpers"
-printf 'return { x: 1 };\n' >"$REPO/prokop/files/usr/lib/core/base.uc"
-printf 'let base = require("core.base");\n' >"$REPO/prokop/files/usr/lib/feature/user.uc"
+mkdir -p "$REPO/rust/src/router/core" "$REPO/rust/src/router/feature" "$REPO/tests/helpers"
+printf 'pub const X: u32 = 1;\n' >"$REPO/rust/src/router/core/base.rs"
+printf 'use crate::router::core::base::X;\n' >"$REPO/rust/src/router/feature/user.rs"
 printf 'helper() { :; }\n' >"$REPO/tests/helpers/common.sh"
-fake_test uses_base "ucode -e 'require(\"core.base\")'"
-# shellcheck disable=SC2016 # $ROOT_DIR is the fake test's own variable
-fake_test uses_user 'ucode "$ROOT_DIR/prokop/files/usr/lib/feature/user.uc"'
+fake_test uses_base "# core::base"
+fake_test uses_user "# rust/src/router/feature/user.rs"
 # shellcheck disable=SC2016
 fake_test uses_helper '. "$ROOT_DIR/tests/helpers/common.sh"'
 fake_test unrelated 'true'
@@ -169,7 +168,7 @@ affected() { # BASE EXPECTED-NAMES...
 }
 
 affected HEAD acl_boundary
-printf 'return { x: 2 };\n' >"$REPO/prokop/files/usr/lib/core/base.uc"
+printf 'pub const X: u32 = 2;\n' >"$REPO/rust/src/router/core/base.rs"
 affected HEAD acl_boundary uses_base uses_user
 git_repo commit -q -am 'change base'
 affected HEAD~1 acl_boundary uses_base uses_user

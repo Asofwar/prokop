@@ -31,24 +31,21 @@ set -euo pipefail
 # it and undone.
 #
 # The init script is the real one behind an rc.common stand-in that holds fd
-# 1000 like procd.sh; service/initd.uc is the real one; its backend `prokop`
-# fails or succeeds on demand. The component action is components/action.uc
+# 1000 like procd.sh; service/initd is the real one; its backend `prokop`
+# fails or succeeds on demand. The component action is components/action
 # with its dispatch replaced by the scenarios below; only its temporary
 # directory, the sing-box service of the host and UCI are test doubles.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 REAL_INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
-REAL_UCODE="$(command -v ucode)"
-ACTION_UC="${COMPONENT_RESTART_ACTION_UC:-$LIB/components/action.uc}"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
 
-# A failed or deferred start schedules its retry: `/bin/sh -c '...; sleep
-# "$1"; rm -f .../start-retry.pid; exec init retry_start_on_wan_up' sh N`.
+# Detached Rust retry timers are identified by their private PID file.
 kill_retry_workers() {
   local pid
   for pid in $(pgrep -f "${WORK_DIR:?}/run/prokop/start-retry.pid" 2>/dev/null); do
@@ -70,7 +67,7 @@ release_reload_lock() {
 cleanup() {
   local owner
   release_reload_lock
-  owner="$("$REAL_UCODE" -L "$LIB" "$LIB/service/state.uc" runtime-dir-lock-owner "$PROKOP_RELOAD_LOCK_DIR" 2>/dev/null || true)"
+  owner="$("$PROKOP_RUST_CORE" router-v1 "service/state" "$LIB" runtime-dir-lock-owner "$PROKOP_RELOAD_LOCK_DIR" 2>/dev/null || true)"
   [ -z "$owner" ] || owned_kill KILL "$owner" || true
   kill_retry_workers
   pkill -KILL -f "${WORK_DIR:?}" 2>/dev/null || true
@@ -92,7 +89,7 @@ printf 'prokop.settings=settings\n' >"$WORK_DIR/uci.state"
 
 export TMPDIR="$WORK_DIR/tmp"
 export PATH="$WORK_DIR/bin:$PATH"
-export TEST_WORK="$WORK_DIR" REAL_INITD REAL_UCODE
+export TEST_WORK="$WORK_DIR" REAL_INITD PROKOP_RUST_CORE
 export TEST_LIB="$LIB"
 export RC_PROCD_LOCK="$WORK_DIR/procd_prokop.lock"
 export PROKOP_LIB="$LIB"
@@ -122,11 +119,11 @@ printf '%s\n' "$*" >>"$TEST_WORK/syslog"
 SH
 printf '#!/bin/sh\nexit 1\n' >"$WORK_DIR/bin/nft"
 
-# `prokop` behind initd.uc. start exits with start.status and brings the
+# `prokop` behind initd. start exits with start.status and brings the
 # runtime up; with start.user-stop the user's Stop comes in while it runs.
 # stop takes the runtime down and exits with stop.status. With stray, a
 # sing-box that runs Prokop's configuration outside procd makes the
-# ownership of the runtime ambiguous: service/lifecycle.uc refuses
+# ownership of the runtime ambiguous: service/lifecycle refuses
 # Prokop's own stop (exit 2, nothing changed) unless it is the cleanup stop
 # of a Prokop already down for the change (PROKOP_STOP_CLEANUP=1), which
 # stops the stray as the user's Stop does; the start fails while it runs.
@@ -153,7 +150,7 @@ case "$1" in
     rm -f "$TEST_WORK/stray" "$TEST_WORK/runtime.up"
     exit "$(cat "$TEST_WORK/stop.status" 2>/dev/null || echo 0)"
     ;;
-  # A reload (service/lifecycle.uc): logged with its reason; refused while
+  # A reload (service/lifecycle): logged with its reason; refused while
   # stray runs (another sing-box), fails with reload.status; with
   # reload.user-stop the user's Stop comes in while it runs, and the reload
   # gives way to it.
@@ -163,13 +160,14 @@ case "$1" in
     if [ -e "$TEST_WORK/reload.user-stop" ]; then
       # The user's Stop from the CLI or LuCI records its request while the
       # reload holds procd's lock; the reload gives way to it and leaves
-      # the runtime down (service/lifecycle.uc reload_gives_way_to_stop).
+      # the runtime down (service/lifecycle reload_gives_way_to_stop).
       rm -f "$TEST_WORK/reload.user-stop" "$TEST_WORK/runtime.up" "$PROKOP_RUNTIME_STATE_DIR/start.explicit"
       printf 'requested\nby=user\n' >"$PROKOP_RUNTIME_STATE_DIR/stop.requested"
       exit 0
     fi
     exit "$(cat "$TEST_WORK/reload.status" 2>/dev/null || echo 0)"
     ;;
+  restore_dnsmasq) touch "$TEST_WORK/restored-dns" ;;
   get_status)
     if [ -e "$TEST_WORK/runtime.up" ]; then printf '{"running":1}\n'; else printf '{"running":0}\n'; fi
     ;;
@@ -209,8 +207,7 @@ flock 1000
 initscript="$REAL_INITD"
 # shellcheck disable=SC1090
 . "$REAL_INITD"
-PROKOP_LIB="$TEST_LIB"
-PROKOP_INITD_UC="$TEST_LIB/service/initd.uc"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 stop() { stop_service "$@"; }
 start() { start_service "$@"; service_started; }
 reload() { reload_service "$@"; }
@@ -251,115 +248,32 @@ SH
 
 # No sing-box of another program runs; the runtime is "stably running"
 # while it is up; DNS and health stay the router's.
-cat >"$WORK_DIR/bin/ucode" <<'SH'
+export PROKOP_TEST_DRIVER="$WORK_DIR/bin/peer"
+cat >"$WORK_DIR/bin/peer" <<'SH'
 #!/bin/sh
-case "${3:-}" in
-  */service/state.uc)
+case "${2:-}" in
+  service/state)
     case "${4:-}" in
       prokop-stably-running) [ -e "$TEST_WORK/runtime.up" ]; exit $? ;;
       foreign-sing-box-present) exit 1 ;;
       sing-box-process-conflict) [ -e "$TEST_WORK/stray" ]; exit $? ;;
     esac
     ;;
-  */dns/apply.uc | */diagnostics/health.uc | */killswitch/runtime.uc) exit 0 ;;
+  dns/apply | diagnostics/health | killswitch/runtime) exit 0 ;;
 esac
-exec "$REAL_UCODE" "$@"
+exec "$PROKOP_RUST_CORE" "$@"
 SH
 chmod +x "$WORK_DIR/bin/"* "$WORK_DIR/rc"
-
-# components/action.uc up to its dispatch, then the scenarios.
-PROBE="$WORK_DIR/action-probe.uc"
-awk '
-  $0 == "let mode = ARGV[0] || \"\";" { found = 1; exit }
-  { print }
-  END { if (!found) exit 1 }
-' "$ACTION_UC" >"$PROBE" || fail "the dispatch of components/action.uc was not found"
-cat >>"$PROBE" <<'UCODE'
-
-// The action's temporary files stay in the test's directory; the host's
-// sing-box service and UCI are not the router's.
-const TEST_WORK = getenv("TEST_WORK");
-function cleanup_stale_tmp_files() {}
-function init_tmp_dir() {
-    if (tmp_dir != "")
-        return true;
-    tmp_dir = trim(command_output_from_args([ "mktemp", "-d", TEST_WORK + "/tmp/updates.XXXXXX" ]));
-    return tmp_dir != "";
-}
-function prepare_sing_box_service_disabled() {}
-// Direct Proxy is on at port 2080; a commit is what the router keeps.
-let test_uci = { "prokop.settings.direct_proxy_enabled": "1", "prokop.settings.direct_proxy_port": "2080" };
-uci_core = {
-    available: function() { return true; },
-    get: function(path) { return test_uci[path]; },
-    set: function(path, value) { test_uci[path] = value; return true; },
-    "delete": function(path) { delete test_uci[path]; return true; },
-    commit: function() { return fs.writefile(TEST_WORK + "/uci.committed", sprintf("%J\n", test_uci)) != null; }
-};
-
-capture_prokop_running_state();
-let scenario = ARGV[0];
-if (scenario == "restart")
-    print("restarted=", restart_prokop_after_successful_change() ? "yes" : "no", "\n");
-else if (scenario == "direct-proxy")
-    set_direct_proxy("disable");
-else if (scenario == "failed-sing-box") {
-    // Prokop's own stop for the change; the new variant does not start,
-    // and neither does the stop of the restart that follows.
-    if (!stop_prokop_before_sing_box_change())
-        die("the stop for the sing-box change was refused");
-    fs.writefile(TEST_WORK + "/start.status", "1\n");
-    fs.writefile(TEST_WORK + "/stop.status", "1\n");
-    restart_prokop_after_failed_sing_box_change();
-    print("done\n");
-}
-else if (scenario == "failed-sing-box-start") {
-    // Prokop's own stop for the change; the change fails, and the start
-    // after it would bring Prokop back.
-    if (!stop_prokop_before_sing_box_change())
-        die("the stop for the sing-box change was refused");
-    restart_prokop_after_failed_sing_box_change();
-    print("done\n");
-}
-else if (scenario == "failed-upgrade") {
-    // Prokop's own stop for an in-app upgrade; the upgrade fails.
-    if (!command_success_from_args(prokop_stop_for_component_change_args()))
-        die("the stop for the upgrade failed");
-    prokop_stopped_for_upgrade = true;
-    restart_prokop_after_failed_upgrade();
-    print("done\n");
-}
-else if (scenario == "restore-service") {
-    // Prokop's own stop for a package set that is put back; Prokop ran
-    // before it.
-    if (!command_success_from_args(prokop_stop_for_component_change_args()))
-        die("the stop for the package set failed");
-    print("restored=", restore_prokop_opkg_service(true) ? "yes" : "no", "\n");
-}
-else if (scenario == "sing-box-stray") {
-    // Prokop's own stop for the change; then a sing-box that runs Prokop's
-    // configuration is left behind (with failed: the new variant does not
-    // start cleanly).
-    if (!stop_prokop_before_sing_box_change())
-        die("the stop for the sing-box change was refused");
-    fs.writefile(TEST_WORK + "/stray", "");
-    if (ARGV[1] == "failed")
-        restart_prokop_after_failed_sing_box_change();
-    else
-        print("restarted=", restart_prokop_after_successful_change() ? "yes" : "no", "\n");
-    print("done\n");
-}
-UCODE
 
 # The live reload.lock of other work (a forced subscription update, the
 # automatic latency test) until release_reload_lock.
 hold_reload_lock() {
   rm -f "$WORK_DIR/hold.gate" "$WORK_DIR/hold.acquired"
   sh -c '
-    "$REAL_UCODE" -L "$TEST_LIB" "$TEST_LIB/service/state.uc" acquire-runtime-dir-lock "$PROKOP_RELOAD_LOCK_DIR" "$$" || exit 1
+    "$PROKOP_RUST_CORE" router-v1 "service/state" "$TEST_LIB" acquire-runtime-dir-lock "$PROKOP_RELOAD_LOCK_DIR" "$$" || exit 1
     : >"$TEST_WORK/hold.acquired"
     while [ ! -e "$TEST_WORK/hold.gate" ]; do sleep 0.05; done
-    "$REAL_UCODE" -L "$TEST_LIB" "$TEST_LIB/service/state.uc" release-runtime-dir-lock "$PROKOP_RELOAD_LOCK_DIR" "$$"
+    "$PROKOP_RUST_CORE" router-v1 "service/state" "$TEST_LIB" release-runtime-dir-lock "$PROKOP_RELOAD_LOCK_DIR" "$$"
   ' &
   HOLDER=$!
   wait_until 10 test -e "$WORK_DIR/hold.acquired" || fail "the lock holder did not get reload.lock"
@@ -369,6 +283,7 @@ hold_reload_lock() {
 reset_case() {
   release_reload_lock
   kill_retry_workers
+  printf '%s\n' prokop.settings=settings prokop.settings.direct_proxy_enabled=1 prokop.settings.direct_proxy_port=2080 >"$PROKOP_UCI_STATE_FILE"
   rm -f "$WORK_DIR"/start.status "$WORK_DIR"/stop.status "$WORK_DIR"/start.user-stop "$WORK_DIR"/starts \
     "$WORK_DIR"/user-stop.queued "$WORK_DIR"/user-stop.after "$WORK_DIR"/user-stop.waiting "$WORK_DIR"/user-stop.done \
     "$WORK_DIR"/user-stop.before-start "$WORK_DIR"/reloads "$WORK_DIR"/reload.status "$WORK_DIR"/reload.user-stop \
@@ -383,9 +298,9 @@ reset_case() {
 }
 
 probe() {
-  local status=0
-  "$REAL_UCODE" -L "$LIB" "$PROBE" "$@" >"$WORK_DIR/out" 2>&1 || status=$?
-  return "$status"
+  local op=(test-restart "$@")
+  if [ "$1" = direct-proxy ]; then op=(component-action direct_proxy disable); fi
+  "$PROKOP_RUST_CORE" router-v1 components/action "$LIB" "${op[@]}" >"$WORK_DIR/out" 2>&1
 }
 
 stop_request_by() {
@@ -451,8 +366,8 @@ grep -q '"success": *true' "$WORK_DIR/out" || fail "$case: the reload was report
 ! grep -Eq '^(stop|start|restart) ' "$WORK_DIR/init.log" || fail "$case: Direct Proxy restarted Prokop: $(cat "$WORK_DIR/init.log")"
 [ ! -s "$WORK_DIR/starts" ] || fail "$case: Prokop was started"
 [ -e "$WORK_DIR/runtime.up" ] || fail "$case: Prokop does not run after the reload"
-grep -q '"prokop.settings.direct_proxy_enabled": *"0"' "$WORK_DIR/uci.committed" ||
-  fail "$case: the new Direct Proxy setting was not kept: $(cat "$WORK_DIR/uci.committed")"
+grep -Fxq 'prokop.settings.direct_proxy_enabled=0' "$PROKOP_UCI_STATE_FILE" ||
+  fail "$case: the new Direct Proxy setting was not kept: $(cat "$PROKOP_UCI_STATE_FILE")"
 
 #    The reload fails (it rolled sing-box back): the new setting is rolled
 #    back, a reload with the previous settings follows, and the action fails.
@@ -462,8 +377,8 @@ case="Direct Proxy, the reload fails"
 probe direct-proxy && fail "$case: the action succeeded"
 grep -q '"success": *false' "$WORK_DIR/out" || fail "$case: the failed reload was reported as success"
 grep -q 'Failed to apply Direct Proxy settings' "$WORK_DIR/out" || fail "$case: unexpected result"
-grep -q '"prokop.settings.direct_proxy_enabled": *"1"' "$WORK_DIR/uci.committed" ||
-  fail "$case: the new Direct Proxy setting was kept: $(cat "$WORK_DIR/uci.committed")"
+grep -Fxq 'prokop.settings.direct_proxy_enabled=1' "$PROKOP_UCI_STATE_FILE" ||
+  fail "$case: the new Direct Proxy setting was kept: $(cat "$PROKOP_UCI_STATE_FILE")"
 [ "$(grep -c '^reload direct-proxy$' "$WORK_DIR/reloads")" -eq 2 ] || fail "$case: the previous settings were not reloaded: $(cat "$WORK_DIR/reloads")"
 ! grep -Eq '^(stop|start|restart) ' "$WORK_DIR/init.log" || fail "$case: the failed reload restarted Prokop"
 expect_not_user_stop "$case"
@@ -480,7 +395,7 @@ grep -q '"success": *true' "$WORK_DIR/out" || fail "$case: the user's stop was r
 [ ! -s "$WORK_DIR/starts" ] || fail "$case: Prokop was started after the user's stop"
 [ "$(grep -c '^reload ' "$WORK_DIR/reloads")" -eq 1 ] || fail "$case: Prokop was reloaded again after the user's stop"
 grep -q 'stopped by the user during its reload' "$WORK_DIR/syslog" || fail "$case: the user's stop was not logged"
-grep -q '"prokop.settings.direct_proxy_enabled": *"0"' "$WORK_DIR/uci.committed" ||
+grep -Fxq 'prokop.settings.direct_proxy_enabled=0' "$PROKOP_UCI_STATE_FILE" ||
   fail "$case: the setting was rolled back after the user's stop"
 
 #    Another operation holds reload.lock: the reload is queued behind it
@@ -492,7 +407,7 @@ probe direct-proxy || fail "$case: the action failed: $(cat "$WORK_DIR/out")"
 grep -q '"success": *true' "$WORK_DIR/out" || fail "$case: the queued reload was reported as a failure"
 [ -e "$PROKOP_PENDING_RELOAD_FILE" ] || fail "$case: the reload was not queued"
 [ ! -s "$WORK_DIR/reloads" ] || fail "$case: the reload ran while another operation held reload.lock"
-grep -q '"prokop.settings.direct_proxy_enabled": *"0"' "$WORK_DIR/uci.committed" ||
+grep -Fxq 'prokop.settings.direct_proxy_enabled=0' "$PROKOP_UCI_STATE_FILE" ||
   fail "$case: the queued setting was rolled back"
 release_reload_lock
 
@@ -573,8 +488,8 @@ if grep -q 'applies at its next start' "$WORK_DIR/out" "$WORK_DIR/syslog"; then
 fi
 grep -q 'Prokop runs on with the previous Direct Proxy settings' "$WORK_DIR/out" ||
   fail "$case: the refusal does not say that Prokop runs on with the previous settings"
-grep -q '"prokop.settings.direct_proxy_enabled": *"1"' "$WORK_DIR/uci.committed" ||
-  fail "$case: the new Direct Proxy setting was kept: $(cat "$WORK_DIR/uci.committed")"
+grep -Fxq 'prokop.settings.direct_proxy_enabled=1' "$PROKOP_UCI_STATE_FILE" ||
+  fail "$case: the new Direct Proxy setting was kept: $(cat "$PROKOP_UCI_STATE_FILE")"
 [ "$(grep -c '^reload ' "$WORK_DIR/reloads")" -eq 1 ] || fail "$case: the refused reload was tried again"
 ! grep -Eq '^(stop|start|restart) ' "$WORK_DIR/init.log" || fail "$case: the refused reload restarted Prokop"
 [ -e "$WORK_DIR/runtime.up" ] || fail "$case: Prokop does not run after the refusal"
@@ -630,4 +545,15 @@ for scenario in failed-sing-box-start failed-upgrade restore-service; do
   fi
 done
 
+# A foreign instance must block both kinds of package change before DNS
+# is restored, a service is restarted or a package is replaced.
+for action in failed-upgrade failed-sing-box-start; do
+  reset_case
+  rm -f "$WORK_DIR/restored-dns"
+  : >"$WORK_DIR/stray"
+  if probe "$action"; then fail "$action: package stop refusal ignored"; fi
+  grep -q '^stop source=component' "$WORK_DIR/init.log" || fail "$action: missing stop source"
+  [ -f "$WORK_DIR/runtime.up" ] && [ ! -e "$WORK_DIR/restored-dns" ] && [ ! -s "$WORK_DIR/starts" ] ||
+    fail "$action: refusal disturbed the runtime"
+done
 printf 'component_restart_own_stop: PASS\n'

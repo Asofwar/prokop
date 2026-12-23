@@ -11,6 +11,8 @@ tests/runner/run.sh --repeat 5      # flake hunting under load
 From Windows PowerShell: `.\tests\runner\run.ps1` with the same arguments
 (runs inside WSL). Logs of the last run: `~/.cache/prokop-tests/last`.
 
+The runner builds the host CLI with the `test-fixtures` feature and the pinned libuci. The feature is excluded from the packages. Supply an absolute `PROKOP_RUST_CORE` to reuse a host test binary. Run `bash rust/prepare-uci.sh --host-only` to provide the matching `uci` CLI.
+
 ## Lanes
 
 All lanes run at the same time:
@@ -18,7 +20,7 @@ All lanes run at the same time:
 | Lane     | What                                              | Parallelism           |
 |----------|---------------------------------------------------|-----------------------|
 | backend  | `tests/*.sh`                                      | job pool, longest first |
-| syntax   | `ucode -c`, `ucode -S -c` for `usr/lib/**/*.uc`   | `xargs -P nproc`      |
+| syntax   | `cargo fmt` and `cargo check --workspace --all-features --all-targets` | Cargo |
 | shell    | `shellcheck --severity=error` (CI file set)       | `xargs -P nproc`      |
 | frontend | prettier `--check`, eslint, vitest, `tsc --noEmit`| 4 tools at once       |
 

@@ -8,11 +8,10 @@
 # The reading follows libuci: CRLF line ends, an option followed by a list.
 set -eu
 ROOT="$(CDPATH="" cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
-SCRIPT="$LIB/config/snapshots.uc"
+LIB="$ROOT/rust/src/router"
+SCRIPT=config/snapshots
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
-command -v ucode >/dev/null || { echo 'FAIL: ucode is required' >&2; exit 1; }
 command -v node >/dev/null || { echo 'FAIL: node is required' >&2; exit 1; }
 # Where the OpenWrt uci CLI exists, every anonymous row is also read back
 # through libuci's own addressing.
@@ -30,7 +29,7 @@ function diff(before, after) {
   fs.mkdirSync(dir);
   fs.writeFileSync(`${dir}/before`, before);
   fs.writeFileSync(`${dir}/prokop`, after);
-  const rows = JSON.parse(execFileSync('ucode', ['-L', lib, script, 'fixture-diff', `${dir}/before`, `${dir}/prokop`]));
+  const rows = JSON.parse(execFileSync(process.env.PROKOP_RUST_CORE, ['router-v1', script, lib, 'fixture-diff', `${dir}/before`, `${dir}/prokop`]));
   // libuci reads the same option at the reported key.
   if (uci) {
     for (const row of rows) {
@@ -221,7 +220,7 @@ assert.deepEqual(same, [{ section: 'main', option: 'action', before: 'a', after:
 assert.equal(JSON.stringify(diff(many(120, 'SECRET_MARKER_a'), settings())).includes('SECRET_MARKER'), false);
 // Nor does a cut diff of the S1 secret fixture (config_snapshot_diff is
 // read-only reachable), its sections made anonymous and repeated past 100.
-const fixture = fs.readFileSync(`${lib}/../../../../tests/fixtures/readonly_secrets/prokop`, 'utf8')
+const fixture = fs.readFileSync(`${lib}/../../../tests/fixtures/readonly_secrets/prokop`, 'utf8')
   .replace(/^config[ \t]+(\S+)[ \t]+\S+[ \t]*$/gm, 'config $1');
 const secrets = diff('', fixture + fixture + fixture);
 assert.deepEqual(secrets.at(-1), { truncated: true, total: secrets.at(-1).total });

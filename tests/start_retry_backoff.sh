@@ -10,10 +10,10 @@ set -euo pipefail
 # first failure of a series goes to the history, and the DNS failsafe after
 # a failed start restarts dnsmasq only when it changed something.
 #
-# service/initd.uc runs for real; `prokop start` and init.d are doubles.
+# service/initd runs for real; `prokop start` and init.d are doubles.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 REAL_INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
@@ -86,7 +86,7 @@ initscript="$REAL_INITD"
 # shellcheck disable=SC1090
 . "$REAL_INITD"
 PROKOP_LIB="$TEST_LIB"
-PROKOP_INITD_UC="$TEST_LIB/service/initd.uc"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 case "$action" in
   start) start_service "$@" ;;
   retry_start_on_wan_up) retry_start_on_wan_up ;;
@@ -95,7 +95,7 @@ esac
 SH
 chmod +x "$WORK_DIR/bin/"* "$WORK_DIR/rc"
 
-initd() { ucode -L "$LIB" "$LIB/service/initd.uc" "$@"; }
+initd() { "$PROKOP_RUST_CORE" router-v1 service/initd "$LIB" "$@"; }
 
 # The scheduled retry worker: `sh -c <script> sh <delay>`.
 retry_worker() { head -n 1 "$STATE_DIR/start-retry.pid" 2>/dev/null || true; }
@@ -105,18 +105,15 @@ scheduled_delay() {
   [ -n "$pid" ] && process_running "$pid" || return 1
   tr '\0' '\n' <"/proc/$pid/cmdline" | tail -n 1
 }
-# The worker goes first: with only its sleep killed it would run the retry.
 kill_retry_worker() {
-  local pid children child
+  local pid
   pid="$(retry_worker)"
   [ -n "$pid" ] || return 0
-  children="$(pgrep -P "$pid" || true)"
-  owned_kill KILL "$pid" || true
-  for child in $children; do owned_kill KILL "$child" || true; done
-  wait_until 5 process_gone "$pid" || true
-  rm -f "$STATE_DIR/start-retry.pid"
+  initd cancel-scheduled-start-retry "$STATE_DIR/start-retry.pid"
+  wait_until 5 process_gone "$pid" || fail "timer was not cancelled"
 }
 reset_case() {
+  rm -f "$STATE_DIR/start.retry"
   kill_retry_worker
   rm -f "$STATE_DIR/start.retry" "$WORK_DIR/runtime.up" "$WORK_DIR/start.status"
   : >"$EVENTS"
@@ -190,15 +187,18 @@ rm -f "$PROKOP_RC_D_DIR/S99prokop"
 #    check (a sing-box it does not own).
 FAKE_LIB="$WORK_DIR/fake-lib"
 mkdir -p "$FAKE_LIB/service" "$FAKE_LIB/diagnostics" "$FAKE_LIB/dns"
-cat >"$FAKE_LIB/service/state.uc" <<'UC'
-exit((ARGV[0] ?? "") == "prokop-running" ? 1 : 0);
-UC
-cat >"$FAKE_LIB/diagnostics/health.uc" <<'UC'
-system("printf '%s\\n' 'health " + join(" ", ARGV) + "' >>" + getenv("EVENTS"));
-UC
-printf 'exit(0);\n' >"$FAKE_LIB/dns/apply.uc"
+cat >"$FAKE_LIB/service/state" <<'SH'
+#!/bin/sh
+[ "$1" != prokop-running ]
+SH
+cat >"$FAKE_LIB/diagnostics/health" <<'SH'
+#!/bin/sh
+printf 'health %s\n' "$*" >>"$EVENTS"
+SH
+printf '#!/bin/sh\nexit 0\n' >"$FAKE_LIB/dns/apply"
+chmod +x "$FAKE_LIB"/*/*
 lifecycle_start() {
-  env PROKOP_LIB="$FAKE_LIB" ucode -L "$LIB" "$LIB/service/lifecycle.uc" start >/dev/null 2>&1 &&
+  env PROKOP_TEST_MODULES="$FAKE_LIB" "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$LIB" start >/dev/null 2>&1 &&
     fail "the lifecycle start next to a foreign sing-box succeeded"
   return 0
 }

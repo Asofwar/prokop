@@ -43,7 +43,7 @@ config settings 'settings'
         option torrserver_jail '0'
         # Optional dependency mirror, off when empty. When set, lists, rule
         # sets and some components are downloaded through it. OpenWrt feeds
-        # move to it only when /usr/share/prokop/mirror-migration.sh runs
+        # move to it only when the package manager applies the mirror setting
         # (every Prokop package install does) and stay there when it is
         # cleared. Prokop releases never use it.
         option mirror_base_url ''

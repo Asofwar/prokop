@@ -15,11 +15,11 @@ set -euo pipefail
 # and deletes it when it succeeds); the background job removes the script
 # together with the status.
 #
-# full-uninstall.sh runs against a fixture root; the package manager, nft, ip
+# The native worker runs against a fixture root; the package manager, nft, ip
 # and Prokop's CLI are stubs.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SCRIPT="$ROOT_DIR/prokop/files/usr/lib/full-uninstall.sh"
+CORE=$(realpath "${PROKOP_RUST_CORE:-$ROOT_DIR/rust/target/release/prokop-core}")
 REAL_SLEEP="$(command -v sleep)"
 WORK="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$WORK"' EXIT
@@ -80,7 +80,7 @@ settled() {
 
 run_removal() {
   PROKOP_UNINSTALL_ROOT="$ROOT" PROKOP_MIRROR_BASE_URL=https://mirror.51343.ru PATH="$WORK/bin:$ROOT/bin:$PATH" \
-    sh "$SCRIPT" start >"$ROOT/response"
+    "$CORE" cli full_uninstall >"$ROOT/response"
   wait_until 60 settled || fail "the removal did not finish"
   printf '%s\n' "$status" | grep -q "\"state\":\"$1\"" || fail "the removal did not end $1: $status"
   STATUS_FILE="$(ls "$ROOT"/www/prokop-uninstall.*.json)"

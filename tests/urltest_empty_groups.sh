@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-GENERATOR_UC="$PROKOP_LIB/singbox/generator.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+GENERATOR_MODULE=singbox/generator
 WORK_DIR="$(mktemp -d)"
 
 cleanup() { rm -rf "$WORK_DIR"; }
@@ -15,7 +15,7 @@ fail() {
 }
 
 generate() {
-  ucode -L "$PROKOP_LIB" "$GENERATOR_UC" generate-config-fixture "$1" "$2" 127.0.0.1
+  "$PROKOP_RUST_CORE" router-v1 "$GENERATOR_MODULE" "$PROKOP_LIB" generate-config-fixture "$1" "$2" 127.0.0.1
 }
 
 # A group which loses every leaf to its filter must fail while the config is

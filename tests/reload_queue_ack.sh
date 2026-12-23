@@ -2,7 +2,7 @@
 set -eu
 
 # Queued reload acknowledgement (UC-005, UC-047). When another lifecycle
-# action owns reload.lock, service/initd.uc only queues a reload and still
+# action owns reload.lock, service/initd only queues a reload and still
 # exits 0. Callers that must not mistake that for a completed reload (a list
 # worker, a snapshot restore, an autotune apply) pass their own reason and
 # get the `queued` token on stdout, through the real init.d script. Other
@@ -12,11 +12,10 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT/tests/helpers/owned_processes.sh"
-LIB="$ROOT/prokop/files/usr/lib"
-INITD_UC="$LIB/service/initd.uc"
-STATE_UC="$LIB/service/state.uc"
+LIB="$ROOT/rust/src/router"
+INITD_MODULE=service/initd
+STATE_MODULE=service/state
 INITD="$ROOT/prokop/files/etc/init.d/prokop"
-REAL_UCODE="$(command -v ucode)"
 WORK="$(mktemp -d)"
 holder=""
 cleanup() {
@@ -27,7 +26,7 @@ trap cleanup EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 
 mkdir -p "$WORK/bin" "$WORK/run"
-export PROKOP_LIB="$LIB" TEST_LIB="$LIB" REAL_INITD="$INITD" REAL_UCODE
+export PROKOP_LIB="$LIB" TEST_LIB="$LIB" REAL_INITD="$INITD" PROKOP_RUST_CORE
 export PROKOP_BIN="$WORK/bin/prokop"
 export PROKOP_RUNTIME_STATE_DIR="$WORK/run/prokop"
 export PROKOP_PENDING_RELOAD_FILE="$WORK/run/prokop/reload.pending"
@@ -36,12 +35,13 @@ export PROKOP_SERVICE_INIT="$WORK/init.d"
 export PATH="$WORK/bin:$PATH"
 
 # UI state and dnsmasq failsafe are outside this contract.
-cat > "$WORK/bin/ucode" <<'STUB'
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat > "$WORK/bin/peer" <<'STUB'
 #!/bin/sh
-case "${3:-}" in
-  */service/ui.uc|*/dns/apply.uc) exit 0 ;;
+case "${2:-}" in
+  service/ui|dns/apply) exit 0 ;;
 esac
-exec "$REAL_UCODE" "$@"
+exec "$PROKOP_RUST_CORE" "$@"
 STUB
 cat > "$WORK/bin/prokop" <<'STUB'
 #!/bin/sh
@@ -59,11 +59,11 @@ action="$1"; shift
 initscript="$REAL_INITD"
 . "$REAL_INITD"
 PROKOP_LIB="$TEST_LIB"
-PROKOP_INITD_UC="$TEST_LIB/service/initd.uc"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 [ "$action" = reload ] || exit 1
 reload_service "$@"
 STUB
-chmod +x "$WORK/bin/ucode" "$WORK/bin/prokop" "$WORK/init.d"
+chmod +x "$WORK/bin/peer" "$WORK/bin/prokop" "$WORK/init.d"
 
 # A live lifecycle action owns the reload lock.
 mkdir -p "$PROKOP_RUNTIME_STATE_DIR" "$PROKOP_RELOAD_LOCK_DIR"
@@ -71,10 +71,10 @@ sleep 300 >/dev/null 2>&1 &
 holder=$!
 echo "$holder" > "$PROKOP_RELOAD_LOCK_DIR/pid"
 
-initd() { "$REAL_UCODE" -L "$LIB" "$INITD_UC" reload-service "$1" "$$"; }
+initd() { "$PROKOP_RUST_CORE" router-v1 "$INITD_MODULE" "$LIB" reload-service "$1" "$$"; }
 stamp() { printf '%s:%s' "$(stat -c '%Y:%s' "$PROKOP_PENDING_RELOAD_FILE")" "$(cat "$PROKOP_PENDING_RELOAD_FILE")"; }
 
-# 1. initd.uc: restore, autotune and list-content requests are acknowledged
+# 1. initd: restore, autotune and list-content requests are acknowledged
 #    as queued; the status stays 0 and the request is kept in reload.pending.
 for reason in config-restore autotune list-content; do
   rm -f "$PROKOP_PENDING_RELOAD_FILE"
@@ -103,17 +103,17 @@ out="$("$WORK/init.d" reload)" || fail "init.d changed the status of an ordinary
 [ ! -e "$PROKOP_RUNTIME_STATE_DIR/runtime.log" ] || fail "a queued request reached the runtime"
 
 # 4. Every queued request leaves a distinct marker, also within one second
-#    and with the same reason (initd.uc and state.uc writers alike).
+#    and with the same reason (initd and state writers alike).
 for _ in 1 2 3; do
   initd config-restore > /dev/null
   first="$(stamp)"
   initd config-restore > /dev/null
-  [ "$(stamp)" != "$first" ] || fail "initd.uc rewrote an identical pending marker"
-  "$REAL_UCODE" -L "$LIB" "$STATE_UC" mark-pending-reload "$PROKOP_PENDING_RELOAD_FILE" reload_busy
+  [ "$(stamp)" != "$first" ] || fail "initd rewrote an identical pending marker"
+  "$PROKOP_RUST_CORE" router-v1 "$STATE_MODULE" "$LIB" mark-pending-reload "$PROKOP_PENDING_RELOAD_FILE" reload_busy
   first="$(stamp)"
-  "$REAL_UCODE" -L "$LIB" "$STATE_UC" mark-pending-reload "$PROKOP_PENDING_RELOAD_FILE" reload_busy
-  [ "$(stamp)" != "$first" ] || fail "state.uc rewrote an identical pending marker"
-  [ "$(sed -n 1p "$PROKOP_PENDING_RELOAD_FILE")" = "reason=reload_busy" ] || fail "state.uc marker lost its reason"
+  "$PROKOP_RUST_CORE" router-v1 "$STATE_MODULE" "$LIB" mark-pending-reload "$PROKOP_PENDING_RELOAD_FILE" reload_busy
+  [ "$(stamp)" != "$first" ] || fail "state rewrote an identical pending marker"
+  [ "$(sed -n 1p "$PROKOP_PENDING_RELOAD_FILE")" = "reason=reload_busy" ] || fail "state marker lost its reason"
 done
 
 # 5. A free lock runs the reload: no token, the runtime reload happens.

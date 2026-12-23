@@ -2,9 +2,9 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-GENERATOR_UC="$PROKOP_LIB/singbox/generator.uc"
-VALIDATOR_UC="$PROKOP_LIB/config/validator.uc"
+export PROKOP_LIB="$ROOT_DIR/rust/src/router"
+GENERATOR_MODULE=singbox/generator
+VALIDATOR_MODULE=config/validator
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -21,7 +21,7 @@ generate_config() {
   local fixture="$1"
   local output="$2"
   mkdir -p "${output}.section-cache"
-  ucode -L "$PROKOP_LIB" "$GENERATOR_UC" generate-config-fixture \
+  "$PROKOP_RUST_CORE" router-v1 "$GENERATOR_MODULE" "$PROKOP_LIB" generate-config-fixture \
     "$fixture" "$output" "127.0.0.1"
 }
 
@@ -37,7 +37,7 @@ validate_fixture() {
     input.settings.yacd_secret_key ??= "test-clash-secret";
     fs.writeFileSync(process.argv[2], JSON.stringify(input));
   ' "$fixture" "$normalized"
-  PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$VALIDATOR_UC" \
+  "$PROKOP_RUST_CORE" router-v1 "$VALIDATOR_MODULE" "$PROKOP_LIB" \
     validate-runtime-fixture "$normalized" "{}"
 }
 
@@ -164,39 +164,32 @@ done
 
 # Legacy dashboard options are ignored. Group filters now own membership.
 
-ucode -e '
+node -e '
 let fs = require("fs");
-function fail(message) { die(message + "\n"); }
+function fail(message) {
+  throw new Error(message + "\n");
+}
 function outbound_by_tag(config, tag) {
-    for (let outbound in config.outbounds || [])
-        if (outbound && outbound.tag == tag)
-            return outbound;
-    return null;
+  for (let outbound of config.outbounds || []) if (outbound && outbound.tag == tag) return outbound;
+  return null;
 }
 function assert_array(value, expected, label) {
-    value = value || [];
-    if (length(value) != length(expected))
-        fail(label + " length mismatch: " + sprintf("%J", value));
-    for (let i = 0; i < length(expected); i++)
-        if (value[i] != expected[i])
-            fail(label + " mismatch: " + sprintf("%J", value));
+  value = value || [];
+  if (value.length != expected.length) fail(label + " length mismatch: " + JSON.stringify(value));
+  for (let i = 0; i < expected.length; i++) if (value[i] != expected[i]) fail(label + " mismatch: " + JSON.stringify(value));
 }
-let disabled = outbound_by_tag(json(fs.readfile(ARGV[0])), "proxy-out");
-let include = outbound_by_tag(json(fs.readfile(ARGV[1])), "proxy-out");
-let exclude = outbound_by_tag(json(fs.readfile(ARGV[2])), "proxy-out");
-let mixed = outbound_by_tag(json(fs.readfile(ARGV[3])), "proxy-out");
-assert_array(disabled.outbounds, [ "Alpha", "Beta", "Gamma", "proxy-urltest-ut_main-out", "proxy-priority-pg_shared-out", "proxy-priority-pg_main-out" ], "group members on dashboard");
-assert_array(include.outbounds, [ "Alpha", "Beta", "Gamma", "proxy-urltest-ut_main-out", "proxy-priority-pg_shared-out", "proxy-priority-pg_main-out" ], "same-name URLTest and Priority groups");
+let disabled = outbound_by_tag(JSON.parse(fs.readFileSync(process.argv[1], "utf8")), "proxy-out");
+let include = outbound_by_tag(JSON.parse(fs.readFileSync(process.argv[2], "utf8")), "proxy-out");
+let exclude = outbound_by_tag(JSON.parse(fs.readFileSync(process.argv[3], "utf8")), "proxy-out");
+let mixed = outbound_by_tag(JSON.parse(fs.readFileSync(process.argv[4], "utf8")), "proxy-out");
+assert_array(disabled.outbounds, ["Alpha", "Beta", "Gamma", "proxy-urltest-ut_main-out", "proxy-priority-pg_shared-out", "proxy-priority-pg_main-out"], "group members on dashboard");
+assert_array(include.outbounds, ["Alpha", "Beta", "Gamma", "proxy-urltest-ut_main-out", "proxy-priority-pg_shared-out", "proxy-priority-pg_main-out"], "same-name URLTest and Priority groups");
 assert_array(exclude.outbounds, include.outbounds, "legacy exclude options ignored");
 assert_array(mixed.outbounds, include.outbounds, "legacy mixed options ignored");
-for (let path in [ ARGV[4], ARGV[5] ])
-    assert_array(outbound_by_tag(json(fs.readfile(path)), "proxy-out").outbounds,
-        include.outbounds, "invalid legacy dashboard options ignored");
-assert_array(outbound_by_tag(json(fs.readfile(ARGV[6])), "proxy-out").outbounds,
-    [ "Alpha", "Beta", "Gamma", "Delta", "Echo" ], "without groups all servers remain visible");
-if (mixed.default != "proxy-urltest-ut_main-out")
-    fail("section selector should still default to the first URLTest group");
-' "$WORK_DIR/disabled-config.json" "$WORK_DIR/include-config.json" \
+for (let path of [process.argv[5], process.argv[6]]) assert_array(outbound_by_tag(JSON.parse(fs.readFileSync(path, "utf8")), "proxy-out").outbounds, include.outbounds, "invalid legacy dashboard options ignored");
+assert_array(outbound_by_tag(JSON.parse(fs.readFileSync(process.argv[7], "utf8")), "proxy-out").outbounds, ["Alpha", "Beta", "Gamma", "Delta", "Echo"], "without groups all servers remain visible");
+if (mixed.default != "proxy-urltest-ut_main-out") fail("section selector should still default to the first URLTest group");
+' -- "$WORK_DIR/disabled-config.json" "$WORK_DIR/include-config.json" \
   "$WORK_DIR/exclude-config.json" "$WORK_DIR/mixed-config.json" \
   "$WORK_DIR/invalid-group-config.json" "$WORK_DIR/invalid-mode-config.json" \
   "$WORK_DIR/no-groups-config.json" ||

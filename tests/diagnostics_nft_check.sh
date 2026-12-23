@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The NFT check of Diagnostics (diagnostics/runtime.uc check-nft-rules and
+# The NFT check of Diagnostics (diagnostics/runtime check-nft-rules and
 # check-nft) must not raise false alarms or pass vacuously (UC-107):
 #   - Prokop's own tables (TorrServer Direct, the autotune probe, the DPI
 #     guard, the kill-switch) set marks too; they are no "additional marking
@@ -15,7 +15,7 @@ set -euo pipefail
 #     data, not only the shared sets nothing fills.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK:?}"' EXIT HUP INT TERM
 
@@ -89,7 +89,7 @@ $( [ -n "$2" ] && printf 'table inet %s {\n\tmeta mark set 0x00000001 counter\n}
 }
 
 check() {
-  PATH="$WORK/bin:$PATH" NFT_DIR="$WORK/nft" PROKOP_LIB="$LIB" ucode -L "$LIB" "$LIB/diagnostics/runtime.uc" check-nft-rules
+  PATH="$WORK/bin:$PATH" NFT_DIR="$WORK/nft" PROKOP_LIB="$LIB" "$PROKOP_RUST_CORE" router-v1 diagnostics/runtime "$LIB" check-nft-rules
 }
 
 scenario 7 ""
@@ -122,7 +122,7 @@ NODE
 
 # The ruleset excerpt shown under the warning lists foreign tables only.
 scenario 7 "fw4mark"
-PATH="$WORK/bin:$PATH" NFT_DIR="$WORK/nft" ucode -L "$LIB" "$LIB/diagnostics/status.uc" nft-ruleset-other-mark-lines ProkopTable \
+PATH="$WORK/bin:$PATH" NFT_DIR="$WORK/nft" "$PROKOP_RUST_CORE" router-v1 diagnostics/status "$LIB" nft-ruleset-other-mark-lines ProkopTable \
   <"$WORK/nft/list_ruleset" >"$WORK/lines.txt"
 grep -q '0x00000001' "$WORK/lines.txt" || fail "the foreign marking rule is listed"
 if grep -q '0x08000000' "$WORK/lines.txt"; then fail "Prokop's TorrServer Direct table is listed as foreign: $(cat "$WORK/lines.txt")"; fi
@@ -134,7 +134,7 @@ JSON
 printf '{"nftables":[{"set":{"name":"prokop_rule_vpn_subnets","elem":["10.0.0.0/8","192.0.2.0/24"]}}]}\n' >"$WORK/nft/-j_list_set_inet_ProkopTable_prokop_rule_vpn_subnets"
 printf '{"nftables":[{"set":{"name":"prokop_rule_vpn_ports","elem":[443]}}]}\n' >"$WORK/nft/-j_list_set_inet_ProkopTable_prokop_rule_vpn_ports"
 for s in prokop_rule_vpn_subnets prokop_rule_vpn_ports; do : >"$WORK/nft/list_set_inet_ProkopTable_$s"; done
-PATH="$WORK/bin:$PATH" NFT_DIR="$WORK/nft" PROKOP_LIB="$LIB" ucode -L "$LIB" "$LIB/diagnostics/runtime.uc" nft-rule-set-statistics \
+PATH="$WORK/bin:$PATH" NFT_DIR="$WORK/nft" PROKOP_LIB="$LIB" "$PROKOP_RUST_CORE" router-v1 diagnostics/runtime "$LIB" nft-rule-set-statistics \
   >"$WORK/stats.txt" 2>&1 || fail "nft-rule-set-statistics failed: $(cat "$WORK/stats.txt")"
 grep -q 'prokop_rule_vpn_subnets: 2 elements' "$WORK/stats.txt" || fail "per-rule subnet set counted: $(cat "$WORK/stats.txt")"
 grep -q 'prokop_rule_vpn_ports: 1 elements' "$WORK/stats.txt" || fail "per-rule port set counted: $(cat "$WORK/stats.txt")"

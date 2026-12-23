@@ -10,10 +10,10 @@ set -euo pipefail
 # `ip rule add` with "File exists". Stop also flushed table 105 under
 # Podkop's rule.
 #
-# nft/apply.uc runs for real; `ip` is a double with the kernel's answers.
+# nft/apply runs for real; `ip` is a double with the kernel's answers.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -55,7 +55,7 @@ exit 0
 SH
 chmod 0755 "$WORK/bin/"*
 
-nft() { ucode -L "$LIB" "$LIB/nft/apply.uc" "$@"; }
+nft() { "$PROKOP_RUST_CORE" router-v1 nft/apply "$LIB" "$@"; }
 MARK=0x00100000
 
 # 1. Podkop's entry for table 105 comes after Prokop's: the running rule is

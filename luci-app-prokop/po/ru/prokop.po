@@ -3698,6 +3698,9 @@ msgstr "не выбрано транзитное правило"
 msgid "No usable result"
 msgstr "Нет пригодного результата"
 
+msgid "No verified copy of %s is available. The installed version is unchanged. Use the local installer with both archives."
+msgstr "Проверенный архив %s недоступен. Установленная версия сохранена. Используйте локальный установщик с обоими архивами."
+
 msgid "No verified replacement"
 msgstr "Нет проверенного резерва"
 
@@ -4262,20 +4265,14 @@ msgstr "Значение профиля → текущее значение"
 msgid "Profiles use manual snapshots. Removing a name keeps its snapshot in History."
 msgstr "Профили используют ручные снимки. Удаление имени сохраняет снимок в истории."
 
-msgid "Prokop %s is not published in this release channel, so it cannot be kept for a rollback; the update was refused"
-msgstr "Prokop %s не опубликован в этом канале релизов, поэтому его нельзя сохранить для отката; обновление отменено"
-
-msgid "Prokop %s is not published in this release channel, so it cannot be kept for a rollback; the update was refused. Run the one-line installer instead: %s"
-msgstr "Prokop %s не опубликован в этом канале релизов, поэтому его нельзя сохранить для отката; обновление отменено. Запустите установщик одной командой: %s"
-
-msgid "Prokop 1.0.31 and older have no VPN kill-switch. If it is enabled, the installation removes its protection, and protected traffic is no longer blocked while Prokop is stopped."
-msgstr "В Prokop 1.0.31 и более ранних версиях нет VPN kill-switch. Если он включён, установка снимет его защиту, и защищённый трафик больше не будет блокироваться, пока Prokop остановлен."
-
 msgid "Prokop and sing-box have been removed. Original repositories have been restored."
 msgstr "Prokop и sing-box удалены. Исходные репозитории восстановлены."
 
 msgid "Prokop could not apply the change; see the Prokop log."
 msgstr "Prokop не смог применить изменение; подробности в журнале Prokop."
+
+msgid "Prokop could not complete the rollback. Keep the recovery files and check the system log."
+msgstr "Откат Prokop не завершён. Сохраните файлы восстановления и проверьте системный журнал."
 
 msgid "Prokop does not apply recommendations in this mode."
 msgstr "В этом режиме Prokop не применяет рекомендации."
@@ -4345,6 +4342,9 @@ msgstr "Prokop измеряет цели по расписанию и показ
 
 msgid "Prokop needs attention"
 msgstr "Prokop требует внимания"
+
+msgid "Prokop needs more space in /tmp. %s KiB free, %s KiB required."
+msgstr "В /tmp недостаточно места для Prokop. Свободно %s КиБ, требуется %s КиБ."
 
 msgid "Prokop never turns DPI bypass off by itself; remove the targets from the rule manually if you want."
 msgstr "Prokop никогда сам не отключает обход DPI; при желании уберите цели из правила вручную."
@@ -6113,8 +6113,14 @@ msgstr "DNS Prokop для устройств"
 msgid "The Prokop interface is out of date"
 msgstr "Интерфейс Prokop устарел"
 
+msgid "The Prokop packages failed validation before the service was stopped."
+msgstr "Пакеты Prokop не прошли проверку. Служба не останавливалась."
+
 msgid "the Prokop transparent proxy"
 msgstr "прозрачный прокси Prokop"
+
+msgid "The Prokop update failed. The previous version and settings were restored."
+msgstr "Обновить Prokop не удалось. Восстановлены прежняя версия и настройки."
 
 msgid "The recommendation is not confirmed yet."
 msgstr "Рекомендация ещё не подтверждена."

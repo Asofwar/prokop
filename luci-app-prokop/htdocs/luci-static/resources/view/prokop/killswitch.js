@@ -104,7 +104,7 @@ function format(template, values) {
   );
 }
 
-// The details the router writes in English (killswitch/runtime.uc), in the
+// The details the router writes in English (killswitch/runtime), in the
 // interface language. A detail this page does not know is not shown in
 // English: it points to the system log, where the router writes it (FE-15).
 const KNOWN_DETAILS = [
@@ -215,7 +215,7 @@ function detailText(detail) {
 }
 
 // The page says in the interface language what the router recorded as a
-// code with parameters (killswitch/runtime.uc, FE-10). A detail is the
+// code with parameters (killswitch/runtime, FE-10). A detail is the
 // router's English text, translated where this page knows it (FE-15); a
 // code this page does not know falls back to the English message.
 function codedMessage(item, fallback) {

@@ -2,7 +2,7 @@ export interface FullUninstallStatus {
   state?: string;
   phase?: string;
   // What of Prokop is still in place when that failed the removal, as
-  // comma-separated item codes (full-uninstall.sh find_left_behind; UC-028).
+  // comma-separated item codes (uninstall::leftovers; UC-028).
   left?: string;
 }
 
@@ -41,7 +41,7 @@ export function describeLeftItems(left: string): string {
 // How long the dialog follows the removal before it says it could not
 // confirm the end: the removal proper, and before it the wait for a
 // configuration change that began earlier (phase "transactions": up to 60
-// checks of a second and a look at the processes each; full-uninstall.sh,
+// checks of a second and a look at the processes each; uninstall::Removal,
 // UC-084). That wait has a time of its own and does not count against the
 // removal, which gets its whole time once the wait is over.
 export const REMOVAL_WAIT_MS = 180000;
@@ -83,7 +83,7 @@ export function describeFailedRemoval(status: FullUninstallStatus): string {
   }
   // A configuration change that began before the removal (a snapshot
   // restore, an autotune run) did not end in time: nothing was stopped or
-  // removed (full-uninstall.sh; UC-084).
+  // removed (uninstall::Removal; UC-084).
   if (status.phase === 'transactions') {
     return _(
       'Prokop is still changing its configuration (a snapshot restore, an autotune run or another change), so nothing was removed. Try again once it has finished.',

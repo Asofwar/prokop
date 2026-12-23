@@ -2,13 +2,12 @@
 set -euo pipefail
 
 # DPI autotune stage 5: controlled application of a selected strategy with
-# production verification and automatic rollback (autotune/apply.uc).
-# The real config/snapshots.uc transaction, snapshots, LKG and process
+# production verification and automatic rollback (autotune/apply).
+# The real config/snapshots transaction, snapshots, LKG and process
 # identity are used; guard, validator, health, reload, uci, curl and nft are
 # stand-ins at the edges.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
-REAL_UCODE="$(command -v ucode)"
+LIB="$ROOT/rust/src/router"
 # shellcheck source=tests/helpers/autotune_stubs.sh
 . "$ROOT/tests/helpers/autotune_stubs.sh"
 # shellcheck source=tests/helpers/wait.sh
@@ -21,17 +20,16 @@ checks_started() { grep -q '^dig' "$STUB_LOG/dig.log" 2>/dev/null; }
 
 # The fixture of a group of cases: stand-ins and state under its $WORK.
 apply_fixture() {
-export REAL_UCODE STATE="$WORK/state" WAIT_HELPER="$ROOT/tests/helpers/wait.sh" OWNED_PROCESSES="$ROOT/tests/helpers/owned_processes.sh"
+export PROKOP_RUST_CORE STATE="$WORK/state" WAIT_HELPER="$ROOT/tests/helpers/wait.sh" OWNED_PROCESSES="$ROOT/tests/helpers/owned_processes.sh"
 export PROKOP_CONFIG_FILE="$WORK/config/prokop"
 export PROKOP_SNAPSHOT_DIR="$WORK/snapshots" PROKOP_SNAPSHOT_HASH_DIR="$WORK/hash"
-# A store of 10 snapshots (config/retention.uc), 8 of them for manual ones.
+# A store of 10 snapshots (config/retention), 8 of them for manual ones.
 export PROKOP_RETENTION_FILE="$WORK/etc/retention.json"
 mkdir -p "$WORK/etc"
 printf '{"history_limit":50,"snapshot_limit":10}\n' > "$PROKOP_RETENTION_FILE"
 export PROKOP_RELOAD_COMMAND="$WORK/reload" PROKOP_BIN="$WORK/bin/prokop"
 export PROKOP_AUTOTUNE_APPLY_STATE="$WORK/etc/autotune-apply.json"
 export PROKOP_AUTOTUNE_UCI="$WORK/bin/uci"
-export PROKOP_AUTOTUNE_ZAPRET_RUNTIME="$WORK/zapret-status.uc"
 export PROKOP_AUTOTUNE_SINGBOX_CONFIG="$WORK/sing-box.json"
 export PROKOP_RELOAD_LOCK_DIR="$WORK/run/reload.lock" PROKOP_PENDING_RELOAD_FILE="$WORK/run/reload.pending"
 export PROKOP_STOP_REQUESTED_FILE="$WORK/run/stop.requested"
@@ -40,34 +38,42 @@ export PROKOP_AUTOTUNE_TMPDIR="$WORK/tmp" PROKOP_AUTOTUNE_UCI_SAVEDIR="$WORK/uci
 SECRET='SECRET-TOKEN-7f3a'
 mkdir -p "$STATE" "$WORK/config" "$WORK/etc" "$WORK/run" "$WORK/tmp" "$WORK/uci-save"
 
-# ucode wrapper: restore guard, runtime validator and health are modelled;
-# everything else (apply.uc, snapshots.uc, catalog, ...) is the real code.
-cat > "$WORK/bin/ucode" <<'SH'
+# Rust wrapper: restore guard, runtime validator and health are modelled;
+# everything else (apply, snapshots, catalog, ...) is the real code.
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat > "$WORK/bin/peer" <<'SH'
 #!/bin/sh
-case "${3:-}" in
-  */nft/apply.uc)
+case "${2:-}" in
+  nft/apply)
     case "$4" in
       ensure-dpi-transition-guard) echo "$$" > "$STATE/guard.pid"; [ -z "${GUARD_FAIL:-}" ] || exit 1; [ -z "${GUARD_SLEEP:-}" ] || sleep "$GUARD_SLEEP"; touch "$NFT_STATE/tables/ProkopConfigRestoreDpiGuard"; [ -z "${GUARD_HOLD:-}" ] || sleep "$GUARD_HOLD"; exit 0 ;;
       remove-dpi-transition-guard) rm -f "$NFT_STATE/tables/ProkopConfigRestoreDpiGuard"; exit 0 ;;
     esac; exit 0 ;;
   # The control run of a failed verification (AT-6): stood in by $STATE/control.
-  */autotune/isolation.uc) exec "$STATE/control" "$@" ;;
-  */config/validator.uc) [ -z "${VALIDATE_SLEEP:-}" ] || sleep "$VALIDATE_SLEEP"; [ -z "${VALIDATE_FAIL:-}" ]; exit ;;
-  # Logged, and kept as health.uc keeps its journal (it drops an event kind
+  providers/zapret/runtime)
+    if [ "$4" = status ]; then
+      ready=true; running=2
+      if [ -e "$STATE/zapret-broken" ]; then ready=false; running=1; fi
+      printf '{"ready":%s,"conflict":false,"expected_process_count":2,"running_process_count":%s,"supervisor_process_count":2}\n' "$ready" "$running"
+      exit
+    fi ;;
+  autotune/isolation) exec "$STATE/control" "$@" ;;
+  config/validator) [ -z "${VALIDATE_SLEEP:-}" ] || sleep "$VALIDATE_SLEEP"; [ -z "${VALIDATE_FAIL:-}" ]; exit ;;
+  # Logged, and kept as health keeps its journal (it drops an event kind
   # it does not know).
-  */diagnostics/health.uc) echo "health $4 $5 $6 $7 $8" >> "$STUB_LOG/health.log"
-    PROKOP_HISTORY_FILE="$STATE/health/history.jsonl" PROKOP_RUNTIME_STATE_DIR="$STATE/health" exec "$REAL_UCODE" "$@" ;;
-  */config/snapshots.uc)
+  diagnostics/health) echo "health $4 $5 $6 $7 $8" >> "$STUB_LOG/health.log"
+    PROKOP_HISTORY_FILE="$STATE/health/history.jsonl" PROKOP_RUNTIME_STATE_DIR="$STATE/health" exec "$PROKOP_RUST_CORE" "$@" ;;
+  config/snapshots)
     [ "${4:-}" != confirm-working ] || [ -z "${CONFIRM_FAIL:-}" ] || { echo '{"status":"failed","reason":"stub"}'; exit 1; }
     # EDIT_BEFORE_RESTORE: an edit (LuCI Save & Apply, another tab) lands right before a restore reads the file.
     [ "${4:-}" != restore ] || [ -z "${EDIT_BEFORE_RESTORE:-}" ] || sed -i "s/option dns_rewrite_ttl '60'/option dns_rewrite_ttl '31'/" "$PROKOP_CONFIG_FILE"
     # STAGE_BEFORE_RESTORE: `uci set` without a commit right before a restore.
     [ "${4:-}" != restore ] || [ -z "${STAGE_BEFORE_RESTORE:-}" ] || echo "prokop.settings.dns_server='9.9.9.9'" > "$PROKOP_UCI_SAVEDIR/prokop" ;;
 esac
-exec "$REAL_UCODE" "$@"
+exec "$PROKOP_RUST_CORE" "$@"
 SH
-# The isolated direct run (autotune/isolation.uc run direct ...) of the
-# control: it joins the apply's lock through the real lock.uc, then answers as
+# The isolated direct run (autotune/isolation run direct ...) of the
+# control: it joins the apply's lock through the real lock, then answers as
 # $CONTROL says (refused: the control could not run). CONTROL=outsider: it
 # publishes the record it was given and waits until the test tried it.
 cat > "$STATE/control" <<'SH'
@@ -77,7 +83,7 @@ echo "mode ${10:-}" >> "$STUB_LOG/isolation.log"
 # The configuration a control run saw (AT-14: after the rollback).
 cp "$PROKOP_CONFIG_FILE" "$STATE/control.config"
 # A run ends by releasing its own record (AT-11).
-if ! "$REAL_UCODE" -L "$PROKOP_LIB" -e 'let l = require("autotune.lock"), ok = l.acquire(); l.release(); exit(ok ? 0 : 1);'; then
+if ! "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$PROKOP_LIB" autotune-acquire; then
   echo '{"status":"failed","reason":"lock_unavailable"}'; exit 1
 fi
 echo "joined $PROKOP_AUTOTUNE_LOCK_OWNER" >> "$STUB_LOG/isolation.log"
@@ -98,7 +104,8 @@ case "$control" in
 esac
 SH
 printf '#!/bin/sh\necho 1.0.26-test\n' > "$WORK/bin/prokop"
-# sync (core/durable.uc) fails while a file of $SYNC_FAIL_GLOB exists.
+# sync (core/durable) fails while a file of $SYNC_FAIL_GLOB exists.
+export PROKOP_TEST_FLUSH="$WORK/bin/sync"
 printf '#!/bin/sh\nfor f in ${SYNC_FAIL_GLOB:-}; do [ ! -e "$f" ] || exit 1; done\nexit 0\n' > "$WORK/bin/sync"
 
 # nft: tables and the production queue rule of the Dpi rule (mark 0x01000001 on
@@ -113,7 +120,7 @@ case "$*" in
   "list table inet ProkopTableDpiGuard") [ -e "$NFT_STATE/tables/ProkopTableDpiGuard" ]; exit $? ;;
   "list chain inet "*) [ -e "$NFT_STATE/chains/$4.$5" ]; exit $? ;;
   "list ruleset") echo "table inet ProkopTable {"; echo "}"; exit 0 ;;
-  # The marked verification of a device-limited rule (autotune/apply.uc).
+  # The marked verification of a device-limited rule (autotune/apply).
   "-f -") cat > "$STATE/verify.nft"
     [ -z "${VERIFY_CREATE_FAIL:-}" ] || exit 1
     grep -q '^create table inet ProkopAutotuneVerify$' "$STATE/verify.nft" || exit 1
@@ -133,7 +140,7 @@ case "$*" in
   "-j list chain inet ProkopTable mangle_output")
     read -r p < "$STATE/prod.counter"
     # PROD_LIMIT: the queue rule takes the first packets of a connection
-    # (settings nfqws_first_packets, nft/apply.uc).
+    # (settings nfqws_first_packets, nft/apply).
     limit=""
     [ -z "${PROD_LIMIT:-}" ] || limit="$(printf '{"match":{"op":"==","left":{"ct":{"key":"packets","dir":"original"}},"right":{"range":[1,%s]}}},' "$PROD_LIMIT")"
     printf '{"nftables":[{"rule":{"family":"inet","table":"ProkopTable","chain":"mangle_output","handle":119,"expr":[{"match":{"op":"==","left":{"&":[{"meta":{"key":"mark"}},4278190335]},"right":16777217}},{"match":{"op":"==","left":{"meta":{"key":"l4proto"}},"right":"tcp"}},%s{"counter":{"packets":%s,"bytes":0}},{"queue":{"num":4000,"flags":["bypass"]}}]}}]}\n' "$limit" "$p"; exit 0 ;;
@@ -164,7 +171,7 @@ printf '%s\n' "$@" > "$STUB_LOG/curl.args"
 # SNAPSHOT_DURING_VERIFY: a lifecycle reload (WAN up, a list update) takes its
 # automatic snapshot while the candidate is verified, once.
 if [ -n "${SNAPSHOT_DURING_VERIFY:-}" ] && [ ! -e "$STATE/prod.verify-snapshot" ]; then
-  "$REAL_UCODE" -L "$PROKOP_LIB" "$PROKOP_LIB/config/snapshots.uc" create automatic > "$STATE/prod.verify-snapshot" || true
+  "$PROKOP_RUST_CORE" router-v1 "config/snapshots" "$PROKOP_LIB" create automatic > "$STATE/prod.verify-snapshot" || true
 fi
 if printf '%s\n' "$@" | grep -q -- '--resolve'; then echo "curl isolated" >> "$STUB_LOG/curl.log"; else echo "curl production" >> "$STUB_LOG/curl.log"; fi
 [ -z "${PROD_SLEEP:-}" ] || sleep "$PROD_SLEEP"
@@ -217,32 +224,8 @@ case "$*" in
   *) printf '%b' "${LOCAL_DIG_ANSWER-198.18.0.5\n}" ;;
 esac
 SH
-# uci on a private copy: -c DIR -t SAVE set/commit/get <package>.<section>.<option>.
-cat > "$WORK/bin/uci" <<'SH'
-#!/usr/bin/env bash
-dir=""
-while [ $# -gt 0 ]; do case "$1" in -c) dir="$2"; shift 2 ;; -t) shift 2 ;; *) break ;; esac; done
-echo "uci $dir $*" >> "$STUB_LOG/uci.log"
-case "$dir" in /etc/config|"") echo "uci touched the live config" >&2; exit 9 ;; esac
-cmd="$1"; arg="${2:-}"
-path="${arg%%=*}"; pkg="$(cut -d. -f1 <<<"$path")"; sec="$(cut -d. -f2 <<<"$path")"; opt="$(cut -d. -f3 <<<"$path")"
-f="$dir/$pkg"; [ -e "$f" ] || { echo "uci: package $pkg missing" >&2; exit 1; }
-case "$cmd" in
-  set)
-    [ -z "${UCI_FAIL:-}" ] || exit 1
-    [ -z "${UCI_SLEEP:-}" ] || sleep "$UCI_SLEEP"
-    value="${arg#*=}"
-    awk -v s="$sec" -v o="$opt" -v v="$value" '
-      function flush() { if (in_s && !done) { print "\toption " o " '"'"'" v "'"'"'"; done = 1 } }
-      /^config / { flush(); in_s = ($0 ~ "^config section .?" s ".?$") }
-      in_s && $1 == "option" && $2 == o { print "\toption " o " '"'"'" v "'"'"'"; done = 1; next }
-      { print }
-      END { flush() }' "$f" > "$f.new" && mv "$f.new" "$f"
-    [ -z "${UCI_EXTRA_CHANGE:-}" ] || sed -i "s/option dns_server '1.1.1.1'/option dns_server '9.9.9.9'/" "$f" ;;
-  commit) exit 0 ;;
-  get) awk -v s="$sec" -v o="$opt" '/^config / { in_s = ($0 ~ "^config section .?" s ".?$") } in_s && $1 == "option" && $2 == o { sub(/^[ \t]*option [^ \t]+[ \t]+/, ""); gsub(/^'"'"'|'"'"'$/, ""); print }' "$f" ;;
-esac
-SH
+# Instrument the real libuci package before its in-memory export.
+export PROKOP_TEST_UCI_EXPORT_LOG="$STUB_LOG/uci.log"
 # Prokop reload: outcomes from $STATE/reload.plan ("0", "1 0", ...); a
 # successful reload restarts the Dpi rule's nfqws with the configured strategy.
 # q is init.d behind a busy reload.lock: status 0, "queued" on stdout and
@@ -258,7 +241,7 @@ echo "reload $rc" >> "$STUB_LOG/reload.log"
 [ -z "${EDIT_ON_RELOAD:-}" ] || [ "$(grep -c '^reload' "$STUB_LOG/reload.log")" != "$EDIT_ON_RELOAD" ] ||
   sed -i "s/option dns_rewrite_ttl '60'/option dns_rewrite_ttl '31'/" "$PROKOP_CONFIG_FILE"
 if [ "$rc" = q ] || [ "$rc" = m ]; then
-  "$REAL_UCODE" -L "$PROKOP_LIB" "$PROKOP_LIB/service/state.uc" mark-pending-reload "$PROKOP_PENDING_RELOAD_FILE" reload_busy
+  "$PROKOP_RUST_CORE" router-v1 "service/state" "$PROKOP_LIB" mark-pending-reload "$PROKOP_PENDING_RELOAD_FILE" reload_busy
   [ "$rc" = m ] || echo queued
   exit 0
 fi
@@ -294,14 +277,9 @@ fi
 "$ZAPRET_NFQWS_BIN" --qnum=4000 --dpi-desync-fwmark=0x40000000 $opt >/dev/null 2>&1 &
 pid=$!
 wait_until 10 bound "$pid" || fixture_fail "nfqws $pid did not bind queue 4000"
-"$REAL_UCODE" -L "$PROKOP_LIB" "$PROKOP_LIB/core/pidfile_cli.uc" record "$pid" "$ZAPRET_CHILD_PID_DIR/Dpi.pid"
+"$PROKOP_RUST_CORE" router-v1 "core/pidfile_cli" "$PROKOP_LIB" record "$pid" "$ZAPRET_CHILD_PID_DIR/Dpi.pid"
 SH
-cat > "$WORK/zapret-status.uc" <<'UC'
-let broken = require("fs").stat(getenv("STATE") + "/zapret-broken") != null;
-print(sprintf("%J\n", { ready: !broken, conflict: false, expected_process_count: 2, running_process_count: broken ? 1 : 2,
-    supervisor_process_count: 2 }));
-UC
-chmod +x "$STATE/control" "$WORK/bin/ucode" "$WORK/bin/prokop" "$WORK/bin/sync" "$WORK/bin/nft" "$WORK/bin/curl" "$WORK/bin/dig" "$WORK/bin/uci" "$WORK/reload" "$STATE/start-dpi"
+chmod +x "$STATE/control" "$WORK/bin/peer" "$WORK/bin/prokop" "$WORK/bin/sync" "$WORK/bin/nft" "$WORK/bin/curl" "$WORK/bin/dig" "$WORK/reload" "$STATE/start-dpi"
 }
 
 # A short provider default with the three profiles of the real one (HTTP, TLS, QUIC).
@@ -358,7 +336,7 @@ selection() { # selection <candidate> [host] [confidence]
     "$1" "${3:-high}" "${2:-example.com}" > "$WORK/selection.json"
 }
 at() {
-  ucode -L "$LIB" "$LIB/autotune/apply.uc" "$@" > "$WORK/out.json" || true
+  "$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" "$@" > "$WORK/out.json" || true
   [ ! -s "$STATE/fixture.error" ] || fail "fixture: $(cat "$STATE/fixture.error")"
 }
 snaps() { find "$PROKOP_SNAPSHOT_DIR" -maxdepth 1 -name "*.json" 2>/dev/null | wc -l; }
@@ -368,8 +346,8 @@ reloads() { grep -c '^reload' "$STUB_LOG/reload.log" 2>/dev/null || true; }
 dpi_args() { tr '\0' ' ' < "/proc/$(head -n 1 "$ZAPRET_CHILD_PID_DIR/Dpi.pid")/cmdline"; }
 reset_apply() {
   reset_state
-  unset PROD_PLAN PROD_SLEEP PROD_QUEUE_BUMP PROD_REMOTE DIG_SLEEP GUARD_SLEEP VALIDATE_SLEEP VALIDATE_FAIL RELOAD_SLEEP UCI_FAIL UCI_EXTRA_CHANGE BREAK_FIRST_RELOAD BREAK_ON_RELOAD CONFIRM_FAIL EDIT_BEFORE_RESTORE EDIT_ON_RELOAD STAGE_BEFORE_RESTORE NFQWS_STUB_REJECT DIG_STUB_ANSWER \
-    LOCAL_DIG_ANSWER PROD_CHAINS CLASH_DOWN HOLD_SLEEP GUARD_FAIL GUARD_HOLD UCI_SLEEP SNAPSHOT_DURING_VERIFY CONTROL CONTROL_WITNESS
+  unset PROD_PLAN PROD_SLEEP PROD_QUEUE_BUMP PROD_REMOTE DIG_SLEEP GUARD_SLEEP VALIDATE_SLEEP VALIDATE_FAIL RELOAD_SLEEP PROKOP_TEST_UCI_EXTRA BREAK_FIRST_RELOAD BREAK_ON_RELOAD CONFIRM_FAIL EDIT_BEFORE_RESTORE EDIT_ON_RELOAD STAGE_BEFORE_RESTORE NFQWS_STUB_REJECT DIG_STUB_ANSWER \
+    LOCAL_DIG_ANSWER PROD_CHAINS CLASH_DOWN HOLD_SLEEP GUARD_FAIL GUARD_HOLD PROKOP_TEST_UCI_DELAY SNAPSHOT_DURING_VERIFY CONTROL CONTROL_WITNESS
   pkill -f "$WORK/bin/nfqws --qnum=40" 2>/dev/null || true
   rm -rf "$PROKOP_SNAPSHOT_DIR" "$PROKOP_SNAPSHOT_HASH_DIR" "$PROKOP_AUTOTUNE_APPLY_STATE" "$STATE"/prod.* "$STATE/reload.plan" "$STATE/zapret-broken" "$STATE/broke-once"\
     "$ZAPRET_CHILD_PID_DIR"/*.pid "$NFT_STATE/tables/ProkopConfigRestoreDpiGuard" "$PROKOP_SNAPSHOT_LOCK_DIR" "$WORK/run"/* \
@@ -383,22 +361,22 @@ reset_apply() {
   "$ZAPRET_NFQWS_BIN" --qnum=4001 --dpi-desync-fwmark=0x40000000 --filter-udp=1024-65535 --dpi-desync=fake --dpi-desync-repeats=6 >/dev/null 2>&1 &
   game=$!
   wait_until 10 grep -q "^ 4001  *$game " "$PROKOP_AUTOTUNE_PROC_QUEUE" || fail "fixture: the Game nfqws did not bind queue 4001"
-  "$REAL_UCODE" -L "$LIB" "$LIB/core/pidfile_cli.uc" record "$game" "$ZAPRET_CHILD_PID_DIR/Game.pid"
-  ucode -L "$LIB" "$LIB/config/snapshots.uc" confirm-working > /dev/null
+  "$PROKOP_RUST_CORE" router-v1 "core/pidfile_cli" "$LIB" record "$game" "$ZAPRET_CHILD_PID_DIR/Game.pid"
+  "$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" confirm-working > /dev/null
   PRE_LKG="$(lkg)"; PRE_HASH="$(chash)"; : > "$STUB_LOG/reload.log"
 }
 no_secret() { ! grep -rq "$SECRET" "$WORK/out.json" "$PROKOP_AUTOTUNE_APPLY_STATE" "$STUB_LOG" 2>/dev/null || fail "$1: secret leaked"; }
 # What a start or reload of the lifecycle asks for once it succeeded.
-confirm() { ucode -L "$LIB" "$LIB/config/snapshots.uc" confirm-working > "$WORK/confirm.json" || true; }
+confirm() { "$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" confirm-working > "$WORK/confirm.json" || true; }
 # A measuring run of the autotune manager (no targets): it only asks the real
-# apply.uc whether anything blocks it.
+# apply whether anything blocks it.
 manager_env() { PROKOP_AUTOTUNE_STATE_FILE="$WORK/etc/autotune-state.json" PROKOP_AUTOTUNE_LAST_DIR="$WORK/run/autotune-last" "$@"; }
-manager_run() { manager_env ucode -L "$LIB" "$LIB/autotune/manager.uc" run all > "$WORK/run.json" || true; }
-manager_status() { manager_env ucode -L "$LIB" "$LIB/autotune/manager.uc" status > "$WORK/mstatus.json" || true; }
+manager_run() { manager_env "$PROKOP_RUST_CORE" router-v1 autotune/manager "$LIB" run all > "$WORK/run.json" || true; }
+manager_status() { manager_env "$PROKOP_RUST_CORE" router-v1 autotune/manager "$LIB" status > "$WORK/mstatus.json" || true; }
 # SIGKILL of the apply (power loss, OOM) while it verifies the candidate.
 crash_in_verification() {
   reset_apply; plan_ready; export PROD_SLEEP=1
-  ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" &
+  "$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" &
   local runner=$!
   for _ in $(seq 1 200); do grep -q 'curl production' "$STUB_LOG/curl.log" 2>/dev/null && break; sleep 0.05; done
   kill -9 "$runner"; pkill -9 -f "$WORK/bin/curl" || true; wait "$runner" 2>/dev/null || true; unset PROD_SLEEP
@@ -420,7 +398,7 @@ a.deepEqual(r.scope, { rule: "Dpi", matchers: { domain_suffix: 1 } }); a.equal(r
 ' "$WORK/out.json"
 { [ "$(chash)" = "$PRE_HASH" ] && [ "$(snaps)" = 1 ] && [ "$(reloads)" = 0 ] && [ ! -e "$PROKOP_AUTOTUNE_APPLY_STATE" ]; } || fail "plan mutated state"
 [ ! -e "$NFT_STATE/tables/ProkopConfigRestoreDpiGuard" ] || fail "plan installed a guard"
-! grep -q ' set \| commit ' <(grep -v "/tmp/prokop-autotune-uci" "$STUB_LOG/uci.log") || fail "uci used outside the private copy"
+! grep -v "^prokop_autotune\\." "$STUB_LOG/uci.log" || fail "unexpected package for an in-memory change"
 no_secret "plan"; ok "1 plan is read-only (config, snapshots, reload, guard, state untouched)"
 
 # A successful handshake must not mask degradation of the configured object.
@@ -452,7 +430,7 @@ json 'a.equal(r.status, "stale"); a.equal(r.reason, "config_changed"); a.equal(r
 ok "2 stale config hash -> stale, no mutation"
 reset_apply; plan_ready
 printf 'config settings x\n' > "$WORK/candidate"
-at_snap() { ucode -L "$LIB" "$LIB/config/snapshots.uc" "$@" > "$WORK/out.json" || true; }
+at_snap() { "$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" "$@" > "$WORK/out.json" || true; }
 at_snap apply "$WORK/candidate" 0000000000000000000000000000000000000000000000000000000000000000
 json 'a.equal(r.status, "stale");' "$WORK/out.json"
 { [ "$(chash)" = "$PRE_HASH" ] && [ "$(snaps)" = 1 ]; } || fail "transaction ignored the expected hash"
@@ -462,7 +440,7 @@ json 'a.equal(r.status, "stale"); a.equal(r.reason, "target_resolution_changed")
 [ "$(reloads)" = 0 ] || fail "resolution change applied"
 ok "stale target resolution -> no mutation"
 reset_apply; plan_ready
-RELOAD_SLEEP=2 ucode -L "$LIB" "$LIB/config/snapshots.uc" restore "$PRE_LKG" > /dev/null &
+RELOAD_SLEEP=2 "$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" restore "$PRE_LKG" > /dev/null &
 restorer=$!
 for _ in $(seq 1 100); do ls "$PROKOP_SNAPSHOT_LOCK_DIR"/owner.* >/dev/null 2>&1 && break; sleep 0.05; done
 at apply "$WORK/plan.json"
@@ -493,7 +471,7 @@ ok "4 unsupported candidate or weak selection -> no plan"
 # 5. manual snapshots never block the pre-apply snapshot (D-14, UC-022):
 # they stop at 8 of 10, and nothing removes one.
 reset_apply; plan_ready
-for _ in $(seq 1 10); do ucode -L "$LIB" "$LIB/config/snapshots.uc" create manual > /dev/null || true; done
+for _ in $(seq 1 10); do "$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" create manual > /dev/null || true; done
 manual_snaps() { grep -l '"kind": *"manual"' "$PROKOP_SNAPSHOT_DIR"/*.json 2>/dev/null | sort; }
 manual_before="$(manual_snaps)"
 [ "$(printf '%s\n' "$manual_before" | wc -l)" = 8 ] || fail "manual snapshots beyond the limit"
@@ -511,14 +489,14 @@ ok "5 manual snapshots at their limit -> apply, confirmation and rollback still 
 # rollback still return to it (D-14, UC-022).
 pre_of() { node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pre_snapshot)' "$1"; }
 reset_apply; plan_ready
-for _ in $(seq 1 8); do ucode -L "$LIB" "$LIB/config/snapshots.uc" create manual > /dev/null || true; done
+for _ in $(seq 1 8); do "$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" create manual > /dev/null || true; done
 manual_before="$(manual_snaps)"
 export PROD_PLAN=reset SNAPSHOT_DURING_VERIFY=1; at apply "$WORK/plan.json"
 grep -q '"created"' "$STATE/prod.verify-snapshot" || fail "fixture: no snapshot during the verification"
 json 'a.equal(r.status, "rolled_back", JSON.stringify(r).slice(0, 400)); a.equal(r.rollback.status, "success"); a.equal(r.rollback.lkg_is_pre_snapshot, true);' "$WORK/out.json"
 { [ "$(chash)" = "$PRE_HASH" ] && [ "$(manual_snaps)" = "$manual_before" ]; } || fail "automatic rollback after a reload snapshot during the verification"
 reset_apply; plan_ready
-for _ in $(seq 1 8); do ucode -L "$LIB" "$LIB/config/snapshots.uc" create manual > /dev/null || true; done
+for _ in $(seq 1 8); do "$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" create manual > /dev/null || true; done
 manual_before="$(manual_snaps)"
 export SNAPSHOT_DURING_VERIFY=1; at apply "$WORK/plan.json"
 grep -q '"created"' "$STATE/prod.verify-snapshot" || fail "fixture: no snapshot during the verification"
@@ -545,7 +523,7 @@ a.equal(r.verification.traffic.stability, "stable"); a.ok(r.verification.traffic
 ' "$WORK/out.json"
 pre_id="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pre_snapshot)' "$WORK/out.json")"
 node -e 'const fs=require("fs");const s=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));fs.writeFileSync(process.argv[2],s.content)' "$PROKOP_SNAPSHOT_DIR/$pre_id.json" "$WORK/pre.conf"
-ucode -L "$LIB" "$LIB/config/snapshots.uc" fixture-diff "$WORK/pre.conf" "$PROKOP_CONFIG_FILE" > "$WORK/diff.json"
+"$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" fixture-diff "$WORK/pre.conf" "$PROKOP_CONFIG_FILE" > "$WORK/diff.json"
 json 'a.deepEqual(r.map((c) => c.section + "." + c.option), ["Dpi.nfqws_opt"]);' "$WORK/diff.json"
 # Real `uci commit` re-exports the whole package in canonical form (layout,
 # quoting, comments), so equality is semantic: exactly Dpi.nfqws_opt differs.
@@ -605,7 +583,7 @@ json 'a.equal(r.status, "rolled_back"); a.equal(r.reason, "verification_failed")
 reset_apply; plan_ready; export PROD_PLAN="success|connect_timeout|reset"; at apply "$WORK/plan.json"
 json 'a.equal(r.status, "rolled_back"); a.equal(r.reason, "verification_failed"); a.equal(r.verification.traffic.network_unavailable, false);' "$WORK/out.json"
 ok "AT-3 verification lost to proven connect failures only -> verification_network_unavailable; a curl timeout blames the candidate"
-# The clock (core/clock.uc): a certificate time error during the verification
+# The clock (core/clock): a certificate time error during the verification
 # is the clock's, not the candidate's (rolled back all the same); an
 # unsynchronized clock refuses the apply before any change.
 reset_apply; plan_ready; export PROD_PLAN=cert_time; at apply "$WORK/plan.json"; unset PROD_PLAN
@@ -675,12 +653,12 @@ ok "AT-13 network unavailable only when the pinned address and the witness are b
 # Only a process the apply started joins its lock: the same record from
 # anywhere else (here the test itself) is refused.
 reset_apply; plan_ready; export PROD_PLAN=connect_timeout CONTROL=outsider
-ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" &
 runner=$!
 for _ in $(seq 1 400); do [ -e "$STATE/control.record" ] && break; sleep 0.05; done
 [ -e "$STATE/control.record" ] || fail "the control run never started"
-joined=0; PROKOP_AUTOTUNE_LOCK_OWNER="$(cat "$STATE/control.record")" "$REAL_UCODE" -L "$LIB" -e 'exit(require("autotune.lock").acquire() ? 0 : 1);' && joined=1
-PROKOP_AUTOTUNE_LOCK_OWNER="owner.1.1" "$REAL_UCODE" -L "$LIB" -e 'exit(require("autotune.lock").acquire() ? 0 : 1);' && joined=1
+joined=0; PROKOP_AUTOTUNE_LOCK_OWNER="$(cat "$STATE/control.record")" "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" autotune-acquire && joined=1
+PROKOP_AUTOTUNE_LOCK_OWNER="owner.1.1" "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" autotune-acquire && joined=1
 touch "$STATE/control.tried"; wait "$runner" || true
 [ "$joined" = 0 ] || fail "a process outside the apply joined its lock"
 json 'a.equal(r.status, "rolled_back"); a.equal(r.reason, "verification_failed");' "$WORK/out.json"
@@ -766,7 +744,7 @@ done
 ok "13b rollback restore failed or queued, candidate put back -> needs_attention, last-known-working stays pre-apply"
 
 # 13c. The history (UC-060, design H.6). The transaction records nothing of
-#      its own: the manager records the apply once apply.uc has its verified
+#      its own: the manager records the apply once apply has its verified
 #      outcome (autotune_manual_apply.sh, autotune_autoapply.sh), so each
 #      apply is one autotune_apply event and none claims success before the
 #      verification. A rollback, automatic after a failed verification or the
@@ -806,7 +784,7 @@ ok "13c no event from the transaction; a rollback is one autotune_rollback with 
 
 # 13c. While the rollback waits for a lifecycle action, that action (a reload
 #      of the unchanged candidate) ends and confirms the working configuration
-#      (service/lifecycle.uc finish_reload_status): the record is still being
+#      (service/lifecycle finish_reload_status): the record is still being
 #      rolled back, so the candidate is not confirmed (UC-020).
 reset_apply; plan_ready; rm -f "$STATE/lock-taken" "$WORK/confirm.json"
 ( for _ in $(seq 1 300); do grep -q '"phase": "rolling_back"' "$PROKOP_AUTOTUNE_APPLY_STATE" 2>/dev/null && break; sleep 0.1; done
@@ -848,7 +826,7 @@ json 'a.equal(r.status, "not_applicable"); a.equal(r.reason, "no_tcp443_profile"
 reset_apply; node -e 'const fs=require("fs");const f=process.argv[1];const c=JSON.parse(fs.readFileSync(f,"utf8"));const r=c.route.rules;const m=r.splice(5,1)[0];r.splice(3,0,m);fs.writeFileSync(f,JSON.stringify(c))' "$PROKOP_AUTOTUNE_SINGBOX_CONFIG"
 selection multisplit; at plan "$WORK/selection.json"
 json 'a.equal(r.status, "not_applicable"); a.match(r.reason, /undecidable_matcher/);' "$WORK/out.json"
-reset_apply; export UCI_EXTRA_CHANGE=1; selection multisplit; at plan "$WORK/selection.json"
+reset_apply; export PROKOP_TEST_UCI_EXTRA=1; selection multisplit; at plan "$WORK/selection.json"
 json 'a.equal(r.status, "failed"); a.equal(r.reason, "mutation_not_exact");' "$WORK/out.json"
 [ "$(chash)" = "$PRE_HASH" ] || fail "plan changed the config"
 ok "mapping limits: undecidable owner, non-DPI owner, mixed/default strategy, list rule above, inexact mutation -> no plan"
@@ -857,7 +835,7 @@ ok "mapping limits: undecidable owner, non-DPI owner, mixed/default strategy, li
 cases_3() {
 # 16. concurrent apply -> busy
 reset_apply; plan_ready; export RELOAD_SLEEP=2
-ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/first.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/first.json" &
 first=$!
 for _ in $(seq 1 100); do [ -e "$PROKOP_AUTOTUNE_STATE_DIR/lock" ] && break; sleep 0.05; done
 at apply "$WORK/plan.json"
@@ -868,7 +846,7 @@ ok "16 concurrent apply -> busy"
 
 # 17. probe/tune run holds the autotune lock -> apply refused
 reset_apply; plan_ready; export DIG_SLEEP=3
-ucode -L "$LIB" "$LIB/autotune/isolation.uc" tune example.com 3 192.0.2.53 multisplit > "$WORK/tune.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/isolation "$LIB" tune example.com 3 192.0.2.53 multisplit > "$WORK/tune.json" &
 tuner=$!
 for _ in $(seq 1 100); do [ -e "$PROKOP_AUTOTUNE_STATE_DIR/lock" ] && break; sleep 0.05; done
 unset DIG_SLEEP; at apply "$WORK/plan.json"
@@ -879,7 +857,7 @@ ok "17 apply refused while a probe/tune run holds the autotune lock"
 
 # 18. interruption before mutation -> no change
 reset_apply; plan_ready; export DIG_SLEEP=2; : > "$STUB_LOG/dig.log"
-ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" &
 runner=$!; wait_until 30 checks_started || fail "apply did not reach its checks"
 kill -TERM "$runner"; wait "$runner" || true
 json 'a.equal(r.status, "failed"); a.equal(r.reason, "interrupted_before_mutation");' "$WORK/out.json"
@@ -888,7 +866,7 @@ ok "18 interruption before mutation -> no change"
 
 # 19. crash after the pre-apply snapshot, before the config write
 reset_apply; plan_ready; export GUARD_SLEEP=3
-ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" &
 runner=$!
 for _ in $(seq 1 100); do [ "$(snaps)" = 2 ] && break; sleep 0.05; done
 sleep 0.3; kill -9 "$runner"; pkill -9 -f "$WORK/tmp/prokop-autotune-candidate" || true
@@ -904,7 +882,7 @@ ok "19 crash after snapshot -> production unchanged, diagnosed not_applied (reso
 
 # 3 (crash list). crash after the config write, before the reload -> diagnosable, never guessed
 reset_apply; plan_ready; export VALIDATE_SLEEP=3
-ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" &
 runner=$!
 for _ in $(seq 1 100); do [ -e "$NFT_STATE/tables/ProkopConfigRestoreDpiGuard" ] && [ "$(chash)" != "$PRE_HASH" ] && break; sleep 0.05; done
 kill -9 "$runner"; pkill -9 -f "$WORK/tmp/prokop-autotune-candidate" || true; wait "$runner" 2>/dev/null || true; unset VALIDATE_SLEEP; sleep 3.2
@@ -919,7 +897,7 @@ ok "crash after config write, before reload -> in_transaction, no automatic gues
 
 # 20. interruption after a successful reload -> diagnosable, explicit rollback
 reset_apply; plan_ready; export PROD_SLEEP=1
-ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" &
 runner=$!
 for _ in $(seq 1 200); do grep -q 'curl production' "$STUB_LOG/curl.log" 2>/dev/null && break; sleep 0.05; done
 kill -TERM "$runner"; wait "$runner" || true; unset PROD_SLEEP
@@ -938,7 +916,7 @@ ok "20 interruption after reload -> recorded (LKG unchanged), explicit rollback 
 #      reload after it does not make the candidate last-known-working
 #      (UC-020); nor does it while an interrupted record (SIGTERM) names it.
 reset_apply; plan_ready; export PROD_SLEEP=1
-ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" &
 runner=$!
 for _ in $(seq 1 200); do grep -q 'curl production' "$STUB_LOG/curl.log" 2>/dev/null && break; sleep 0.05; done
 kill -9 "$runner"; pkill -9 -f "$WORK/bin/curl" || true; wait "$runner" 2>/dev/null || true; unset PROD_SLEEP
@@ -947,7 +925,7 @@ json 'a.equal(r.phase, "verifying");' "$PROKOP_AUTOTUNE_APPLY_STATE"
 confirm; json 'a.equal(r.status, "not_confirmed"); a.equal(r.reason, "autotune_apply_unresolved");' "$WORK/confirm.json"
 [ "$(lkg)" = "$PRE_LKG" ] || fail "the start after a crash during verification confirmed the unverified candidate"
 reset_apply; plan_ready; export PROD_SLEEP=1
-ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" &
 runner=$!
 for _ in $(seq 1 200); do grep -q 'curl production' "$STUB_LOG/curl.log" 2>/dev/null && break; sleep 0.05; done
 kill -TERM "$runner"; wait "$runner" || true; unset PROD_SLEEP
@@ -979,7 +957,7 @@ crash_in_verification
 at status; json 'a.equal(r.resolved, false); a.equal(r.diagnosis, "candidate_active");' "$WORK/out.json"
 manager_run; json 'a.equal(r.result, "skipped"); a.equal(r.reason, "apply_unresolved");' "$WORK/run.json"
 pre_id="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pre_snapshot)' "$PROKOP_AUTOTUNE_APPLY_STATE")"
-ucode -L "$LIB" "$LIB/config/snapshots.uc" restore "$pre_id" > "$WORK/restore.json" || true
+"$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" restore "$pre_id" > "$WORK/restore.json" || true
 json 'a.equal(r.status, "success");' "$WORK/restore.json"
 at status; json 'a.equal(r.resolved, true); a.equal(r.diagnosis, "not_applied");' "$WORK/out.json"
 manager_run; json 'a.equal(r.result, "completed", JSON.stringify(r));' "$WORK/run.json"
@@ -1071,7 +1049,7 @@ manager_status
 json 'a.equal(r.apply.resolved, false); a.equal(r.apply.diagnosis, "candidate_active"); a.equal(r.apply.rollback, true);
   a.equal(r.apply.group, "Dpi"); a.equal(r.apply.candidate, "multisplit"); a.equal(r.apply.phase, "verifying");' "$WORK/mstatus.json"
 ! grep -q "$SECRET" "$WORK/mstatus.json" || fail "the autotune status leaks the configuration"
-manager_env ucode "$ROOT/prokop/files/usr/bin/prokop" autotune_rollback > "$WORK/rb.json" || true
+manager_env "$PROKOP_RUST_CORE" cli autotune_rollback > "$WORK/rb.json" || true
 json 'a.equal(r.status, "ok"); a.equal(r.result, "rolled_back"); a.equal(r.group, "Dpi"); a.equal(r.candidate, "multisplit"); a.equal(r.restored, true);' "$WORK/rb.json"
 [ "$(chash)" = "$PRE_HASH" ] || fail "the operator rollback did not restore the pre-apply configuration"
 [ "$(dpi_args)" = "$ZAPRET_NFQWS_BIN --qnum=4000 --dpi-desync-fwmark=0x40000000 $FAKE " ] || fail "the operator rollback left the candidate runtime"
@@ -1085,7 +1063,7 @@ ok "20e operator rollback through prokop autotune_rollback -> pre-apply configur
 #      is no longer the candidate, yet nothing is confirmed until the apply
 #      has settled (autotune_apply_in_progress, UC-020).
 reset_apply; plan_ready; export PROD_SLEEP=1
-ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" &
 runner=$!
 for _ in $(seq 1 200); do grep -q 'curl production' "$STUB_LOG/curl.log" 2>/dev/null && break; sleep 0.05; done
 json 'a.equal(r.phase, "verifying");' "$PROKOP_AUTOTUNE_APPLY_STATE"
@@ -1123,7 +1101,7 @@ at status; json 'a.equal(r.diagnosis, "state_unreadable"); a.equal(r.rollback_so
 manager_status; json 'a.equal(r.apply.resolved, false); a.equal(r.apply.rollback, false);' "$WORK/mstatus.json"
 at rollback; json 'a.equal(r.status, "failed"); a.equal(r.reason, "last_known_working_missing");' "$WORK/out.json"
 [ ! -e "$PROKOP_AUTOTUNE_APPLY_STATE.corrupt" ] || fail "a refused rollback set the unreadable record aside"
-ucode -L "$LIB" "$LIB/config/snapshots.uc" restore "$PRE_LKG" > "$WORK/restore.json" || true
+"$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" restore "$PRE_LKG" > "$WORK/restore.json" || true
 json 'a.equal(r.status, "success");' "$WORK/restore.json"
 [ "$(lkg)" = "$PRE_LKG" ] || fail "the restored snapshot did not become last-known-working"
 at status; json 'a.equal(r.rollback_source_present, true);' "$WORK/out.json"
@@ -1150,8 +1128,7 @@ ok "sing-box semantics: quic reject skipped for TCP, other protocol matcher unde
 
 # Candidate generation: private package name, never the prokop package.
 reset_apply; plan_ready
-{ grep -q 'set prokop_autotune.Dpi.nfqws_opt=' "$STUB_LOG/uci.log" && grep -q 'commit prokop_autotune' "$STUB_LOG/uci.log" &&
-  ! grep -q ' prokop\.' "$STUB_LOG/uci.log"; } || fail "candidate not generated under the private package"
+grep -Fxq 'prokop_autotune.Dpi.nfqws_opt' "$STUB_LOG/uci.log" || fail "candidate not generated under the private package"
 ok "candidate generated under a private uci package (pending /tmp/.uci/prokop changes cannot join)"
 
 # Baseline: the file must be the last-known-working configuration.
@@ -1257,10 +1234,10 @@ json 'a.equal(r.status, "rolled_back"); a.equal(r.reason, "operator_rollback"); 
 ok "refused attempt keeps the applied record (last_attempt); operator rollback still restores"
 
 # Exit codes: 0 only for the requested outcome.
-reset_apply; plan_ready; rc=0; ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" || rc=$?
+reset_apply; plan_ready; rc=0; "$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" || rc=$?
 json 'a.equal(r.status, "applied");' "$WORK/out.json"
 [ "$rc" = 0 ] || fail "applied exit code $rc"
-reset_apply; plan_ready; export PROD_PLAN=reset; rc=0; ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" || rc=$?
+reset_apply; plan_ready; export PROD_PLAN=reset; rc=0; "$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" || rc=$?
 json 'a.equal(r.status, "rolled_back");' "$WORK/out.json"
 [ "$rc" = 1 ] || fail "rolled_back exit code $rc"
 ok "exit code 0 only for applied/no_change_required (rolled_back exits 1)"
@@ -1277,7 +1254,7 @@ ok "LKG confirmation failure -> needs_attention (LKG unchanged), blocks new appl
 cases_6() {
 # A config edit during verification is never confirmed as last-known-working.
 reset_apply; plan_ready; export PROD_SLEEP=1
-ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" &
 runner=$!
 for _ in $(seq 1 200); do grep -q 'curl production' "$STUB_LOG/curl.log" 2>/dev/null && break; sleep 0.05; done
 sed -i "s/option dns_rewrite_ttl '60'/option dns_rewrite_ttl '31'/" "$PROKOP_CONFIG_FILE"
@@ -1378,7 +1355,7 @@ ok "UC-068 staged uci changes -> no restore under them; rollback completes once 
 # Ctrl-C / SSH hangup reach the whole process group: the transaction runs in
 # its own session and completes; only the verdict is missing.
 reset_apply; plan_ready; export RELOAD_SLEEP=2
-setsid ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" &
+setsid "$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" &
 runner=$!
 for _ in $(seq 1 200); do grep -q '^reload' "$STUB_LOG/reload.log" 2>/dev/null && break; sleep 0.05; done
 owned_kill HUP "$runner" || true; owned_kill INT "$runner" || true
@@ -1450,16 +1427,16 @@ ok "queued reload -> config put back and recovered; queued twice (token, same-se
 # Retention: manual snapshots at their limit leave room for the rollback's
 # pre-restore snapshot (D-14).
 reset_apply; plan_ready
-for _ in $(seq 1 8); do ucode -L "$LIB" "$LIB/config/snapshots.uc" create manual > /dev/null || true; done
+for _ in $(seq 1 8); do "$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" create manual > /dev/null || true; done
 export PROD_PLAN=reset; at apply "$WORK/plan.json"
 json 'a.equal(r.status, "rolled_back"); a.equal(r.rollback.lkg_is_pre_snapshot, true);' "$WORK/out.json"
 { [ "$(chash)" = "$PRE_HASH" ] && [ -e "$PROKOP_SNAPSHOT_DIR/$(lkg).json" ]; } || fail "LKG names a removed snapshot"
 reset_apply
 sed -i "s/option dns_rewrite_ttl '60'/option dns_rewrite_ttl '30'/" "$PROKOP_CONFIG_FILE"
-target_id="$(ucode -L "$LIB" "$LIB/config/snapshots.uc" create automatic | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).snapshot.id)')"
+target_id="$("$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" create automatic | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).snapshot.id)')"
 write_config
-for _ in $(seq 1 8); do ucode -L "$LIB" "$LIB/config/snapshots.uc" create manual > /dev/null || true; done
-ucode -L "$LIB" "$LIB/config/snapshots.uc" restore "$target_id" > "$WORK/out.json" || true
+for _ in $(seq 1 8); do "$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" create manual > /dev/null || true; done
+"$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" restore "$target_id" > "$WORK/out.json" || true
 json 'a.equal(r.status, "success");' "$WORK/out.json"
 { [ -e "$PROKOP_SNAPSHOT_DIR/$target_id.json" ] && [ "$(lkg)" = "$target_id" ] && [ -e "$PROKOP_SNAPSHOT_DIR/$PRE_LKG.json" ]; } ||
   fail "restore next to manual snapshots at their limit"
@@ -1479,7 +1456,7 @@ ok "transaction refusal before any write keeps the applied record (rollback stil
 
 # A configuration changed outside the apply supersedes its record.
 reset_apply; plan_ready; export PROD_SLEEP=1
-ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" &
 runner=$!
 for _ in $(seq 1 200); do grep -q 'curl production' "$STUB_LOG/curl.log" 2>/dev/null && break; sleep 0.05; done
 kill -TERM "$runner"; wait "$runner" || true; unset PROD_SLEEP
@@ -1502,16 +1479,16 @@ ok "operator rollback without the pre-apply snapshot -> refused, record stays ap
 cases_8() {
 # A hangup of the whole group during the checks -> interruption, not a stale
 # reason. (Background jobs of a non-interactive shell start with SIGINT
-# ignored, which apply.uc keeps; SIGHUP models the dropped SSH session.)
+# ignored, which apply keeps; SIGHUP models the dropped SSH session.)
 reset_apply; plan_ready; export DIG_SLEEP=2; : > "$STUB_LOG/dig.log"
-setsid ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" &
+setsid "$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" &
 runner=$!; wait_until 30 checks_started || fail "apply did not reach its checks"
 owned_kill HUP "$runner" || true; wait "$runner" || true; unset DIG_SLEEP
 json 'a.equal(r.status, "failed"); a.equal(r.reason, "interrupted_before_mutation");' "$WORK/out.json"
 { [ "$(chash)" = "$PRE_HASH" ] && [ "$(reloads)" = 0 ]; } || fail "group interrupt mutated"
 # An inherited "ignore" (nohup, trap '' HUP) is kept: a hangup does not abort.
 reset_apply; plan_ready; export PROD_SLEEP=1
-( trap '' HUP; exec ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" ) &
+( trap '' HUP; exec "$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" ) &
 runner=$!
 for _ in $(seq 1 200); do grep -q 'curl production' "$STUB_LOG/curl.log" 2>/dev/null && break; sleep 0.05; done
 owned_kill HUP "$runner" || true; wait "$runner" || true; unset PROD_SLEEP
@@ -1532,7 +1509,7 @@ ok "plan inputs: '--filter-udp 443' form, uncommitted uci changes, missing resol
 
 # Lost update: an edit made while the guard is being installed is never overwritten.
 reset_apply; plan_ready; export GUARD_SLEEP=2; : > "$STUB_LOG/health.log"
-ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" &
 runner=$!
 for _ in $(seq 1 200); do [ -e "$STATE/guard.pid" ] && break; sleep 0.05; done
 sed -i "s/option dns_rewrite_ttl '60'/option dns_rewrite_ttl '15'/" "$PROKOP_CONFIG_FILE"; edited="$(chash)"
@@ -1545,11 +1522,11 @@ ok "edit during guard installation -> stale, edit kept, guard released, no healt
 # Third review -----------------------------------------------------------------
 
 # A hangup while the candidate is generated -> interruption, not uci_failed.
-reset_apply; plan_ready; : > "$STUB_LOG/uci.log"; export UCI_SLEEP=3
-setsid ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" &
+reset_apply; plan_ready; : > "$STUB_LOG/uci.log"; export PROKOP_TEST_UCI_DELAY=3
+setsid "$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" &
 runner=$!
-for _ in $(seq 1 200); do grep -q 'set prokop_autotune' "$STUB_LOG/uci.log" 2>/dev/null && break; sleep 0.05; done
-owned_kill HUP "$runner" || true; wait "$runner" || true; unset UCI_SLEEP
+for _ in $(seq 1 200); do grep -q '^prokop_autotune' "$STUB_LOG/uci.log" 2>/dev/null && break; sleep 0.05; done
+owned_kill HUP "$runner" || true; wait "$runner" || true; unset PROKOP_TEST_UCI_DELAY
 json 'a.equal(r.status, "failed"); a.equal(r.reason, "interrupted_before_mutation");' "$WORK/out.json"
 { [ "$(chash)" = "$PRE_HASH" ] && [ "$(reloads)" = 0 ] && [ "$(snaps)" = 1 ]; } || fail "interrupted candidate generation mutated"
 ok "hangup during candidate generation -> interrupted_before_mutation"
@@ -1557,9 +1534,9 @@ ok "hangup during candidate generation -> interrupted_before_mutation"
 # A manual LKG stays protected after confirmation; with the manual
 # snapshots at their limit the apply and its rollback still have room (D-14).
 reset_apply; plan_ready
-manual_id="$(ucode -L "$LIB" "$LIB/config/snapshots.uc" create manual | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).snapshot.id)')"
+manual_id="$("$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" create manual | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).snapshot.id)')"
 echo "$manual_id" > "$PROKOP_SNAPSHOT_DIR/last-known-working"
-for _ in $(seq 1 7); do ucode -L "$LIB" "$LIB/config/snapshots.uc" create manual > /dev/null || true; done
+for _ in $(seq 1 7); do "$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" create manual > /dev/null || true; done
 at apply "$WORK/plan.json"; json 'a.equal(r.status, "applied");' "$WORK/out.json"
 at rollback; json 'a.equal(r.status, "rolled_back");' "$WORK/out.json"
 [ -e "$PROKOP_SNAPSHOT_DIR/$manual_id.json" ] || fail "the manual LKG snapshot was removed"
@@ -1573,9 +1550,9 @@ ba1="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1
 selection fake; at plan "$WORK/selection.json"; cp "$WORK/out.json" "$WORK/plan2.json"
 rm -f "$PROKOP_SNAPSHOT_DIR/$first_lkg.json"
 sed -i "s/option dns_rewrite_ttl '60'/option dns_rewrite_ttl '33'/" "$PROKOP_CONFIG_FILE"
-ucode -L "$LIB" "$LIB/config/snapshots.uc" create automatic > /dev/null
+"$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" create automatic > /dev/null
 sed -i "s/option dns_rewrite_ttl '33'/option dns_rewrite_ttl '60'/" "$PROKOP_CONFIG_FILE"
-for _ in $(seq 1 7); do ucode -L "$LIB" "$LIB/config/snapshots.uc" create manual > /dev/null || true; done
+for _ in $(seq 1 7); do "$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" create manual > /dev/null || true; done
 export GUARD_FAIL=1; at apply "$WORK/plan2.json"; unset GUARD_FAIL
 json 'a.equal(r.status, "failed"); a.equal(r.reason, "apply_failed:guard_unavailable");' "$WORK/out.json"
 [ -e "$PROKOP_SNAPSHOT_DIR/$ba1.json" ] || fail "refused apply evicted the earlier pre-apply snapshot"
@@ -1584,7 +1561,7 @@ ok "earlier pre-apply snapshot kept through a refused apply next to a full store
 
 # Unresolved record whose before-autotune snapshot is gone -> LKG is the source.
 reset_apply; plan_ready; export PROD_SLEEP=1
-ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" &
 runner=$!
 for _ in $(seq 1 200); do grep -q 'curl production' "$STUB_LOG/curl.log" 2>/dev/null && break; sleep 0.05; done
 kill -TERM "$runner"; wait "$runner" || true; unset PROD_SLEEP
@@ -1597,7 +1574,7 @@ ok "unresolved record without its pre-apply snapshot -> rolled back from the unc
 
 # The transaction dies with its guard installed -> needs_attention, never "failed".
 reset_apply; plan_ready; export GUARD_HOLD=3
-ucode -L "$LIB" "$LIB/autotune/apply.uc" apply "$WORK/plan.json" > "$WORK/out.json" &
+"$PROKOP_RUST_CORE" router-v1 autotune/apply "$LIB" apply "$WORK/plan.json" > "$WORK/out.json" &
 runner=$!
 for _ in $(seq 1 200); do [ -e "$NFT_STATE/tables/ProkopConfigRestoreDpiGuard" ] && break; sleep 0.05; done
 pkill -9 -f "$WORK/tmp/prokop-autotune-candidate" || true
@@ -1617,7 +1594,7 @@ scope_dpi_rule() {
   sed -i "/list domain_suffix 'example.com'/a\\	list source_ip_cidr '192.168.1.50'" "$PROKOP_CONFIG_FILE"
   node -e 'const fs=require("fs");const f=process.argv[1];const c=JSON.parse(fs.readFileSync(f,"utf8"));
     c.route.rules.find((r)=>r.outbound==="Dpi-out").source_ip_cidr=["192.168.1.50"];fs.writeFileSync(f,JSON.stringify(c))' "$PROKOP_AUTOTUNE_SINGBOX_CONFIG"
-  ucode -L "$LIB" "$LIB/config/snapshots.uc" confirm-working > /dev/null
+  "$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" confirm-working > /dev/null
   PRE_LKG="$(lkg)"; PRE_HASH="$(chash)"
   rm -f "$STATE/verify.nft"
 }
@@ -1695,7 +1672,7 @@ ok "unscoped rule: still verified with production requests through sing-box"
 # The default strategy (an empty option): made explicit, only its TCP/443
 # profile replaced; the rule then runs the result and is known as the candidate.
 reset_apply; sed -i "/option nfqws_opt '--filter-tcp/d" "$PROKOP_CONFIG_FILE"; "$STATE/start-dpi"
-ucode -L "$LIB" "$LIB/config/snapshots.uc" confirm-working > /dev/null; PRE_HASH="$(chash)"
+"$PROKOP_RUST_CORE" router-v1 config/snapshots "$LIB" confirm-working > /dev/null; PRE_HASH="$(chash)"
 plan_ready
 json 'a.equal(r.status, "ready", r.reason); a.equal(r.changes[0].from, ""); a.equal(r.profile.index, 1);
   a.equal(r.changes[0].to, process.env.ZAPRET_DEFAULT_NFQWS_OPT.split(" --new ").map((p, i) => i === 1
@@ -1704,17 +1681,13 @@ at apply "$WORK/plan.json"
 json 'a.equal(r.status, "applied", JSON.stringify(r).slice(0, 400)); a.ok(r.verification.checks.find((c) => c.name === "nfqws_arguments").ok);' "$WORK/out.json"
 case "$(dpi_args)" in *"--filter-tcp=80 --dpi-desync=fake --new --filter-tcp=443 --dpi-desync=multisplit"*"--new --filter-udp=443 --dpi-desync=fake"*) ;;
   *) fail "default strategy: the other profiles did not survive: $(dpi_args)";; esac
-cat > "$WORK/view.uc" <<'UC'
-let d = require("core.dpi_strategy");
-let opt = trim(split(require("fs").readfile(ARGV[0]), "option nfqws_opt '")[1]);
-print(d.view({ action: "zapret", nfqws_opt: substr(opt, 0, index(opt, "'")) }).dpi_strategy, "\n");
-UC
-[ "$(ucode -L "$LIB" "$WORK/view.uc" "$PROKOP_CONFIG_FILE")" = multisplit ] || fail "the spliced default is not known as the candidate"
+opt="$(sed -n "s/.*option nfqws_opt '\([^']*\)'.*/\1/p" "$PROKOP_CONFIG_FILE" | head -n1)"
+"$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" strategy zapret "$opt" | grep -q '"dpi_strategy":"multisplit"' || fail "unknown spliced default"
 ok "default strategy: only its TCP/443 profile replaced, applied, known as the candidate"
 }
 
 cases_10() {
-# 25. The observation after an automatic apply (autotune/manager.uc): read-only
+# 25. The observation after an automatic apply (autotune/manager): read-only
 #     checks of the applied candidate in production (observe <started_at>) and
 #     the rollback of that very apply once it fails (rollback observation).
 reset_apply; plan_ready; at apply "$WORK/plan.json" "" observed

@@ -19,7 +19,7 @@ set -euo pipefail
 #    server, and it is stopped. Without it the same download fails.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
@@ -44,7 +44,7 @@ fixture() {
 }
 fixture proxied ', "download_lists_via_proxy": "1", "download_lists_via_proxy_section": "main"'
 fixture direct ''
-generator() { ucode -L "$LIB" "$LIB/singbox/generator.uc" "$@"; }
+generator() { "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" "$@"; }
 
 if generator generate-config-fixture "$WORK/proxied.json" "$WORK/full.json" 192.0.2.1 0 1 '' 1.12.9 >/dev/null 2>&1; then
   fail "the full configuration was generated without the lists; the case does not show the cold start"
@@ -52,15 +52,11 @@ fi
 SB_SERVICE_MIXED_INBOUND_PORT=45399 generator generate-list-bootstrap-config-fixture "$WORK/proxied.json" \
   "$WORK/bootstrap.json" 192.0.2.1 0 1 '' 1.12.9 "$WORK/scratch" >"$WORK/gen.log" 2>&1 ||
   fail "the temporary list configuration was not generated: $(cat "$WORK/gen.log")"
-shape="$(ucode -e '
-  let c = json(require("fs").readfile(ARGV[0]));
-  let tags = map(c.outbounds, (o) => o.tag);
-  print(join(" ", [
-    length(c.inbounds), c.inbounds[0].type, c.inbounds[0].tag, c.inbounds[0].listen, c.inbounds[0].listen_port,
-    length(c.route.rules), c.route.rules[0].inbound, c.route.rules[0].outbound,
-    length(c.route.rule_set), length(c.dns.rules), length(keys(c.experimental)), c.log.level,
-    index(tags, "main-out") >= 0, index(tags, "test") >= 0
-  ]), "\n");' -- "$WORK/bootstrap.json")"
+shape="$(node -e '
+let c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+let tags = c.outbounds.map(o => o.tag);
+process.stdout.write([[c.inbounds.length, c.inbounds[0].type, c.inbounds[0].tag, c.inbounds[0].listen, c.inbounds[0].listen_port, c.route.rules.length, c.route.rules[0].inbound, c.route.rules[0].outbound, c.route.rule_set.length, c.dns.rules.length, Object.keys(c.experimental).length, c.log.level, tags.indexOf("main-out") >= 0, tags.indexOf("test") >= 0].join(" "), "\n"].join(""));
+' -- "$WORK/bootstrap.json")"
 [ "$shape" = "1 mixed service-mixed-in 127.0.0.1 45399 1 service-mixed-in main-out 0 0 0 info true true" ] ||
   fail "unexpected temporary list configuration: $shape"
 # The rule's dashboard state goes to the scratch directory, not to the
@@ -73,7 +69,7 @@ fi
 # 1b. The rule the lists download through has no nodes yet: its subscription
 #     downloads through rule main and was deferred at this start. No lists
 #     proxy can be served; the first stage serves the subscription download
-#     proxy of main instead, on the port subscription/cache.uc uses.
+#     proxy of main instead, on the port subscription/cache uses.
 printf '%s\n' '{ "settings": { ".name": "settings", ".type": "settings", "dns_server": ["77.88.8.8"], "bootstrap_dns_server": ["77.88.8.8"], "yacd_secret_key": "test-clash-secret", "download_lists_via_proxy": "1", "download_lists_via_proxy_section": "vpn" }, "section": [ { ".name": "main", ".type": "section", "enabled": "1", "action": "connection", "outbound_jsons": ["{\"type\":\"direct\",\"tag\":\"test\"}"] }, { ".name": "vpn", ".type": "section", "enabled": "1", "action": "connection", "subscription_urls": ["https://sub.test/vpn"], "subscription_url_settings": "{\"https://sub.test/vpn\":{\"download_via_proxy_enabled\":\"1\",\"download_via_proxy_section\":\"main\"}}", "remote_domain_lists": ["https://lists.test/domains.txt"] } ] }' \
   >"$WORK/deferred.json"
 if SB_SERVICE_MIXED_INBOUND_PORT=45399 generator generate-list-bootstrap-config-fixture "$WORK/deferred.json" \
@@ -83,12 +79,10 @@ fi
 SB_SERVICE_MIXED_INBOUND_PORT=45399 generator generate-list-bootstrap-config-fixture "$WORK/deferred.json" \
   "$WORK/subscriptions.json" 192.0.2.1 0 1 vpn 1.12.9 "$WORK/scratch4" subscriptions >"$WORK/gen.log" 2>&1 ||
   fail "the subscription stage was not generated: $(cat "$WORK/gen.log")"
-shape="$(ucode -e '
-  let c = json(require("fs").readfile(ARGV[0]));
-  print(join(" ", [
-    length(c.inbounds), c.inbounds[0].tag, c.inbounds[0].listen_port,
-    length(c.route.rules), c.route.rules[0].inbound, c.route.rules[0].outbound
-  ]), "\n");' -- "$WORK/subscriptions.json")"
+shape="$(node -e '
+let c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+process.stdout.write([[c.inbounds.length, c.inbounds[0].tag, c.inbounds[0].listen_port, c.route.rules.length, c.route.rules[0].inbound, c.route.rules[0].outbound].join(" "), "\n"].join(""));
+' -- "$WORK/subscriptions.json")"
 [ "$shape" = "1 service-subscription-main-in 45401 1 service-subscription-main-in main-out" ] ||
   fail "unexpected subscription stage configuration: $shape"
 # The lists stage with another rule deferred still serves the lists proxy.
@@ -97,16 +91,12 @@ SB_SERVICE_MIXED_INBOUND_PORT=45399 generator generate-list-bootstrap-config-fix
   fail "the lists stage was not generated with another rule deferred: $(cat "$WORK/gen.log")"
 
 # 2. The cold start runs it around the download, and stops it before routing.
-line_of() { grep -n -F -- "$1" "$LIB/service/lifecycle.uc" | head -n 1 | cut -d: -f1; }
-start_line="$(line_of '[ "list-bootstrap-start", subscription_deferred_sections ]')"
-prepare_line="$(line_of '[ "prepare-list-cache" ]')"
-stop_line="$(sed -n "${prepare_line:-1},\$p" "$LIB/service/lifecycle.uc" | grep -n -F '[ "list-bootstrap-stop" ]' | head -n 1 | cut -d: -f1)"
-nft_line="$(line_of 'if (!nft_candidate_begin())')"
-{ [ -n "$start_line" ] && [ -n "$prepare_line" ] && [ -n "$stop_line" ] && [ -n "$nft_line" ]; } ||
-  fail "the cold start does not run the temporary sing-box around the list download"
-stop_line=$((prepare_line + stop_line - 1))
-{ [ "$start_line" -lt "$prepare_line" ] && [ "$stop_line" -lt "$nft_line" ]; } ||
-  fail "the temporary sing-box does not run around the list download (lines $start_line, $prepare_line, $stop_line, $nft_line)"
+awk '
+    /"list-bootstrap-start"/ { step=1 }
+    /"prepare-list-cache"/ && step==1 { step=2 }
+    /"list-bootstrap-stop"/ && step==2 { step=3 }
+    END { exit step!=3 }
+' "$LIB/lifecycle/start.rs" || fail "the temporary worker did not surround the list download"
 
 SING_BOX="${PROKOP_TEST_SING_BOX:-$(command -v sing-box 2>/dev/null || true)}"
 if [ -z "$SING_BOX" ] || [ ! -x "$SING_BOX" ]; then
@@ -131,10 +121,10 @@ printf '#!/bin/sh\nexit 0\n' >"$WORK/bin/init-prokop"
 chmod +x "$WORK/bin/logger" "$WORK/bin/nft" "$WORK/bin/init-prokop"
 printf 'cold.example\n' >"$WORK/www/domains.txt"
 
-free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }
+free_port() { uv run --no-project python -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'; }
 HTTP_PORT="$(free_port)"
 PROXY_PORT="$(free_port)"
-python3 -m http.server "$HTTP_PORT" --bind 127.0.0.1 --directory "$WORK/www" >"$WORK/http.log" 2>&1 &
+uv run --no-project python -m http.server "$HTTP_PORT" --bind 127.0.0.1 --directory "$WORK/www" >"$WORK/http.log" 2>&1 &
 pids+=("$!")
 for _ in $(seq 50); do
   curl -s --noproxy '*' -o /dev/null "http://127.0.0.1:$HTTP_PORT/domains.txt" && break
@@ -165,13 +155,13 @@ prokop_env() {
     PROKOP_RULESET_CACHE_DIR="$WORK/ruleset-cache" PROKOP_RUNTIME_LIST_GENERATION_DIR="$WORK/generation" \
     PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK/subscription-cache" \
     PROKOP_SERVICE_INIT="$WORK/bin/init-prokop" SB_SERVICE_MIXED_INBOUND_PORT="$PROXY_PORT" \
-    ucode -L "$LIB" "$@"
+    "$PROKOP_RUST_CORE" router-v1 "$@"
 }
-updates() { prokop_env "$LIB/components/updates.uc" "$@"; }
-runtime() { prokop_env "$LIB/singbox/runtime.uc" "$@"; }
+updates() { prokop_env components/updates "$LIB" "$@"; }
+runtime() { prokop_env singbox/runtime "$LIB" "$@"; }
 
 # A start owns reload.lock while it prepares the lists.
-ucode -L "$LIB" "$LIB/service/state.uc" acquire-runtime-dir-lock "$WORK/run/reload.lock" "$$" ||
+"$PROKOP_RUST_CORE" router-v1 service/state "$LIB" acquire-runtime-dir-lock "$WORK/run/reload.lock" "$$" ||
   fail "could not take reload.lock as the start does"
 
 if updates prepare-list-cache >"$WORK/without.log" 2>&1; then
@@ -199,7 +189,7 @@ mkdir -p "$WORK/run/list-bootstrap"
 sleep 300 &
 other=$!
 pids+=("$other")
-ucode -L "$LIB" "$LIB/core/pidfile_cli.uc" record "$other" "$WORK/run/list-bootstrap/sing-box.pid" ||
+"$PROKOP_RUST_CORE" router-v1 core/pidfile_cli "$LIB" record "$other" "$WORK/run/list-bootstrap/sing-box.pid" ||
   fail "could not record the unrelated process"
 runtime list-bootstrap-stop || fail "the stop failed on a pidfile of an unrelated process"
 alive "$other" || fail "the stop killed a process that was not the temporary sing-box"
@@ -255,7 +245,7 @@ printf 'ss://%s@127.0.0.1:%s#vpn-node\n' "$(printf 'aes-128-gcm:test-password' |
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 \
   -keyout "$WORK/tls.key" -out "$WORK/tls.crt" >/dev/null 2>&1 || fail "could not make a test certificate"
 HTTPS_PORT="$(free_port)"
-python3 - "$HTTPS_PORT" "$WORK/subs" "$WORK/tls.crt" "$WORK/tls.key" >"$WORK/https.log" 2>&1 <<'PY' &
+uv run --no-project python - "$HTTPS_PORT" "$WORK/subs" "$WORK/tls.crt" "$WORK/tls.key" >"$WORK/https.log" 2>&1 <<'PY' &
 import functools, http.server, ssl, sys
 port, root, crt, key = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
 handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=root)

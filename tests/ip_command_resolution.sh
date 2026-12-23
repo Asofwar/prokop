@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Which `ip` sets the TPROXY route and fwmark rule (core/ip_command.uc, #28).
+# Which `ip` sets the TPROXY route and fwmark rule (core/ip_command, #28).
 # An update of BusyBox can point /sbin/ip at BusyBox's applet
 # (openwrt/openwrt#6431), which cannot set Prokop's rules. Three cases:
 #  1. `ip` in PATH is iproute2: it is used, as before;
@@ -11,13 +11,12 @@ set -euo pipefail
 #     changes, and stop leaves the running rule in place.
 # The environment diagnostics row names the program and the reason.
 #
-# nft/apply.uc runs for real; every `ip` is a double with the kernel's answers.
+# nft/apply runs for real; every `ip` is a double with the kernel's answers.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-UCODE="$(command -v ucode)"
 NODE="$(command -v node || true)"
 
 fail() {
@@ -79,7 +78,10 @@ reset_case() {
   CASE="$1"
   rm -rf "${WORK:?}/bin" "${WORK:?}/libexec"
   mkdir -p "$WORK/bin" "$WORK/libexec"
-  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"$WORK/logger.log"\n' >"$WORK/bin/logger"
+  cat >"$WORK/bin/logger" <<'SH'
+#!/bin/sh
+printf '%s\n' "$*" >>"$WORK/logger.log"
+SH
   chmod 0755 "$WORK/bin/logger"
   : >"$WORK/ip.log"; : >"$WORK/logger.log"
   : >"$WORK/routes4"; : >"$WORK/routes6"; : >"$WORK/rules4"; : >"$WORK/rules6"
@@ -91,9 +93,9 @@ export PROKOP_RUNTIME_STATE_DIR="$WORK/run" PROKOP_LEGACY_FORKOP_ROOT="$WORK/leg
 export PROKOP_IP_FULL_PATH="$WORK/libexec/ip-full"
 MARK=0x00100000
 
-nft() { PATH="$WORK/bin:$WORK/tools" "$UCODE" -L "$LIB" "$LIB/nft/apply.uc" "$@"; }
+nft() { PATH="$WORK/bin:$WORK/tools" "$PROKOP_RUST_CORE" router-v1 nft/apply "$LIB" "$@"; }
 environment() { PATH="$WORK/bin:$WORK/tools" PROKOP_IF_INET6_FILE="$WORK/none" PROKOP_ENV_SING_BOX_PID=0 \
-  "$UCODE" -L "$LIB" "$LIB/diagnostics/environment.uc" check; }
+  "$PROKOP_RUST_CORE" router-v1 diagnostics/environment "$LIB" check; }
 row() {
   [ -n "$NODE" ] || return 0
   local got
@@ -130,10 +132,10 @@ grep -q "is BusyBox; Prokop uses $WORK/libexec/ip-full" "$WORK/logger.log" || fa
 : >"$WORK/ip.log"
 nft ensure-tproxy-route-rule prokop "$MARK" "$WORK/rt_tables" || fail "applying again failed"
 ! grep -q ' add ' "$WORK/ip.log" || fail "applying again added a route or rule a second time"
-[ "$(wc -l <"$WORK/rules4")" = 1 ] && [ "$(wc -l <"$WORK/rules6")" = 1 ] || fail "a rule was duplicated"
+[[ $(wc -l <"$WORK/rules4") == 1 && $(wc -l <"$WORK/rules6") == 1 ]] || fail "a rule was duplicated"
 nft tproxy-route-rule-present prokop "$MARK" || fail "the rule set through ip-full was not found"
 nft remove-tproxy-route-rule prokop "$MARK" || fail "stop failed"
-[ ! -s "$WORK/rules4" ] && [ ! -s "$WORK/rules6" ] || fail "stop left a rule in place"
+[[ ! -s "$WORK/rules4" && ! -s "$WORK/rules6" ]] || fail "stop left a rule in place"
 ! grep -q '^busybox ' "$WORK/ip.log" || fail "BusyBox's ip was run"
 row state warning
 row source ip_full
@@ -166,10 +168,41 @@ row state warning
 row reason path_ip_busybox
 row path null
 
+# An immediate rebuild must not delete a live table before the refusal.
+cat >"$WORK/bin/nft" <<'SH'
+#!/bin/sh
+printf '%s\n' "$*" >>"$WORK/nft.log"
+SH
+chmod +x "$WORK/bin/nft"
+: >"$WORK/nft.log"
+: >"$WORK/logger.log"
+if nft nft-rebuild-runtime-from-uci prokop ProkopTable localv4 common ports ipports ifaces "$MARK" \
+    0x00008000 198.18.0.0/15 1602 zapret 1 2 3 4 zapret2 5 6 7 8; then
+  fail "a rebuild went ahead without a routing program"
+fi
+grep -q 'is BusyBox.*Aborted' "$WORK/logger.log" || fail "the rebuild was refused for the wrong reason"
+if grep -qE '(^| )(delete|flush|add) ' "$WORK/nft.log"; then fail "the active table was changed"; fi
+
+# A binary with no identifying symlink still has a BusyBox banner on stderr.
+reset_case "BusyBox banner only, ip-full points to BusyBox too"
+cp "$WORK/busybox/busybox" "$WORK/bin/ip"
+ln -s "$WORK/busybox/busybox" "$WORK/libexec/ip-full"
+if nft ensure-tproxy-route-rule prokop "$MARK" "$WORK/rt_tables"; then fail "a second BusyBox was selected"; fi
+row reason path_ip_busybox
+row path null
+
 # 3b. No ip at all and no ip-full.
 reset_case "no ip"
 if nft ensure-tproxy-route-rule prokop "$MARK" "$WORK/rt_tables"; then fail "start went ahead without any ip"; fi
 grep -q "No 'ip' command is found" "$WORK/logger.log" || fail "the refusal does not say why"
 row reason path_ip_missing
+
+reset_case "no ip in PATH, ip-full available"
+write_iproute2 "$WORK/libexec/ip-full"
+nft ensure-tproxy-route-rule prokop "$MARK" "$WORK/rt_tables" || fail "standalone ip-full failed"
+both_families_set || fail "standalone ip-full did not create all routes and rules"
+row source ip_full
+row reason path_ip_missing
+row version 6.11.0
 
 printf 'ip command resolution checks passed\n'

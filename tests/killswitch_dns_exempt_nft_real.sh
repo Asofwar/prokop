@@ -18,10 +18,10 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-KS_UC="$PROKOP_LIB/killswitch/runtime.uc"
-NFT_UC="$PROKOP_LIB/nft/apply.uc"
-DNS_UC="$PROKOP_LIB/dns/apply.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+KS_MODULE=killswitch/runtime
+NFT_MODULE=nft/apply
+DNS_MODULE=dns/apply
 HELPER="$ROOT_DIR/tests/helpers/dns_tun.py"
 NAMESPACE=(unshare --user --map-root-user --net --mount)
 
@@ -128,6 +128,7 @@ chmod 0755 "$WORK_DIR/bin/"* "$WORK_DIR/stub/nft"
 
 export PATH="$WORK_DIR/bin:$PATH"
 export PROKOP_LIB
+export PROKOP_BIN="$PROKOP_RUST_CORE"
 export PROKOP_UCI_STATE_FILE="$WORK_DIR/uci.state"
 export PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/run"
 export PROKOP_RELOAD_LOCK_DIR="$WORK_DIR/run/reload.lock"
@@ -141,7 +142,7 @@ export DNS_TUN_LOG="$WORK_DIR/resolvers.log"
 SERVERS="$STATE_DIR/dnsmasq.servers"
 EXEMPT="$STATE_DIR/dns-exempt.json"
 
-ks() { ucode -L "$PROKOP_LIB" "$KS_UC" "$@"; }
+ks() { "$PROKOP_RUST_CORE" router-v1 "$KS_MODULE" "$PROKOP_LIB" "$@"; }
 
 # ---- a running Prokop with four protected sections ----------------------------
 
@@ -170,7 +171,7 @@ cat >"$WORK_DIR/gen/fixture.json" <<JSON
   ]
 }
 JSON
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/generator.uc" generate-config-fixture \
+"$PROKOP_RUST_CORE" router-v1 singbox/generator "$PROKOP_LIB" generate-config-fixture \
   "$WORK_DIR/gen/fixture.json" "$WORK_DIR/config.json" 192.168.1.1 0 1 '' 1.13.0 >/dev/null ||
   fail "the generator fixture could not be generated"
 
@@ -199,7 +200,7 @@ write_uci() {
 }
 
 write_uci 1 127.0.0.42
-PATH="$WORK_DIR/stub:$PATH" ucode -L "$PROKOP_LIB" "$NFT_UC" killswitch-render ProkopTable ProkopKillswitch \
+PATH="$WORK_DIR/stub:$PATH" "$PROKOP_RUST_CORE" router-v1 "$NFT_MODULE" "$PROKOP_LIB" killswitch-render ProkopTable ProkopKillswitch \
   "$WORK_DIR/sets.nft" 198.18.0.0/15 fc00::/18 >/dev/null || fail "could not render the set layout"
 {
   printf 'add table inet ProkopTable\n'
@@ -219,7 +220,7 @@ grep -q ' ks_exempt_guard ' "$WORK_DIR/policy.exempt" || fail "the saved firewal
 
 # Prokop stops: dnsmasq answers with the shared block list.
 write_uci 1 1.1.1.1
-ucode -L "$PROKOP_LIB" "$DNS_UC" killswitch-refresh || fail "DNS refresh failed"
+"$PROKOP_RUST_CORE" router-v1 "$DNS_MODULE" "$PROKOP_LIB" killswitch-refresh || fail "DNS refresh failed"
 grep -Fqx 'server=/excl-inline.example/' "$SERVERS" || fail "a stopped Prokop blocks the names of excl for every client"
 
 ks exempt-configs "$CONF_DIR" >"$WORK_DIR/confs" || fail "exempt-configs failed"
@@ -324,7 +325,7 @@ ks sync start || fail "sync without the option failed"
 cmp -s "$STATE_DIR/policy.nft" <(grep -v ' ks_exempt_guard ' "$WORK_DIR/policy.exempt") ||
   fail "the option must not change the firewall policy apart from the guard of its resolvers"
 write_uci 0 1.1.1.1
-ucode -L "$PROKOP_LIB" "$DNS_UC" killswitch-refresh || fail "DNS refresh failed"
+"$PROKOP_RUST_CORE" router-v1 "$DNS_MODULE" "$PROKOP_LIB" killswitch-refresh || fail "DNS refresh failed"
 [ -z "$(ks exempt-configs "$CONF_DIR")" ] || fail "without the option no resolver of excluded devices may run"
 PROKOP_KILLSWITCH_WATCH_ITERATIONS=1 ks watch || fail "watch failed"
 if grep -q redirect <<<"$(nft list chain inet ProkopKillswitch ks_dns)"; then
@@ -343,7 +344,7 @@ ok "without the option every client keeps the shared block list"
 IFACES='br-*' write_uci 1 127.0.0.42
 ks sync start || fail "sync with a wildcard interface failed"
 IFACES='br-*' write_uci 1 1.1.1.1
-ucode -L "$PROKOP_LIB" "$DNS_UC" killswitch-refresh || fail "DNS refresh failed"
+"$PROKOP_RUST_CORE" router-v1 "$DNS_MODULE" "$PROKOP_LIB" killswitch-refresh || fail "DNS refresh failed"
 ks exempt-configs "$CONF_DIR" >"$WORK_DIR/confs" || fail "exempt-configs failed"
 serve
 PROKOP_KILLSWITCH_WATCH_ITERATIONS=1 ks watch || fail "watch failed"
@@ -361,7 +362,7 @@ INTERCEPT=1 write_uci 1 127.0.0.42
 ks sync start || fail "sync with the intercept failed"
 grep -q ' ks_dns_intercept ' "$STATE_DIR/policy.nft" || fail "the policy must intercept client DNS"
 INTERCEPT=1 write_uci 1 1.1.1.1
-ucode -L "$PROKOP_LIB" "$DNS_UC" killswitch-refresh || fail "DNS refresh failed"
+"$PROKOP_RUST_CORE" router-v1 "$DNS_MODULE" "$PROKOP_LIB" killswitch-refresh || fail "DNS refresh failed"
 ks exempt-configs "$CONF_DIR" >"$WORK_DIR/confs" || fail "exempt-configs failed"
 serve
 PROKOP_KILLSWITCH_WATCH_ITERATIONS=1 ks watch || fail "watch failed"
@@ -376,7 +377,7 @@ ok "with the intercept the excluded devices' DNS to outside servers reaches thei
 write_uci 1 127.0.0.42
 ks sync start || fail "sync failed"
 write_uci 1 1.1.1.1
-ucode -L "$PROKOP_LIB" "$DNS_UC" killswitch-refresh || fail "DNS refresh failed"
+"$PROKOP_RUST_CORE" router-v1 "$DNS_MODULE" "$PROKOP_LIB" killswitch-refresh || fail "DNS refresh failed"
 ks exempt-configs "$CONF_DIR" >/dev/null || fail "exempt-configs failed"
 PROKOP_KILLSWITCH_WATCH_ITERATIONS=1 ks watch || fail "watch failed"
 expect 192.168.1.50 excl-inline.example exempt

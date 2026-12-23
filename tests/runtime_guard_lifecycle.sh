@@ -3,7 +3,7 @@ set -euo pipefail
 
 # A fail-closed guard that a failed lifecycle transition kept (UC-019):
 #   - ProkopTableDpiGuard: a reload whose DPI rollback failed keeps it
-#     (service/lifecycle.uc abort_reload);
+#     (service/lifecycle abort_reload);
 #   - the prokop_transition_guard chain in ProkopTable: a sing-box
 #     transition whose rollback failed keeps it (abort_guarded_transition).
 # Both are installed create-only and drop the traffic they guard until a
@@ -17,7 +17,7 @@ set -euo pipefail
 # guard before the start. A reload of an incomplete runtime is that restart
 # already (restart_runtime_for_reload): it goes on and removes the guard, as
 # before, instead of leaving the whole runtime down until someone restarts.
-# A refused start is not retried automatically (initd.uc start_service): no
+# A refused start is not retried automatically (initd start_service): no
 # retry can succeed before the restart, and each would log a fatal and
 # record a failed start. The guard of a restore or an autotune apply
 # (ProkopConfigRestoreDpiGuard) is how every such transaction reloads: the
@@ -25,13 +25,12 @@ set -euo pipefail
 # a snapshot releases that guard), and only a duplicate start, which starts
 # nothing, refuses to report the guarded runtime as started.
 #
-# The real service/lifecycle.uc runs against a library where every module
+# The real service/lifecycle runs against a library where every module
 # the start, the reload and the restart call is a double that records its
 # call; nft knows the tables and chains the test installs.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-LIFECYCLE_UC="$LIB/service/lifecycle.uc"
+LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -58,13 +57,11 @@ STATE_DIR="$WORK_DIR/run/prokop"
 TABLES="$WORK_DIR/tables"
 mkdir -p "$WORK_DIR/bin" "$TABLES" "$STATE_DIR" "$WORK_DIR/tmp" "$FAKE_LIB/service"
 # Copies, not links: the doubles below replace modules inside the library.
-cp -R "$LIB/core" "$FAKE_LIB/core"
-cp "$LIFECYCLE_UC" "$FAKE_LIB/service/lifecycle.uc"
 
 export TMPDIR="$WORK_DIR/tmp"
 export PATH="$WORK_DIR/bin:$PATH"
 export TEST_WORK="$WORK_DIR" TEST_LIB="$LIB" EVENTS TABLES
-export PROKOP_LIB="$FAKE_LIB"
+export PROKOP_TEST_DRIVER="$FAKE_LIB/peer"
 export PROKOP_BIN="$WORK_DIR/bin/prokop"
 export PROKOP_SERVICE_INIT="$WORK_DIR/bin/init"
 export PROKOP_CONFIG_FILE="$WORK_DIR/prokop.conf"
@@ -98,47 +95,10 @@ chmod +x "$WORK_DIR/bin/"*
 
 # Every module records "<module> <arguments>" and succeeds, except the state
 # predicates that decide the paths; runtime-dir locks go to the real
-# service/state.uc. The nft double removes what the lifecycle removes: the
+# service/state. The nft double removes what the lifecycle removes: the
 # DPI guard table (remove-dpi-transition-guard) and, as the real rebuild
 # does, the production table with its chains (nft-rebuild-runtime-from-uci).
-fake_module() {
-  mkdir -p "$(dirname "$FAKE_LIB/$1")"
-  cat >"$FAKE_LIB/$1" <<UC
-function q(value) { return "'" + replace("" + value, /'/g, "'\\\\''") + "'"; }
-let mode = "" + (ARGV[0] ?? "");
-let name = "$1";
-if (name == "service/state.uc" && index(mode, "runtime-dir-lock") >= 0) {
-    let command = "ucode -L " + q(getenv("TEST_LIB")) + " " + q(getenv("TEST_LIB") + "/service/state.uc");
-    for (let arg in ARGV)
-        command += " " + q(arg);
-    exit(system(command));
-}
-system("printf '%s\\\\n' " + q(name + " " + join(" ", ARGV)) + " >> " + q(getenv("EVENTS")));
-let tables = getenv("TABLES");
-if (name == "nft/apply.uc" && mode == "remove-dpi-transition-guard")
-    system("rm -f " + q(tables + "/" + ARGV[1] + "DpiGuard"));
-if (name == "nft/apply.uc" && mode == "nft-rebuild-runtime-from-uci")
-    system("rm -f " + q(tables + "/ProkopTable") + " " + q(tables) + "/ProkopTable.*");
-if (name == "service/state.uc" && mode == "sing-box-process-conflict")
-    exit(1);
-if (name == "service/state.uc" && mode == "prokop-stably-running")
-    exit((getenv("FAKE_STABLE") || "") == "1" ? 0 : 1);
-if (name == "service/state.uc" && mode == "prokop-running")
-    exit((getenv("FAKE_RUNNING") || "") == "1" ? 0 : 1);
-if (name == "service/state.uc" && mode == "has-list-update-sources")
-    exit(1);
-if (name == "singbox/ruleset_cache.uc" && mode == "refresh-if-due")
-    exit(1);
-exit(0);
-UC
-}
-for module in service/state.uc subscription/cache.uc config/validator.uc nft/apply.uc singbox/runtime.uc \
-  singbox/priority.uc singbox/dns_failover.uc singbox/ruleset_cache.uc components/updates.uc \
-  autotune/manager.uc providers/byedpi/runtime.uc providers/zapret/runtime.uc providers/zapret2/runtime.uc \
-  dns/apply.uc diagnostics/runtime.uc diagnostics/health.uc config/snapshots.uc core/packages.uc \
-  service/ui.uc service/reload.uc; do
-  fake_module "$module"
-done
+ln -s "$ROOT_DIR/tests/helpers/lifecycle_peer.sh" "$FAKE_LIB/peer"
 
 reset_case() {
   : >"$EVENTS"
@@ -153,11 +113,11 @@ reset_case() {
 }
 
 has_event() { grep -q "$1" "$EVENTS" 2>/dev/null; }
-confirmed() { grep -q '^config/snapshots.uc confirm-working lifecycle ' "$EVENTS" 2>/dev/null; }
+confirmed() { grep -q '^config/snapshots confirm-working lifecycle ' "$EVENTS" 2>/dev/null; }
 logged() { grep -q "$1" "$WORK_DIR/syslog" 2>/dev/null; }
 lifecycle() {
   local status=0
-  timeout -s KILL 60 ucode -L "$FAKE_LIB" "$FAKE_LIB/service/lifecycle.uc" "$@" >/dev/null 2>&1 || status=$?
+  timeout -s KILL 60 "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$TEST_LIB" "$@" >/dev/null 2>&1 || status=$?
   printf '%s\n' "$status"
 }
 kept_dpi_guard() { : >"$TABLES/ProkopTableDpiGuard"; }
@@ -169,12 +129,12 @@ restore_guard() { : >"$TABLES/ProkopConfigRestoreDpiGuard"; }
 refused_untouched() {
   local what="$1" status="$2"
   [ "$status" != 0 ] || fail "$what: succeeded while a failed transition kept its guard"
-  ! has_event '^service/reload.uc plan-state-files' || fail "$what: planned a reload over the kept guard"
-  ! has_event '^nft/apply.uc install-dpi-transition-guard' || fail "$what: tried the create-only DPI guard install"
-  ! has_event '^nft/apply.uc remove-dpi-transition-guard' || fail "$what: removed the kept guard"
-  ! has_event '^nft/apply.uc nft-rebuild-runtime-from-uci' || fail "$what: rebuilt the policy under the kept guard"
+  ! has_event '^service/reload plan-state-files' || fail "$what: planned a reload over the kept guard"
+  ! has_event '^nft/apply install-dpi-transition-guard' || fail "$what: tried the create-only DPI guard install"
+  ! has_event '^nft/apply remove-dpi-transition-guard' || fail "$what: removed the kept guard"
+  ! has_event '^nft/apply nft-rebuild-runtime-from-uci' || fail "$what: rebuilt the policy under the kept guard"
   ! has_event '^providers/.* \(stop\|start\)-runtime' || fail "$what: switched a DPI runtime"
-  ! has_event '^service/state.uc stop-managed-sing-box-runtime' || fail "$what: stopped sing-box"
+  ! has_event '^service/state stop-managed-sing-box-runtime' || fail "$what: stopped sing-box"
   ! confirmed || fail "$what: confirmed the working configuration"
   logged 'runtime_guard_active' || fail "$what: did not log the reason runtime_guard_active"
 }
@@ -183,7 +143,7 @@ refused_untouched() {
 reset_case
 export FAKE_RUNNING=1
 [ "$(lifecycle reload wan-up)" = 0 ] || fail "control: a clean reload failed"
-has_event '^service/reload.uc plan-state-files' || fail "control: the clean reload did not reach its plan"
+has_event '^service/reload plan-state-files' || fail "control: the clean reload did not reach its plan"
 reset_case
 export FAKE_STABLE=1
 [ "$(lifecycle start)" = 0 ] || fail "control: a clean duplicate start failed"
@@ -205,7 +165,7 @@ for stable in 0 1; do
   [ "$stable" = 1 ] && export FAKE_STABLE=1
   refused_untouched "start (stable=$stable) under the kept DPI guard" "$(lifecycle start)"
   logged 'restart Prokop' || fail "start (stable=$stable) under the kept DPI guard: no restart guidance in the log"
-  has_event '^diagnostics/health.uc record start failure' || fail "start (stable=$stable): the refusal was not recorded as a failed start"
+  has_event '^diagnostics/health record start failure' || fail "start (stable=$stable): the refusal was not recorded as a failed start"
   [ -e "$TABLES/ProkopTableDpiGuard" ] || fail "start (stable=$stable) removed the kept DPI guard"
   grep -qx 'reason=runtime_guard_active' "$STATE_DIR/start.failure" 2>/dev/null ||
     fail "start (stable=$stable): the refusal did not mark the start as not to be retried"
@@ -219,22 +179,22 @@ kept_dpi_guard
 [ "$(lifecycle reload wan-up)" = 0 ] || fail "a reload of an incomplete runtime under the kept DPI guard failed"
 logged 'restarting Prokop runtime' || fail "the reload of an incomplete runtime did not restart it"
 [ ! -e "$TABLES/ProkopTableDpiGuard" ] || fail "the restart of an incomplete runtime left the kept DPI guard"
-has_event '^nft/apply.uc nft-rebuild-runtime-from-uci' || fail "the restart of an incomplete runtime did not build it again"
-! has_event '^service/reload.uc plan-state-files' || fail "the reload of an incomplete runtime planned a reload over the guard"
+has_event '^nft/apply nft-rebuild-runtime-from-uci' || fail "the restart of an incomplete runtime did not build it again"
+! has_event '^service/reload plan-state-files' || fail "the reload of an incomplete runtime planned a reload over the guard"
 
 # 2c. init.d does not retry a start refused for the kept guard: no retry is
 #     scheduled, the log says why. The start the retry would run is the real
-#     lifecycle start behind the real service/initd.uc start-service.
+#     lifecycle start behind the real service/initd start-service.
 reset_case
 kept_dpi_guard
 cat >"$WORK_DIR/bin/prokop" <<'SH'
 #!/bin/sh
 printf '%s\n' "prokop $*" >>"$EVENTS"
-exec ucode -L "$PROKOP_LIB" "$PROKOP_LIB/service/lifecycle.uc" "$@"
+exec "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$TEST_LIB" "$@"
 SH
 status=0
 env PROKOP_START_RUNTIME_LOCK_WAIT_SECONDS=0 PROKOP_START_RETRY_DELAY_SECONDS=300 \
-  timeout -s KILL 60 ucode -L "$LIB" "$LIB/service/initd.uc" start-service triggered "$$" >/dev/null 2>&1 || status=$?
+  timeout -s KILL 60 "$PROKOP_RUST_CORE" router-v1 service/initd "$LIB" start-service triggered "$$" >/dev/null 2>&1 || status=$?
 printf '#!/bin/sh\nprintf "%%s\\n" "prokop $*" >>"$EVENTS"\nexit 0\n' >"$WORK_DIR/bin/prokop"
 [ "$status" != 0 ] || fail "init.d start under the kept DPI guard succeeded"
 has_event '^prokop start' || fail "init.d start did not run the lifecycle start"
@@ -269,7 +229,7 @@ export FAKE_STABLE=1
 [ "$(lifecycle restart)" = 0 ] || fail "the restart did not recover from the kept guards"
 [ ! -e "$TABLES/ProkopTableDpiGuard" ] || fail "the restart left the kept DPI guard"
 [ ! -e "$TABLES/ProkopTable.prokop_transition_guard" ] || fail "the restart left the kept transition chain"
-has_event '^nft/apply.uc nft-rebuild-runtime-from-uci' || fail "the restart did not build the runtime again"
+has_event '^nft/apply nft-rebuild-runtime-from-uci' || fail "the restart did not build the runtime again"
 
 # 5. The guard of a restore that ended needs_attention: a reload goes on
 #    under it (every restore reloads so) and a cold start builds the
@@ -279,7 +239,7 @@ reset_case
 restore_guard
 export FAKE_RUNNING=1
 [ "$(lifecycle reload config-restore)" = 0 ] || fail "a reload under the restore guard was refused"
-has_event '^service/reload.uc plan-state-files' || fail "the reload under the restore guard did not reach its plan"
+has_event '^service/reload plan-state-files' || fail "the reload under the restore guard did not reach its plan"
 ! confirmed || fail "the reload under the restore guard confirmed the working configuration"
 reset_case
 restore_guard

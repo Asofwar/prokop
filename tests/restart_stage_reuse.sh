@@ -11,12 +11,10 @@ set -euo pipefail
 # stage or its record is damaged, or when the precheck's generation asked
 # the network or changed what it read.
 #
-# singbox/runtime.uc, generator.uc and ruleset_cache.uc run for real from a
-# copy of the library whose generator.uc counts its runs; sing-box (which
+# singbox/runtime, generator and ruleset_cache run for real from a
+# copy of the library whose generator counts its runs; sing-box (which
 # counts its checks), logger and nft are stand-ins.
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REAL_LIB="$ROOT_DIR/prokop/files/usr/lib"
 W="$(mktemp -d)"
 trap 'rm -rf "${W:?}"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -28,21 +26,19 @@ fail() {
 
 LIB="$W/lib"
 mkdir -p "$W/bin" "$W/tmp"
-cp -R "$REAL_LIB" "$LIB"
-mv "$LIB/singbox/generator.uc" "$LIB/singbox/generator_real.uc"
-cat >"$LIB/singbox/generator.uc" <<'UC'
-function q(value) { return "'" + replace("" + value, /'/g, "'\\''") + "'"; }
-let lib = getenv("PROKOP_LIB");
-system("printf 'generate\\n' >>" + q(getenv("TEST_COUNTS")));
-let command = "ucode -L " + q(lib) + " " + q(lib + "/singbox/generator_real.uc");
-for (let arg in ARGV)
-    command += " " + q(arg);
-let status = system(command);
-// A generation that asked the network does not mark itself offline.
-if ((getenv("TEST_GENERATION_ASKED_NETWORK") || "") == "1")
-    system("rm -f " + q(ARGV[1] + ".offline"));
-exit(status);
-UC
+mkdir -p "$LIB"
+cp "$PROKOP_RUST_CORE" "$W/bin/prokop-core"
+export PROKOP_RUST_CORE="$W/bin/prokop-core" PROKOP_TEST_DRIVER="$W/bin/peer"
+cat >"$W/bin/peer" <<'SH'
+#!/bin/sh
+if [ "$2" = singbox/generator ] && [ "$4" = generate-config ]; then
+  printf 'generate\n' >>"$TEST_COUNTS"
+  "$PROKOP_RUST_CORE" "$@" || exit $?
+  if [ "${TEST_GENERATION_ASKED_NETWORK:-}" = 1 ]; then rm -f "$5.offline"; fi
+  exit 0
+fi
+exec "$PROKOP_RUST_CORE" "$@"
+SH
 cat >"$W/bin/sing-box" <<'SH'
 #!/bin/sh
 [ "$1" = version ] && { printf 'sing-box version %s\n' "$(cat "$TEST_SING_BOX_VERSION")"; exit 0; }
@@ -63,7 +59,7 @@ E() {
     PROKOP_IPV6_SYSCTL_DIR="$W/ipv6" SB_VARIANT_STATE_FILE="$W/sb-variant" SB_VERSION_STATE_FILE="$W/sb-version" \
     PROKOP_PERSISTENT_LIST_CACHE_MIN_FREE_BYTES=0 TMPDIR="$W/tmp" "$@"
 }
-runtime() { E ucode -L "$LIB" "$LIB/singbox/runtime.uc" "$@"; }
+runtime() { E "$PROKOP_RUST_CORE" router-v1 singbox/runtime "$LIB" "$@"; }
 
 STAGE="$W/tmp/stage.json"
 CONFIG="$W/etc/config.json"
@@ -132,6 +128,7 @@ precheck "unchanged"
 [ "$(stat -c %a "$STAGE.fingerprint")" = 600 ] || fail "the fingerprint record is not private"
 cp "$STAGE" "$W/staged-config.json"
 grep -q 'old generation' "$W/run/section-cache/main.json" || fail "the precheck published its section cache"
+touch "$LIB/unrelated"
 start "unchanged"
 [ "$(generations)" = 1 ] || fail "the start generated again although nothing changed ($(generations) generations)"
 [ "$(checks)" = 1 ] || fail "the start checked again although nothing changed ($(checks) checks)"
@@ -204,7 +201,7 @@ changed_case "sing-box version" "printf '1.12.10\n' >'$W/sing-box-version'"
 changed_case "sing-box binary" \
   "cp '$W/bin/sing-box' '$W/sing-box.new' && printf '# rebuilt\n' >>'$W/sing-box.new' && mv '$W/sing-box.new' '$W/bin/sing-box'"
 changed_case "sing-box variant" "printf 'extended\n' >'$W/sb-variant'"
-changed_case "generator code" "printf '// changed\n' >>'$LIB/singbox/route.uc'"
+changed_case "generator binary" "cp '$PROKOP_RUST_CORE' '$W/core.new' && mv '$W/core.new' '$PROKOP_RUST_CORE'"
 changed_case "file a UCI option names" \
   "printf 'prokop.settings.note=%s\n' '$W/local.lst' >>'$W/uci.state'"
 # The option was there at the precheck; the file it names appears.

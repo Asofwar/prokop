@@ -18,7 +18,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 export PROKOP_LIB
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR:?}"' EXIT
@@ -58,7 +58,7 @@ JSON
 route() {
   local out="$WORK_DIR/$1-$2.out.json"
   mkdir -p "$out.section-cache" "$out.rulesets"
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/generator.uc" generate-config-fixture \
+  "$PROKOP_RUST_CORE" router-v1 singbox/generator "$PROKOP_LIB" generate-config-fixture \
     "$WORK_DIR/$1.json" "$out" "127.0.0.1" "$2" "" "" "" >/dev/null
   node -e '
     const route = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).route;
@@ -90,7 +90,7 @@ expect_route none 0 '{"auto":true,"iface":null}'
 # The reload signature: a change of the switch is a change of sing-box's
 # configuration; an interface that is not in effect is none.
 signature() {
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/service/state.uc" sing-box-signature-fixture "$WORK_DIR/$1.json"
+  "$PROKOP_RUST_CORE" router-v1 service/state "$PROKOP_LIB" sing-box-signature-fixture "$WORK_DIR/$1.json"
 }
 [ "$(signature switch-on)" != "$(signature switch-off)" ] ||
   fail "switching the output interface off must change the sing-box signature"
@@ -101,7 +101,7 @@ signature() {
 
 # The migration keeps the effective behaviour of existing configurations.
 migrate() {
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/config/migration.uc" \
+  "$PROKOP_RUST_CORE" router-v1 config/migration "$PROKOP_LIB" \
     migrate-fixture "$WORK_DIR/$1.json" >"$WORK_DIR/$1.migrated.json"
   node -e '
     const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).config.settings;
@@ -146,17 +146,17 @@ node -e '
 ' "$WORK_DIR/switch-absent.migrated.json" "$WORK_DIR/turned-off.json"
 expect_migrated turned-off '{"flag":"0","iface":"wan2","recorded":true}'
 
-# The warning a start logs under mwan3 (singbox/runtime.uc init-config)
+# The warning a start logs under mwan3 (singbox/runtime init-config)
 # names the interface only while it is in effect. The settings come from
-# the core/uci.uc state fixture; mwan3 is reported active, and the
+# the core/uci state fixture; mwan3 is reported active, and the
 # subscription caches step fails, so init-config stops right after the
 # warning (nothing else runs; all paths stay in the work directory).
-REAL_UCODE="$(command -v ucode)"
 mkdir -p "$WORK_DIR/bin" "$WORK_DIR/run" "$WORK_DIR/tmp"
-cat >"$WORK_DIR/bin/ucode" <<'STUB'
+export PROKOP_TEST_DRIVER="$WORK_DIR/bin/peer"
+cat >"$WORK_DIR/bin/peer" <<'STUB'
 #!/bin/sh
-case "${3:-}" in
-  */config/validator.uc) [ "${4:-}" = mwan3-is-active ] && exit 0 ;;
+case "${2:-}" in
+  config/validator) [ "${4:-}" = mwan3-is-active ] && exit 0 ;;
 esac
 exit 1
 STUB
@@ -164,7 +164,7 @@ cat >"$WORK_DIR/bin/logger" <<'STUB'
 #!/bin/sh
 printf '%s\n' "$*" >>"${LOGGER_LOG:?}"
 STUB
-chmod +x "$WORK_DIR/bin/ucode" "$WORK_DIR/bin/logger"
+chmod +x "$WORK_DIR/bin/peer" "$WORK_DIR/bin/logger"
 runtime_warning() { # runtime_warning <enable flag or ''>
   {
     printf 'prokop.settings=settings\n'
@@ -176,7 +176,7 @@ runtime_warning() { # runtime_warning <enable flag or ''>
   PATH="$WORK_DIR/bin:$PATH" TMPDIR="$WORK_DIR/tmp" LOGGER_LOG="$WORK_DIR/logger.log" \
     PROKOP_UCI_STATE_FILE="$WORK_DIR/uci.state" PROKOP_UCI_LOG_FILE="$WORK_DIR/uci.log" \
     PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/run" TMP_SING_BOX_FOLDER="$WORK_DIR/run/sing-box" \
-    "$REAL_UCODE" -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/runtime.uc" init-config 0 0 0 >/dev/null 2>&1 || true
+    "$PROKOP_RUST_CORE" router-v1 "singbox/runtime" "$PROKOP_LIB" init-config 0 0 0 >/dev/null 2>&1 || true
   grep 'mwan3 is active' "$WORK_DIR/logger.log" || true
 }
 case "$(runtime_warning 1)" in

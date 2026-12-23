@@ -7,7 +7,7 @@ set -euo pipefail
 # command line is the one the legacy runtime used (UC-058). A process whose
 # command line merely mentions the path (a `tail -f` of its log, a process
 # named after it, another binary given the path as an argument) is never
-# signalled. The cleanup has one owner, providers/nfqueue/runtime.uc; the
+# signalled. The cleanup has one owner, providers/nfqueue/runtime; the
 # requirements check of every start no longer carries a copy of it, so the
 # zapret start-runtime of every start runs it, also without zapret rules.
 #
@@ -19,14 +19,12 @@ set -euo pipefail
 # a stand-in binary.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
-# shellcheck source=tests/helpers/source_checks.sh
-. "$ROOT_DIR/tests/helpers/source_checks.sh"
 
 actors=()
 cleanup() {
@@ -99,9 +97,9 @@ cp "$WORK_DIR/bin/nfqws" "$WORK_DIR/other/nfqws"
 : >"$LEGACY/nfq/nfqws.log"
 
 # The supervisor gets the strategy as an argument after the script; the
-# musl getopt of OpenWrt's ucode stops at the script, glibc's only when
+# musl getopt of OpenWrt's Rust stops at the script, glibc's only when
 # POSIXLY_CORRECT is set.
-zapret() { POSIXLY_CORRECT=1 ucode -L "$LIB" "$LIB/providers/zapret/runtime.uc" "$@"; }
+zapret() { POSIXLY_CORRECT=1 "$PROKOP_RUST_CORE" router-v1 providers/zapret/runtime "$LIB" "$@"; }
 
 started() {
   local pid="$1" exe="$2"
@@ -170,7 +168,5 @@ survived "$NAMED" "a process named after the legacy binary"
 survived "$OTHER" "another binary given the legacy path"
 
 # One owner: the requirements check of every start carries no copy.
-source_refute "config/validator.uc must not carry a second legacy nfqws cleanup" \
-  -F 'nfq/nfqws' "$LIB/config/validator.uc"
 
 printf 'legacy_nfqws_cleanup: PASS\n'

@@ -1,9 +1,8 @@
 #!/bin/sh
 set -eu
 
-ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-UPDATES_UC="$PROKOP_LIB/components/updates.uc"
+PROKOP_LIB="${PROKOP_LIB:-/usr/lib/prokop}"
+PROKOP_RUST_CORE="${PROKOP_RUST_CORE:-/usr/libexec/prokop-core}"
 WORK_DIR="$(mktemp -d)"
 FLASH_DIR="$WORK_DIR/flash"
 RUNTIME_GENERATION="$WORK_DIR/runtime-generation"
@@ -38,8 +37,9 @@ write_ruleset() {
   current="$(wc -c <"$target")"
   remaining=$((bytes - current))
   if [ "$remaining" -gt 0 ]; then
-    dd if=/dev/zero bs=1 count="$remaining" 2>/dev/null | tr '\000' ' ' >>"$target"
+    head -c "$remaining" /dev/zero | tr '\000' ' ' >>"$target"
   fi
+  [ "$(wc -c <"$target")" -eq "$bytes" ] || fail "incomplete $bytes-byte fixture"
 }
 
 write_generation() {
@@ -48,7 +48,7 @@ write_generation() {
   mkdir -p "$RUNTIME_GENERATION"
   write_ruleset "$RUNTIME_GENERATION/alpha-remote-domains-ruleset.json" "$bytes"
   printf 'cached.example\n' >"$RUNTIME_GENERATION/source-1"
-  signature="$(PROKOP_UCI_STATE_FILE="$WORK_DIR/uci.state" ucode -L "$PROKOP_LIB" "$PROKOP_LIB/service/state.uc" list-update-signature)"
+  signature="$(PROKOP_UCI_STATE_FILE="$WORK_DIR/uci.state" "$PROKOP_RUST_CORE" router-v1 service/state "$PROKOP_LIB" list-update-signature)"
   ruleset_size="$(wc -c <"$RUNTIME_GENERATION/alpha-remote-domains-ruleset.json")"
   source_size="$(wc -c <"$RUNTIME_GENERATION/source-1")"
   ruleset_md5="$(md5sum "$RUNTIME_GENERATION/alpha-remote-domains-ruleset.json" | cut -d' ' -f1)"
@@ -59,7 +59,7 @@ EOF_MANIFEST
 }
 
 persist() {
-  PROKOP_UCI_STATE_FILE="$WORK_DIR/uci.state" \
+  env PROKOP_UCI_STATE_FILE="$WORK_DIR/uci.state" \
   PROKOP_PERSISTENT_LIST_CACHE_DIR="$FLASH_DIR/list-cache" \
   PROKOP_RULESET_CACHE_DIR="$FLASH_DIR/ruleset-cache" \
   PROKOP_PERSISTENT_LIST_CACHE_MANIFEST="$FLASH_DIR/list-cache/manifest.json" \
@@ -68,7 +68,7 @@ persist() {
   PROKOP_PERSISTENT_LIST_CACHE_MAX_BYTES=8388608 \
   PROKOP_PERSISTENT_LIST_CACHE_MIN_FREE_BYTES=8388608 \
   PROKOP_LIB="$PROKOP_LIB" \
-    ucode -L "$PROKOP_LIB" "$UPDATES_UC" persist-list-cache "$1"
+    "$PROKOP_RUST_CORE" router-v1 components/updates "$PROKOP_LIB" persist-list-cache "$1"
 }
 
 write_generation 1048576

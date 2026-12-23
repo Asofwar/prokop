@@ -3,16 +3,16 @@ set -euo pipefail
 
 # UC-033: the dashboard latency job passes the job state path to clash_api
 # only for a proxy list, where it is the progress file. For a single proxy the
-# third argument of get_proxy_latency is the test URL (priority.uc health
+# third argument of get_proxy_latency is the test URL (priority health
 # checks rely on it), so the path must not reach it: sing-box would test
 # "/var/run/.../<job>.json" and fail. A group delay takes no third argument.
 #
-# The real ui.uc latency-worker runs against a PROKOP_BIN double that records
+# The real ui latency-worker runs against a PROKOP_BIN double that records
 # its argv and answers with a canned rc, so the job outcome follows clash_api.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-UI_UC="$PROKOP_LIB/service/ui.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+UI_MODULE=service/ui
 WORK="$(mktemp -d)"
 cleanup() {
   [ -n "${KEEP_WORK:-}" ] || rm -rf "${WORK:?}"
@@ -24,7 +24,6 @@ fail() {
   exit 1
 }
 
-command -v ucode >/dev/null || fail "ucode is required"
 command -v node >/dev/null || fail "node is required"
 
 cat >"${WORK:?}/prokop-bin" <<'SH'
@@ -56,7 +55,7 @@ run_worker() {
   printf '{"success":true,"running":true,"kind":"latency","latency_type":"%s","section":"main","tag":"x","started_at":100}\n' \
     "$type" >"$STATE"
   FAKE_ARGV_LOG="$ARGV_LOG" FAKE_RC="$rc" FAKE_ANSWER="$answer" \
-    ucode -L "$PROKOP_LIB" "$UI_UC" latency-worker "$STATE" "$type" "$tag" "$timeout" ||
+    "$PROKOP_RUST_CORE" router-v1 "$UI_MODULE" "$PROKOP_LIB" latency-worker "$STATE" "$type" "$tag" "$timeout" ||
     fail "latency-worker $type exited non-zero"
 }
 

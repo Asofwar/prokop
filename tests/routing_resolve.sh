@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# routing/resolve.uc is the one route/owner resolver. Run on the recorded
+# routing/resolve is the one route/owner resolver. Run on the recorded
 # Stage 5 cases it must give autotune apply's answers (first-match, FakeIP,
 # undecidable matchers, zapret identity) and a structured result: status,
 # kind, section, action, outbound, DPI strategy identity, scope, provenance.
@@ -11,7 +11,7 @@ HELPERS="$ROOT_DIR/tests/helpers/route_owner"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 
-node "$HELPERS/run_resolver.js" "$ROOT_DIR/prokop/files/usr/lib" "$WORK" "$HELPERS/cases.js" > "$WORK/resolved.json"
+node "$HELPERS/run_resolver.js" "/usr/lib/prokop" "$WORK" "$HELPERS/cases.js" > "$WORK/resolved.json"
 node - "$WORK/resolved.json" "$HELPERS/apply_owner.golden.json" <<'NODE'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

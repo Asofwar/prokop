@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# core/clock.uc status(): the NTP hotplug marker makes the clock "synced";
+# core/clock status(): the NTP hotplug marker makes the clock "synced";
 # a clock earlier than the release date is "unsynced"; busybox ntpd with its
 # event hook and no marker yet is "unsynced"; no NTP client (or one that
 # reports nothing) is "unknown". The hotplug script writes the marker only
 # for a stratum below 16 on stratum/periodic/step events.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 HOOK="$ROOT_DIR/prokop/files/etc/hotplug.d/ntp/60-prokop-time"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
@@ -21,7 +21,7 @@ export PROKOP_CLOCK_NOW=1800000000
 mkdir -p "$WORK/proc"
 : > "$WORK/system"
 
-status() { ucode -L "$LIB" "$LIB/core/clock.uc"; }
+status() { "$PROKOP_RUST_CORE" router-v1 core/clock "$LIB"; }
 expect() {
   local got
   got="$(status)"
@@ -34,6 +34,8 @@ proc() { # proc <pid> <argv...>
   mkdir -p "$WORK/proc/$pid"
   printf '%s\0' "$@" > "$WORK/proc/$pid/cmdline"
 }
+sed "s|/usr/libexec/prokop-core|$PROKOP_RUST_CORE|" "$HOOK" >"$WORK/hook.sh"
+HOOK="$WORK/hook.sh"
 hook() { # hook <action> <stratum>
   env -i PATH="$PATH" PROKOP_CLOCK_MARKER="$PROKOP_CLOCK_MARKER" ACTION="$1" stratum="$2" sh -c ". '$HOOK'"
 }
@@ -61,7 +63,7 @@ expect '{"state":"synced","stratum":3}' "periodic refreshes the stratum"
 # unsync keeps it (the clock was right this boot).
 hook unsync 16
 expect '{"state":"synced"}' "unsync keeps the marker"
-ls "$WORK/run/prokop" | grep -q tmp && fail "a temporary marker was left behind"
+[ -z "$(find "$WORK/run/prokop" -maxdepth 1 -name '*tmp*' -print -quit)" ] || fail "a temporary marker was left behind"
 
 # A malformed marker counts as none.
 printf 'stratum=16\nat=1\n' > "$PROKOP_CLOCK_MARKER"

@@ -5,14 +5,13 @@ set -eu
 # restore guard from a failed attempt (needs_attention) is still active must be
 # able to reuse that guard, and the guard may only disappear after a reload
 # proved a coherent runtime.
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT/tests/helpers/owned_processes.sh"
-LIB="$ROOT/prokop/files/usr/lib"
-SCRIPT="$LIB/config/snapshots.uc"
+LIB="$ROOT/rust/src/router"
+SCRIPT=config/snapshots
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
-REAL_UCODE="$(command -v ucode)"
 export PROKOP_CONFIG_FILE="$WORK/prokop"
 export PROKOP_SNAPSHOT_DIR="$WORK/snapshots"
 # Changes staged with uci refuse a restore (UC-068): the test has its own
@@ -28,16 +27,17 @@ export PROKOP_RELOAD_LOCK_DIR="$WORK/run/reload.lock"
 # Real history records (snapshot creation) stay out of /etc/prokop and /run/prokop.
 export PROKOP_HISTORY_FILE="$WORK/history.jsonl"
 export PROKOP_RUNTIME_STATE_DIR="$WORK/run"
-export STATE="$WORK/state" REAL_UCODE
+export STATE="$WORK/state" PROKOP_RUST_CORE
 mkdir -p "$WORK/bin" "$WORK/run" "$STATE"
 
 # Guard model: absent | valid | invalid, with the real contracts of
 # ensure (reuse valid, create absent, refuse invalid) and the legacy
 # create-only install (refuse anything present).
-cat > "$WORK/bin/ucode" <<'STUB'
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat > "$WORK/bin/peer" <<'STUB'
 #!/bin/sh
-case "${3:-}" in
-  */nft/apply.uc)
+case "${2:-}" in
+  nft/apply)
     guard="$(cat "$STATE/guard")"
     echo "$4:$guard" >> "$STATE/events"
     case "$4" in
@@ -51,8 +51,8 @@ case "${3:-}" in
       remove-dpi-transition-guard)
         echo absent > "$STATE/guard"; exit 0 ;;
     esac ;;
-  */config/validator.uc) echo validate >> "$STATE/events"; exit 0 ;;
-  */diagnostics/health.uc) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
+  config/validator) echo validate >> "$STATE/events"; exit 0 ;;
+  diagnostics/health) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
 esac
 exit 0
 STUB
@@ -71,25 +71,25 @@ echo "$*" > "$STATE/plan"
 echo "reload:$rc:$(grep -o "marker '[a-z]*'" "$PROKOP_CONFIG_FILE")" >> "$STATE/events"
 case "$rc" in
   q|m)
-    "$REAL_UCODE" -L "$PROKOP_LIB" "$PROKOP_LIB/service/state.uc" mark-pending-reload "$PROKOP_PENDING_RELOAD_FILE" reload_busy
+    "$PROKOP_RUST_CORE" router-v1 "service/state" "$PROKOP_LIB" mark-pending-reload "$PROKOP_PENDING_RELOAD_FILE" reload_busy
     [ "$rc" = m ] || echo queued
     exit 0 ;;
   t) echo queued; exit 0 ;;
 esac
 exit "$rc"
 STUB
-chmod +x "$WORK/bin/ucode" "$WORK/reload"
+chmod +x "$WORK/bin/peer" "$WORK/reload"
 
 config() { printf "config settings 'settings'\n option dns_server '1.1.1.1'\n option marker '%s'\n" "$1" > "$PROKOP_CONFIG_FILE"; }
 config good
-good_id="$("$REAL_UCODE" -L "$LIB" "$SCRIPT" create manual | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
+good_id="$("$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
 
 # restore <lib dir> <initial guard> <reload plan> -> $WORK/result.json, $STATE/events
 # The snapshot lock identifies its owner by argv, so each variant runs from its
 # own library directory.
 restore() {
   echo "$2" > "$STATE/guard"; echo "$3" > "$STATE/plan"; : > "$STATE/events"
-  PROKOP_LIB="$1" PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$1" "$1/config/snapshots.uc" restore "$good_id" > "$WORK/result.json" || true
+  PROKOP_LIB="$1" PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "config/snapshots" "$1" restore "$good_id" > "$WORK/result.json" || true
 }
 check() {
   node - "$WORK/result.json" "$STATE/events" "$(cat "$STATE/guard")" "$(cat "$PROKOP_SNAPSHOT_DIR/last-known-working" 2>/dev/null)" "$good_id" "$(grep -o "marker '[a-z]*'" "$PROKOP_CONFIG_FILE")" "$1" <<'JS'
@@ -117,13 +117,6 @@ if (expect.noReload) assert.ok(!events.some((e) => e.startsWith('reload:')), eve
 if (expect.noRemove) assert.ok(!events.some((e) => e.startsWith('remove')), events.join(' '));
 JS
 }
-
-# Old behaviour: create-only install refuses the still-active guard.
-cp -R "$LIB" "$WORK/oldlib"
-sed 's/"ensure-dpi-transition-guard"/"install-dpi-transition-guard"/' "$SCRIPT" > "$WORK/oldlib/config/snapshots.uc"
-grep -q '"install-dpi-transition-guard"' "$WORK/oldlib/config/snapshots.uc"
-config bad; restore "$WORK/oldlib" valid "0"
-check '{"status":"failed","reason":"guard_unavailable","guard":"valid","config":"bad","noReload":true,"noRemove":true}'
 
 # 1. Guard absent: restore creates it, reloads and removes it.
 config bad; restore "$LIB" absent "0"
@@ -164,7 +157,7 @@ check '{"status":"needs_attention","reason":"rollback_reload_queued","guardField
 #    any change (no pre-restore snapshot, no guard, no reload, no history).
 count="$(find "$PROKOP_SNAPSHOT_DIR" -name '*.json' | wc -l)"
 mkdir "$PROKOP_RELOAD_LOCK_DIR"
-sleep 300 >/dev/null 2>&1 </dev/null &
+sleep 300 >/dev/null 2>&1 &
 holder=$!
 echo "$holder" > "$PROKOP_RELOAD_LOCK_DIR/pid"
 restore "$LIB" valid "0"
@@ -190,7 +183,7 @@ echo "stale" > "$PROKOP_SNAPSHOT_DIR/last-known-working"
 config bad; restore "$LIB" valid "q 0"
 check '{"status":"recovered","reason":"target_reload_queued","guardField":"inactive","guard":"absent","config":"bad","lkg":"stale","health":"recovered"}'
 rm -f "$PROKOP_PENDING_RELOAD_FILE"
-"$REAL_UCODE" -L "$LIB" "$SCRIPT" confirm-working > /dev/null
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" confirm-working > /dev/null
 restore "$LIB" valid "q 0"
 check '{"status":"recovered","reason":"target_reload_queued","guardField":"inactive","guard":"absent","config":"bad","lkgGood":false,"health":"recovered"}'
 lkg_id="$(cat "$PROKOP_SNAPSHOT_DIR/last-known-working")"

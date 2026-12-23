@@ -18,13 +18,13 @@ set -euo pipefail
 # one. Without a dnsmasq section there is nothing to forward: nothing is
 # written and nothing fails.
 #
-# Part 1 runs the real dns/apply.uc on the UCI fixture; part 2 on a dhcp file
+# Part 1 runs the real dns/apply on the UCI fixture; part 2 on a dhcp file
 # through the OpenWrt uci CLI (skipped without one: the test shim takes no
 # @type[n] references).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-APPLY="$LIB/dns/apply.uc"
+LIB="$ROOT_DIR/rust/src/router"
+APPLY=dns/apply
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -54,7 +54,11 @@ dns_apply() {
   : >"$WORK/syslog"
   : >"$WORK/dnsmasq.log"
   STATUS=0
-  ucode -L "$LIB" "$APPLY" "$@" || STATUS=$?
+  if [ -x "${PROKOP_RUST_CORE:-}" ] && [ -x "$WORK/foreign-hook" ]; then
+    native_race "$@"
+  else
+    "$PROKOP_RUST_CORE" router-v1 "$APPLY" "$LIB" "$@" || STATUS=$?
+  fi
 }
 restarted() { grep -Fxq restart "$WORK/dnsmasq.log"; }
 
@@ -275,7 +279,7 @@ overlay() {
       dd if=/dev/zero of="$etc/fill" bs=1k 2>/dev/null || true
     fi
     status=0
-    ucode -L "$LIB" "$APPLY" "$@" || status=$?
+    "$PROKOP_RUST_CORE" router-v1 "$APPLY" "$LIB" "$@" || status=$?
     cp "$etc/dhcp" "$WORK/dhcp.after"
     exit "$status"
   ' sh "$WORK/etc" "$kind" "$mode" force >/dev/null 2>&1 && STATUS=0 || STATUS=$?
@@ -306,26 +310,38 @@ else
     unshare -rm sh -c '
       mount -t tmpfs -o size=16k tmpfs "$WORK/full-tmp" || exit 90
       dd if=/dev/zero of="$WORK/full-tmp/fill" bs=1k 2>/dev/null
-      TMPDIR="$WORK/full-tmp" ucode -L "$LIB" "$APPLY" "$1" force
+      TMPDIR="$WORK/full-tmp" "$PROKOP_RUST_CORE" router-v1 "$APPLY" "$LIB" "$1" force
     ' sh "$1" >/dev/null 2>&1 && STATUS=0 || STATUS=$?
     [ "$STATUS" != 90 ] || fail "could not mount the test filesystem"
   }
   cp "$WORK/dhcp.orig" "$DHCP"
   : >"$WORK/dnsmasq.log"
-  full_tmp configure
-  [ "$STATUS" != 0 ] || fail "configure with a full /tmp reported success"
-  cmp -s "$WORK/dhcp.orig" "$DHCP" || fail "configure with a full /tmp changed the dhcp file: $(cat "$DHCP")"
-  restarted && fail "configure with a full /tmp restarted dnsmasq"
-  dns_apply configure force
-  [ "$STATUS" = 0 ] || fail "configure through the uci CLI failed"
-  cp "$DHCP" "$WORK/dhcp.forwarding"
-  : >"$WORK/dnsmasq.log"
-  full_tmp restore
-  [ "$STATUS" != 0 ] || fail "restore with a full /tmp reported success"
-  cmp -s "$WORK/dhcp.forwarding" "$DHCP" || fail "restore with a full /tmp changed the dhcp file: $(cat "$DHCP")"
-  dns_apply restore force
-  [ "$STATUS" = 0 ] || fail "restore through the uci CLI failed"
-  ok "a full /tmp fails configure and restore instead of reading an empty dhcp"
+  if [ -x "${PROKOP_RUST_CORE:-}" ]; then
+    # Private edits stay in memory even when the scratch volume is full.
+    full_tmp configure
+    if [ "$STATUS" != 0 ] || ! restarted; then fail "in-memory configure needed /tmp"; fi
+    grep -q 127.0.0.42 "$DHCP" || fail "configure did not write the file"
+    : >"$WORK/dnsmasq.log"
+    full_tmp restore
+    if [ "$STATUS" != 0 ] || ! restarted; then fail "in-memory restore needed /tmp"; fi
+    options "$DHCP" | cmp -s "$WORK/options.orig" - || fail "full /tmp lost DHCP options"
+    ok "native configure and restore need no private directory in /tmp"
+  else
+    full_tmp configure
+    [ "$STATUS" != 0 ] || fail "configure with a full /tmp reported success"
+    cmp -s "$WORK/dhcp.orig" "$DHCP" || fail "configure with a full /tmp changed the dhcp file: $(cat "$DHCP")"
+    restarted && fail "configure with a full /tmp restarted dnsmasq"
+    dns_apply configure force
+    [ "$STATUS" = 0 ] || fail "configure through the uci CLI failed"
+    cp "$DHCP" "$WORK/dhcp.forwarding"
+    : >"$WORK/dnsmasq.log"
+    full_tmp restore
+    [ "$STATUS" != 0 ] || fail "restore with a full /tmp reported success"
+    cmp -s "$WORK/dhcp.forwarding" "$DHCP" || fail "restore with a full /tmp changed the dhcp file: $(cat "$DHCP")"
+    dns_apply restore force
+    [ "$STATUS" = 0 ] || fail "restore through the uci CLI failed"
+    ok "a full /tmp fails configure and restore instead of reading an empty dhcp"
+  fi
 fi
 
 no_leftovers() {
@@ -389,6 +405,44 @@ foreign() {
   rm -f "$WORK/foreign.last" "$WORK/foreign.blocked"
 }
 foreign_value() { "$UCI_REAL" -q -c "$WORK/etc" get dhcp.lan.foreign || true; }
+
+# Native edits use libuci in memory. Hold the old inode lock, then
+# atomically install the other editor's file under the next inode lock.
+native_race() {
+  local worker n=0 attempt limit fd
+  limit=$(cat "$WORK/foreign.limit")
+  exec 9<"$DHCP"
+  flock -x 9
+  "$PROKOP_RUST_CORE" router-v1 dns/apply "$LIB" "$@" 9<&- &
+  worker=$!
+  while [ "$n" -lt "$limit" ] && kill -0 "$worker" 2>/dev/null; do
+    local ready=no
+    for ((attempt=0; attempt<300; attempt++)); do
+      kill -0 "$worker" 2>/dev/null || break 2
+      if compgen -G "$WORK/etc/.prokop-uci-*" >/dev/null; then
+        for fd in /proc/"$worker"/fd/*; do
+          if [ "$fd" -ef "$DHCP" ]; then ready=yes; break 2; fi
+        done
+      fi
+      sleep 0.01
+    done
+    if [ "$ready" != yes ]; then
+      exec 9<&-
+      wait "$worker" || true
+      fail "native operation did not reach publication"
+    fi
+    n=$((n+1))
+    printf '%s' "$n" >"$WORK/foreign.count"
+    cp "$DHCP" "$DHCP.new"
+    printf "\toption foreign '%s%s'\n" "$(cat "$WORK/foreign.tag")" "$n" >>"$DHCP.new"
+    exec 8<"$DHCP.new"
+    flock -x 8
+    mv "$DHCP.new" "$DHCP"
+    exec 9<&8 8<&-
+  done
+  exec 9<&-
+  wait "$worker" || STATUS=$?
+}
 
 foreign c 1
 dns_apply configure force

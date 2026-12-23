@@ -2,7 +2,7 @@
 set -eu
 
 # Snapshot retention (D-14 (a)+(b), UC-022, UC-225). The store holds 10
-# snapshots here (config/retention.uc, set on the History page), and two
+# snapshots here (config/retention, set on the History page), and two
 # places are reserved for the automatic safety snapshots: before a restore,
 # before Save & Apply (and a reload), before an autotune apply, the
 # last-known-working one and a concurrent edit. Manual snapshots stop at
@@ -15,12 +15,11 @@ set -eu
 # the last-known-working configuration and applies autotune. A restore that
 # was refused before its transaction started changed nothing and is no
 # restore event in the history.
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
-SCRIPT="$LIB/config/snapshots.uc"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+LIB="$ROOT/rust/src/router"
+SCRIPT=config/snapshots
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
-REAL_UCODE="$(command -v ucode)"
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 ok() { printf 'OK: %s\n' "$1"; }
 
@@ -45,17 +44,18 @@ printf '{"history_limit":50,"snapshot_limit":10}\n' > "$PROKOP_RETENTION_FILE"
 
 # The restore guard, validation and the history are recorded, not run; no
 # fail-closed guard of a failed lifecycle transition is installed.
-cat > "$WORK/bin/ucode" <<'STUB'
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat > "$WORK/bin/peer" <<'STUB'
 #!/bin/sh
-case "${3:-}" in
-  */nft/apply.uc)
+case "${2:-}" in
+  nft/apply)
     echo "$4" >> "$STATE/events"
     case "$4" in
       dpi-transition-guard-state) echo absent ;;
     esac
     exit 0 ;;
-  */config/validator.uc) echo validate >> "$STATE/events"; exit 0 ;;
-  */diagnostics/health.uc) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
+  config/validator) echo validate >> "$STATE/events"; exit 0 ;;
+  diagnostics/health) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
 esac
 exit 0
 STUB
@@ -73,16 +73,16 @@ echo "reload:$*" >> "$STATE/events"
 [ "${FAIL_RELOAD:-0}" = 1 ] && exit 1
 exit 0
 STUB
-chmod +x "$WORK/bin/ucode" "$WORK/bin/nft" "$WORK/bin/prokop" "$WORK/reload"
+chmod +x "$WORK/bin/peer" "$WORK/bin/nft" "$WORK/bin/prokop" "$WORK/reload"
 
 config() { printf "config settings 'settings'\n\toption dns_server '1.1.1.1'\n\toption marker '%s'\n" "$1" > "$PROKOP_CONFIG_FILE"; }
 marker() { grep -o "marker '[a-z0-9]*'" "$PROKOP_CONFIG_FILE" | sed "s/marker '\(.*\)'/\1/"; }
 hash() { sha256sum "$PROKOP_CONFIG_FILE" | cut -d' ' -f1; }
-# snapshots.uc <args>: the answer in result.json, the exit status in $code.
+# snapshots <args>: the answer in result.json, the exit status in $code.
 run() {
   : > "$STATE/events"
   code=0
-  PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" "$@" > "$WORK/result.json" || code=$?
+  PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" "$@" > "$WORK/result.json" || code=$?
 }
 field() { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));let v=r;for(const k of process.argv[2].split("."))v=v==null?v:v[k];console.log(v===undefined||v===null?"":v)' "$WORK/result.json" "$1"; }
 answer() { tr -d '\n' < "$WORK/result.json"; }
@@ -90,11 +90,11 @@ events() { tr '\n' ' ' < "$STATE/events"; }
 lkg() { cat "$PROKOP_SNAPSHOT_DIR/last-known-working"; }
 # What the store holds, from the list the UI reads: "<total> <manual>".
 store() {
-  "$REAL_UCODE" -L "$LIB" "$SCRIPT" list |
+  "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" list |
     node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s);console.log(r.length+" "+r.filter(x=>x.kind==="manual").length)})'
 }
 manual_ids() {
-  "$REAL_UCODE" -L "$LIB" "$SCRIPT" list |
+  "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" list |
     node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).filter(x=>x.kind==="manual").map(x=>x.id).sort().join(" ")))'
 }
 exists() { [ -f "$PROKOP_SNAPSHOT_DIR/$1.json" ]; }
@@ -265,7 +265,7 @@ config m13; run create manual
 ok "upgrade with 10 manual snapshots: the refusal counts them until three are deleted"
 
 # 5. The before-autotune snapshot that a rollback of the recorded autotune
-#    apply returns to (autotune/apply.uc) is kept like the last-known-working
+#    apply returns to (autotune/apply) is kept like the last-known-working
 #    one while that rollback is still possible: the apply runs (verifying,
 #    rolling back), waits for a decision (needs_attention, failed with a
 #    rollback left) or applied its candidate, which the operator may still

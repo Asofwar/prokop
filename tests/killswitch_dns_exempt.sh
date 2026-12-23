@@ -12,10 +12,10 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-KS_UC="$PROKOP_LIB/killswitch/runtime.uc"
-DNS_UC="$PROKOP_LIB/dns/apply.uc"
-VALIDATOR="$PROKOP_LIB/config/validator.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+KS_MODULE=killswitch/runtime
+DNS_MODULE=dns/apply
+VALIDATOR=config/validator
 INIT_SCRIPT="$ROOT_DIR/prokop/files/etc/init.d/prokop-killswitch"
 KEEP_LIST="$ROOT_DIR/prokop/files/lib/upgrade/keep.d/prokop-killswitch"
 WORK_DIR="$(mktemp -d)"
@@ -110,6 +110,7 @@ chmod 0755 "$WORK_DIR/bin/"*
 export WORK_DIR
 export PATH="$WORK_DIR/bin:$PATH"
 export PROKOP_LIB
+export PROKOP_BIN="$PROKOP_RUST_CORE"
 export PROKOP_UCI_STATE_FILE="$WORK_DIR/uci.state"
 export PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/run"
 export PROKOP_RELOAD_LOCK_DIR="$WORK_DIR/run/reload.lock"
@@ -126,17 +127,26 @@ EXEMPT="$KILLSWITCH_STATE_DIR/dns-exempt.json"
 CONF_DIR="$WORK_DIR/conf"
 
 ks() {
-  ucode -L "$PROKOP_LIB" "$KS_UC" "$@"
+  "$PROKOP_RUST_CORE" router-v1 "$KS_MODULE" "$PROKOP_LIB" "$@"
 }
 json_value() {
-  ucode -e 'let v = json(ARGV[0]); for (let k in split(ARGV[1], ".")) v = v == null ? null : v[k]; print(v ?? "null", "\n");' -- "$1" "$2"
+  node -e '
+let v = JSON.parse(process.argv[1]);
+for (let k of process.argv[2].split(".")) v = v == null ? null : v[k];
+process.stdout.write([v ?? "null", "\n"].join(""));
+' -- "$1" "$2"
 }
 state_value() {
   json_value "$(cat "$KILLSWITCH_STATE_DIR/state.json")" "$1"
 }
 # The state without the times of the last sync, which differ from run to run.
 state_core() {
-  ucode -e 'let s = json(require("fs").readfile(ARGV[0])); delete s.updated_at; delete s.last_error_at; print(sprintf("%.2J", s), "\n");' -- "$1"
+  node -e '
+let s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+delete s.updated_at;
+delete s.last_error_at;
+process.stdout.write([JSON.stringify(s), "\n"].join(""));
+' -- "$1"
 }
 
 # ---- a generated configuration ---------------------------------------------------
@@ -172,7 +182,7 @@ cat >"$WORK_DIR/gen/fixture.json" <<JSON
   ]
 }
 JSON
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/generator.uc" generate-config-fixture \
+"$PROKOP_RUST_CORE" router-v1 singbox/generator "$PROKOP_LIB" generate-config-fixture \
   "$WORK_DIR/gen/fixture.json" "$WORK_DIR/config.json" 192.168.1.1 0 1 '' 1.13.0 >/dev/null ||
   fail "the generator fixture could not be generated"
 grep -Fq '"invert": true' "$WORK_DIR/config.json" || fail "the generator must wrap rules of sections with excluded devices"
@@ -204,12 +214,12 @@ write_uci() {
 # Prokop stops: dnsmasq answers with the block list itself.
 stop_prokop() {
   write_uci "$1" "$2" 1.1.1.1 "$SERVERS"
-  ucode -L "$PROKOP_LIB" "$DNS_UC" killswitch-refresh || fail "DNS refresh failed"
+  "$PROKOP_RUST_CORE" router-v1 "$DNS_MODULE" "$PROKOP_LIB" killswitch-refresh || fail "DNS refresh failed"
   cmp -s "$BLOCKED" "$SERVERS" || fail "a stopped Prokop must answer with the block list"
 }
 start_prokop() {
   write_uci "$1" "$2" 127.0.0.42 "$SERVERS"
-  ucode -L "$PROKOP_LIB" "$DNS_UC" killswitch-refresh || fail "DNS refresh failed"
+  "$PROKOP_RUST_CORE" router-v1 "$DNS_MODULE" "$PROKOP_LIB" killswitch-refresh || fail "DNS refresh failed"
   [ ! -s "$SERVERS" ] || fail "a running Prokop must empty the block list dnsmasq reads"
 }
 fresh() {
@@ -429,9 +439,8 @@ printf 'ok - the watcher redirects exactly the excluded devices while Prokop is 
 cat >"$WORK_DIR/init-start.sh" <<SH
 . "$INIT_SCRIPT"
 PROKOP_LIB="$PROKOP_LIB"
-KILLSWITCH_UC="$KS_UC"
-STANDBY_DIR="$CONF_DIR"
-STANDBY_CONF="$CONF_DIR/standby.conf"
+export KILLSWITCH_CACHE_DIR="$CONF_DIR"
+killswitch() { "$PROKOP_RUST_CORE" router-v1 killswitch/runtime "$PROKOP_LIB" "\$@"; }
 procd_open_instance() { printf 'instance %s\n' "\$1"; }
 procd_set_param() { printf 'param %s\n' "\$*"; }
 procd_close_instance() { :; }
@@ -642,7 +651,7 @@ validate() {
     "outbound_json": "{\"type\":\"direct\"}", "domain_suffix": [ "example.com" ], "kill_switch": "1",
     "excluded_source_ip_cidr": [ "192.168.1.50" ], "kill_switch_dns_exempt": "$1" } ] }
 JSON
-  ucode -L "$PROKOP_LIB" "$VALIDATOR" validate-runtime-fixture "$WORK_DIR/validate.json" '{}' 2>&1
+  "$PROKOP_RUST_CORE" router-v1 "$VALIDATOR" "$PROKOP_LIB" validate-runtime-fixture "$WORK_DIR/validate.json" '{}' 2>&1
 }
 for value in 1 0; do
   output="$(validate "$value")" || fail "kill_switch_dns_exempt=$value must be valid: $output"

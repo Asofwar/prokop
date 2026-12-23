@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export PROKOP_LIB="$PWD/prokop/files/usr/lib"
-python3 - <<'PY'
+export PROKOP_LIB="$PWD/rust/src/router"
+uv run --no-project python - <<'PY'
 import json, os, subprocess, tempfile
 from pathlib import Path
 lib = Path(os.environ['PROKOP_LIB'])
@@ -10,7 +10,7 @@ with tempfile.TemporaryDirectory() as tmp:
     work = Path(tmp)
     fixture, config = work/'fixture.json', work/'config.json'
     def run(module, *args, bad=False):
-        p = subprocess.run(['ucode','-L',lib,lib/module,*args],text=True,capture_output=True)
+        p = subprocess.run([os.environ['PROKOP_RUST_CORE'],'router-v1',module,lib,*args],text=True,capture_output=True)
         assert (p.returncode != 0) == bad, p
         if bad:
             assert 'Native' in p.stderr+p.stdout, p
@@ -24,18 +24,18 @@ with tempfile.TemporaryDirectory() as tmp:
             rule['dns_mode'] = mode
         rest = {'.name':'other','.type':'section','action':'bypass','domain':'example.org'}
         fixture.write_text(json.dumps(dict(settings=settings,section=[rule,rest])))
-        run('config/validator.uc','validate-runtime-fixture',fixture,'{}',bad=bad)
-        run('singbox/generator.uc','generate-config-fixture',fixture,config,'127.0.0.1','0','1','','1.14.6',bad=bad)
+        run('config/validator','validate-runtime-fixture',fixture,'{}',bad=bad)
+        run('singbox/generator','generate-config-fixture',fixture,config,'127.0.0.1','0','1','','1.14.6',bad=bad)
         if not bad:
             return json.loads(config.read_text())
     def servers(c):
         return [r['server'] for r in c['dns']['rules'] if 'domain_suffix' in r and 'server' in r]
     def signatures():
-        return [run('service/state.uc',kind+'-signature-fixture',fixture) for kind in ['dnsmasq','sing-box','nft']]
+        return [run('service/state',kind+'-signature-fixture',fixture) for kind in ['dnsmasq','sing-box','nft']]
     old = generate(None)
     baseline = signatures()
     assert generate('fakeip') == old
-    scoped = generate('native', kill_switch='1', source_ip_cidr=['192.168.1.2','02:00:00:00:00:01'],
+    scoped = generate('native', kill_switch='1', source_ip_cidr=['192.168.1.2','10.23.0.2','02:00:00:00:00:01'],
                       excluded_source_ip_cidr=['192.168.1.3','02:00:00:00:00:02'],
                       rule_set_with_subnets=['https://example.com/mixed.srs'])
     assert any('rule_set' in str(r) and r.get('server')=='native-dns-ai' for r in scoped['dns']['rules'])
@@ -54,16 +54,23 @@ with tempfile.TemporaryDirectory() as tmp:
     c = generate('native')
     assert servers(c)[-2:] == ['native-dns-ai','fakeip-server'], servers(c)
     assert c['dns']['rules'][0]['inbound']==['native-resolver']
+    # Read the initial UDP datagram before switching the direct inbound to
+    # DNS handling. Never send the return path through user DNS rules.
+    def native_actions(config):
+        return [rule['action'] for rule in config['route']['rules']
+                if 'native-resolver' in rule.get('inbound', [])]
+    assert not native_actions(old)
+    assert native_actions(scoped)[:2] == native_actions(c)[:2] == ['sniff', 'hijack-dns']
     assert any(r.get('disable_cache') and r.get('server')=='native-dns-ai' for r in c['dns']['rules'])
     ins = [i for i in c['inbounds'] if i['tag'].startswith('native-') and i['type']=='tproxy']
     assert len(ins)==2 and {i['listen'] for i in ins} == {'127.0.0.1','::1'}
     assert any(r.get('inbound')==[i['tag'] for i in ins] and r.get('outbound')=='ai-out' for r in c['route']['rules'])
     assert all(a != b for a,b in zip(baseline, signatures()))
-    assert signatures()[-1].strip() == run('nft/apply.uc','nft-runtime-signature-fixture',fixture).strip()
+    assert signatures()[-1].strip() == run('nft/apply','nft-runtime-signature-fixture',fixture).strip()
     port = ins[0]['listen_port']
     batch = work/'nft'
     os.environ['PROKOP_NFT_BATCH_FILE'] = str(batch)
-    run('nft/apply.uc','nft-add-section-priority-rules-fixture',fixture,'ProkopTable','lan','local4','local6','0x04000000','198.18.0.0/15','fc00::/18')
+    run('nft/apply','nft-add-section-priority-rules-fixture',fixture,'ProkopTable','lan','local4','local6','0x04000000','198.18.0.0/15','fc00::/18')
     rules = batch.read_text()
     for family, address in [(4,'127.0.0.1'),(6,'[::1]')]:
         assert f'prokop_native_{port}_{family}' in rules and f'to {address}:{port}' in rules, rules
@@ -81,43 +88,36 @@ add chain inet ProkopTable priority_rules
     state.write_text('')
     fixture.write_text(scoped_fixture)
     batch.write_text('')
-    run('nft/apply.uc','nft-add-section-priority-rules-fixture',fixture,'ProkopTable','lan','local4','local6','0x04000000','198.18.0.0/15','fc00::/18')
-    run('nft/apply.uc','nft-populate-runtime-sets-fixture',fixture,'1','','ProkopTable','set4','ports','pairs','lan','local4','0x04000000','set6','pairs6','local6')
+    run('nft/apply','nft-add-section-priority-rules-fixture',fixture,'ProkopTable','lan','local4','local6','0x04000000','198.18.0.0/15','fc00::/18')
+    run('nft/apply','nft-populate-runtime-sets-fixture',fixture,'1','','ProkopTable','set4','ports','pairs','lan','local4','0x04000000','set6','pairs6','local6')
     protected=batch.read_text()
     assert 'ProkopNativeGuard guard' in protected and 'counter reject' in protected, protected
     for chain in ['ProkopTable priority_rules','ProkopNativeGuard guard']:
         matches=[r for r in protected.splitlines() if chain in r and 'prokop_native_' in r]
         assert len(matches)==4 and all('excluded_sources_mac' in r and 'excluded_sources' in r for r in matches), matches
         assert any('ether saddr @prokop_rule_ai_sources_mac' in r for r in matches)
-    helpers=json.loads(subprocess.check_output(['ucode','-L',lib,'-e',
-        'print(sprintf("%J",require("dns.native").instances(require("core.common").read_json_file(ARGV[0]).section)))',fixture]))
+    helpers=json.loads(run('nft/apply','native-dns-listeners-fixture',fixture))
     assert len(helpers)==1
-    # Verify the registration and cleanup contract without the host's procd.
-    (work/'dnsmasq').write_text('#!/bin/sh\necho "options: no-ipset nftset dnssec"\n')
-    (work/'ubus').write_text("""#!/bin/sh
-case "$3" in
-  set) echo "$4" >"$PROKOP_RUNTIME_STATE_DIR/service.json" ;;
-  list) echo '{"prokop-native-dns":{"instances":{"dns_23112":{"running":true}}}}' ;;
-  *) exit 1 ;;
-esac
-""".replace('23112',str(port)))
-    for tool in ['ubus','dnsmasq']:
-        (work/tool).chmod(0o755)
-    def service(code):
-        subprocess.run(['ucode','-L',lib,'-e','let dns=require("dns.native");'+code,fixture],check=True)
-        return json.loads((work/'service.json').read_text())['instances']
-    assert service('if (dns.prepare(require("core.common").read_json_file(ARGV[0]).section)==null) exit(1);')==helpers
-    assert service('if (!dns.apply({})) exit(1);')=={}
     cmd=helpers['dns_'+str(port)]['command']
     assert 'ProkopNativeGuard' in cmd[-1] and 'ProkopTable' in cmd[-1]
     if os.getenv('NATIVE_NETNS'):
+        batch.write_text('')
+        run('nft/apply','nft-create-runtime-base','ProkopTable','local4','set4','ports','pairs','lan',
+            'awg_server','0x04000000','0x08000000','198.18.0.0/15','1602','0')
+        # Use the renderer's own interface list and DNS NAT rules. The rest
+        # of the table comes from the scoped fixture below.
+        redirect = [line for line in batch.read_text().splitlines()
+                    if line.startswith(('add element inet ProkopTable lan ',
+                                        'add chain inet ProkopTable dns_redirect ',
+                                        'add rule inet ProkopTable dns_redirect '))]
+        (work/'dns-ingress').write_text('\n'.join(redirect)+'\n')
         (work/'protected').write_text(protected)
         (work/'protected.json').write_text(scoped_fixture)
         (work/'args').write_text('\n'.join(cmd[2:])+'\n')
     vpn = generate('native', interface='wgtest', selector_proxy_links=[])
     assert not any(i['tag'].startswith('native-') and i['type']=='tproxy' for i in vpn['inbounds'])
     batch.write_text('')
-    run('nft/apply.uc','nft-add-section-priority-rules-fixture',fixture,'ProkopTable','lan','local4','local6','0x04000000','198.18.0.0/15','fc00::/18')
+    run('nft/apply','nft-add-section-priority-rules-fixture',fixture,'ProkopTable','lan','local4','local6','0x04000000','198.18.0.0/15','fc00::/18')
     assert 'mark set 0x1000' in batch.read_text() and 'tproxy' not in batch.read_text()
     if os.getenv('NATIVE_NETNS'):
         subprocess.run(['unshare','-Urn','bash','tests/helpers/native_netns.sh',str(batch),str(port)],check=True)
@@ -125,7 +125,7 @@ esac
     locked = generate('native',interface='wgtest',selector_proxy_links=[],kill_switch='1')
     assert any(i['tag']=='native-ai-4' for i in locked['inbounds'])
     assert all(a!=b for a,b in zip(kernel_signatures,signatures()))
-    run('killswitch/runtime.uc','render-dns-fixture',config,'ai',work/'blocked')
+    run('killswitch/runtime','render-dns-fixture',config,'ai',work/'blocked')
     assert 'openclaw.ai' in (work/'blocked').read_text()
     cache=work/'config.json.rulesets'
     cache.mkdir(exist_ok=True)

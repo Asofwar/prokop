@@ -2,18 +2,18 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-NFT_RUNTIME="$ROOT_DIR/prokop/files/usr/lib/nft/apply.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+NFT_RUNTIME=nft/apply
 WORK_DIR="$(mktemp -d)"
 NFT_LOG="$WORK_DIR/nft.log"
 LOGGER_LOG="$WORK_DIR/logger.log"
 IP_LOG="$WORK_DIR/ip.log"
-# The subnet cache of nft/apply.uc stays in the test's directory, not in the
+# The subnet cache of nft/apply stays in the test's directory, not in the
 # host's /var/run/prokop.
 export PROKOP_NFT_SUBNET_CACHE_DIR="$WORK_DIR/nft-subnet-cache"
 
-nft_ucode() {
-  ucode -L "$PROKOP_LIB" "$NFT_RUNTIME" "$@"
+nft_worker() {
+  "$PROKOP_RUST_CORE" router-v1 "$NFT_RUNTIME" "$PROKOP_LIB" "$@"
 }
 
 cleanup() {
@@ -60,15 +60,6 @@ assert_line_before() {
   [ -n "$second_line" ] || fail "$label: missing second line '$second'"
   [ "$first_line" -lt "$second_line" ] || fail "$label: expected first line before second"
 }
-
-if grep -n 'require("uci").cursor' "$NFT_RUNTIME" >/dev/null 2>&1 ||
-  grep -n 'uci -q' "$NFT_RUNTIME" >/dev/null 2>&1 ||
-  grep -n '"uci", "-q"' "$NFT_RUNTIME" >/dev/null 2>&1 ||
-  grep -n 'command_from_args(\[ "uci"' "$NFT_RUNTIME" >/dev/null 2>&1; then
-  fail "nft/apply.uc must use core.uci instead of direct UCI cursor or CLI access"
-fi
-grep -Fq 'require("core.uci")' "$NFT_RUNTIME" ||
-  fail "nft/apply.uc must import core.uci"
 
 mkdir -p "$WORK_DIR/bin"
 cat >"$WORK_DIR/bin/nft" <<'NFT'
@@ -141,7 +132,7 @@ exit 0
 IP
 chmod 0755 "$WORK_DIR/bin/ip"
 
-# br_netfilter's hooks live in a fake /proc/sys (nft/bridge_netfilter.uc),
+# br_netfilter's hooks live in a fake /proc/sys (nft/bridge_netfilter),
 # its record in the test's runtime directory.
 export PROKOP_PROC_SYS_DIR="$WORK_DIR/proc-sys" PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/run"
 
@@ -158,41 +149,41 @@ export LOGGER_LOG
 export IP_LOG
 
 assert_eq "/tmp/prokop-cache/condition_rule_1_domain_domains" \
-  "$(nft_ucode cache-path 1 /tmp/prokop-cache condition rule_1 domain domains)" \
+  "$(nft_worker cache-path 1 /tmp/prokop-cache condition rule_1 domain domains)" \
   "cache path"
-if nft_ucode cache-path 1 /tmp/prokop-cache condition 'bad-name' domain domains >/dev/null 2>&1; then
+if nft_worker cache-path 1 /tmp/prokop-cache condition 'bad-name' domain domains >/dev/null 2>&1; then
   fail "unsafe cache key should fail"
 fi
 
 assert_eq "198.51.100.1,203.0.113.0/24" \
-  "$(nft_ucode legacy-condition-csv subnets 1 0 $'198.51.100.1\nbad-value\n203.0.113.0/24' '10.0.0.0/8')" \
+  "$(nft_worker legacy-condition-csv subnets 1 0 $'198.51.100.1\nbad-value\n203.0.113.0/24' '10.0.0.0/8')" \
   "legacy text-mode subnets"
 assert_eq "10.0.0.0/8,192.0.2.1" \
-  "$(nft_ucode legacy-condition-csv subnets 0 0 '198.51.100.1' '10.0.0.0/8 192.0.2.1')" \
+  "$(nft_worker legacy-condition-csv subnets 0 0 '198.51.100.1' '10.0.0.0/8 192.0.2.1')" \
   "legacy list priority"
 assert_eq "full:example.com,keyword:ads,regex:^foo" \
-  "$(nft_ucode list-value-to-csv 'full:example.com keyword:ads regex:^foo')" \
+  "$(nft_worker list-value-to-csv 'full:example.com keyword:ads regex:^foo')" \
   "list value csv"
 assert_eq "one.example,list.example,legacy.example" \
-  "$(nft_ucode rule-condition-csv domain domains 0 0 legacy.example '' 'full:one.example keyword:skip regex:^skip suffix.example' 'full:list.example keyword:list-skip')" \
+  "$(nft_worker rule-condition-csv domain domains 0 0 legacy.example '' 'full:one.example keyword:skip regex:^skip suffix.example' 'full:list.example keyword:list-skip')" \
   "combined domain plus legacy"
 assert_eq "suffix.example,list.example" \
-  "$(nft_ucode rule-condition-csv domain_suffix domains 0 0 legacy.example legacy-list.example 'full:one.example suffix.example keyword:skip' 'full:list-full.example list.example')" \
+  "$(nft_worker rule-condition-csv domain_suffix domains 0 0 legacy.example legacy-list.example 'full:one.example suffix.example keyword:skip' 'full:list-full.example list.example')" \
   "combined suffix ignores legacy"
 assert_eq "xn--80aswg.xn--p1ai" \
-  "$(nft_ucode rule-condition-csv domain_suffix domains 0 0 '' '' 'сайт.рф full:пример.испытание keyword:пример regex:^сайт[.]рф$' '')" \
+  "$(nft_worker rule-condition-csv domain_suffix domains 0 0 '' '' 'сайт.рф full:пример.испытание keyword:пример regex:^сайт[.]рф$' '')" \
   "combined IDN suffix is punycoded"
 assert_eq "xn--e1afmkfd.xn--80akhbyknj4f" \
-  "$(nft_ucode rule-condition-csv domain domains 0 0 '' '' 'сайт.рф full:пример.испытание keyword:пример regex:^сайт[.]рф$' '')" \
+  "$(nft_worker rule-condition-csv domain domains 0 0 '' '' 'сайт.рф full:пример.испытание keyword:пример regex:^сайт[.]рф$' '')" \
   "combined IDN full domain is punycoded"
 assert_eq "xn--e1afmkfd" \
-  "$(nft_ucode rule-condition-csv domain_keyword generic 0 0 '' '' 'сайт.рф full:пример.испытание keyword:пример regex:^сайт[.]рф$' '')" \
+  "$(nft_worker rule-condition-csv domain_keyword generic 0 0 '' '' 'сайт.рф full:пример.испытание keyword:пример regex:^сайт[.]рф$' '')" \
   "combined IDN keyword is punycoded"
 assert_eq "^xn--80aswg[.]xn--p1ai$" \
-  "$(nft_ucode rule-condition-csv domain_regex generic 0 0 '' '' 'сайт.рф full:пример.испытание keyword:пример regex:^сайт[.]рф$' '')" \
+  "$(nft_worker rule-condition-csv domain_regex generic 0 0 '' '' 'сайт.рф full:пример.испытание keyword:пример regex:^сайт[.]рф$' '')" \
   "combined IDN regex is punycoded"
 
-nft_ucode nft-create-runtime-base ProkopTable localv4 prokop_subnets prokop_ports prokop_ip_ports prokop_interfaces "br-lan tun0" 0x00100000 0x00200000 198.18.0.0/15 1602 1
+nft_worker nft-create-runtime-base ProkopTable localv4 prokop_subnets prokop_ports prokop_ip_ports prokop_interfaces "br-lan tun0" 0x00100000 0x00200000 198.18.0.0/15 1602 1
 assert_contains "$NFT_LOG" $'nft\tadd\ttable\tinet\tProkopTable' "runtime table"
 assert_contains "$NFT_LOG" $'nft\tadd\tset\tinet\tProkopTable\tlocalv4\t{ type ipv4_addr; flags interval; auto-merge; }' "runtime localv4 set"
 assert_contains "$NFT_LOG" $'nft\tadd\tset\tinet\tProkopTable\tlocalv6\t{ type ipv6_addr; flags interval; auto-merge; }' "runtime localv6 set"
@@ -252,21 +243,21 @@ prokop.settings.exclude_ntp=1
 EOF_UCI
 : > "$NFT_LOG"
 PROKOP_UCI_STATE_FILE="$WORK_DIR/runtime-base-uci.state" \
-  nft_ucode nft-create-runtime-base-from-uci ProkopTable localv4 prokop_subnets prokop_ports prokop_ip_ports prokop_interfaces 0x00100000 0x00200000 198.18.0.0/15 1602
+  nft_worker nft-create-runtime-base-from-uci ProkopTable localv4 prokop_subnets prokop_ports prokop_ip_ports prokop_interfaces 0x00100000 0x00200000 198.18.0.0/15 1602
 assert_contains "$NFT_LOG" $'nft\tadd\telement\tinet\tProkopTable\tprokop_interfaces\t{ "br-lan" }' "runtime base from UCI br-lan interface"
 assert_contains "$NFT_LOG" $'nft\tadd\telement\tinet\tProkopTable\tprokop_interfaces\t{ "tun0" }' "runtime base from UCI tun0 interface"
 assert_contains "$NFT_LOG" $'nft\tinsert\trule\tinet\tProkopTable\tmangle\tudp\tdport\t123\treturn' "runtime base from UCI ntp exclusion"
 assert_contains "$NFT_LOG" $'nft\tinsert\trule\tinet\tProkopTable\tmangle_output\tudp\tdport\t123\treturn' "runtime base from UCI ntp exclusion for the router itself"
 
 : > "$NFT_LOG"
-nft_ucode nft-create-runtime-output-rules ProkopTable localv4 prokop_subnets prokop_ports prokop_ip_ports 0x00100000 198.18.0.0/15
+nft_worker nft-create-runtime-output-rules ProkopTable localv4 prokop_subnets prokop_ports prokop_ip_ports 0x00100000 198.18.0.0/15
 assert_contains "$NFT_LOG" $'nft\tadd\trule\tinet\tProkopTable\tmangle_output\tip\tdaddr\t198.18.0.0/15\tmeta\tl4proto\tudp\tmeta\tmark\tset\t0x00100000\tcounter' "runtime output fakeip udp"
 assert_contains "$NFT_LOG" $'nft\tadd\trule\tinet\tProkopTable\tmangle_output\tip6\tdaddr\tfc00::/18\tmeta\tl4proto\ttcp\tmeta\tmark\tset\t0x00100000\tcounter' "runtime output fakeip6 tcp"
 [ "$(grep -c . "$NFT_LOG")" -eq 4 ] ||
   fail "runtime output rules must be the four FakeIP range rules only (UC-170)"
 
 : > "$NFT_LOG"
-if NFT_LIST_TABLE_FAIL=1 nft_ucode nft-table-present-fixture ProkopTable 2>"$WORK_DIR/nft-table-present.err"; then
+if NFT_LIST_TABLE_FAIL=1 nft_worker nft-table-present-fixture ProkopTable 2>"$WORK_DIR/nft-table-present.err"; then
   fail "missing nft table should return false"
 fi
 [ ! -s "$WORK_DIR/nft-table-present.err" ] ||
@@ -289,7 +280,7 @@ printf '#!/usr/bin/env sh\nexit 0\n' >"$provider_bin"
 chmod 0755 "$provider_bin"
 
 : > "$NFT_LOG"
-nft_ucode nft-create-provider-output-rules-fixture "$WORK_DIR/provider-rules.json" ProkopTable zapret "$provider_bin" 0x01000000 4000 0x40000000 0x20000000
+nft_worker nft-create-provider-output-rules-fixture "$WORK_DIR/provider-rules.json" ProkopTable zapret "$provider_bin" 0x01000000 4000 0x40000000 0x20000000
 assert_contains "$NFT_LOG" $'nft\tadd\trule\tinet\tProkopTable\tmangle_output\tmeta\tmark\t&\t0x40000000\t==\t0x40000000\treturn' "zapret desync return"
 assert_contains "$NFT_LOG" $'nft\tadd\trule\tinet\tProkopTable\tmangle_output\tmeta\tmark\t&\t0xff0000ff\t==\t0x01000001\tmeta\tl4proto\ttcp\tcounter\tqueue\tnum\t4000\tbypass' "zapret first tcp queue rule"
 assert_contains "$NFT_LOG" $'nft\tadd\trule\tinet\tProkopTable\tmangle_output\tmeta\tmark\t&\t0xff0000ff\t==\t0x01000002\tmeta\tl4proto\tudp\tcounter\tqueue\tnum\t4001\tbypass' "zapret second udp queue rule"
@@ -298,7 +289,7 @@ if grep -Fq 'zapret_disabled' "$NFT_LOG"; then
 fi
 
 : > "$NFT_LOG"
-nft_ucode nft-create-provider-output-rules-fixture "$WORK_DIR/provider-rules.json" ProkopTable zapret "$WORK_DIR/bin/missing-provider" 0x01000000 4000 0x40000000 0x20000000
+nft_worker nft-create-provider-output-rules-fixture "$WORK_DIR/provider-rules.json" ProkopTable zapret "$WORK_DIR/bin/missing-provider" 0x01000000 4000 0x40000000 0x20000000
 if [ -s "$NFT_LOG" ]; then
   fail "missing provider binary should skip provider nft output rules"
 fi
@@ -334,7 +325,7 @@ cat >"$WORK_DIR/priority-rules.json" <<'JSON'
 JSON
 
 : > "$NFT_LOG"
-nft_ucode nft-add-section-priority-rules-fixture "$WORK_DIR/priority-rules.json" ProkopTable prokop_interfaces localv4 localv6 0x00100000
+nft_worker nft-add-section-priority-rules-fixture "$WORK_DIR/priority-rules.json" ProkopTable prokop_interfaces localv4 localv6 0x00100000
 assert_contains "$NFT_LOG" $'nft\tadd\tset\tinet\tProkopTable\tprokop_rule_bypass_first_subnets\t{ type ipv4_addr; flags interval; auto-merge; }' "bypass priority subnet set"
 assert_contains "$NFT_LOG" $'nft\tadd\tset\tinet\tProkopTable\tprokop_rule_wide_proxy_subnets\t{ type ipv4_addr; flags interval; auto-merge; }' "proxy priority subnet set"
 assert_contains "$NFT_LOG" $'nft\tadd\tset\tinet\tProkopTable\tprokop_rule_bypass_first_fully_sources\t{ type ipv4_addr; flags interval; auto-merge; }' "bypass fully routed source set"
@@ -364,7 +355,7 @@ assert_line_before "$NFT_LOG" \
 : > "$LOGGER_LOG"
 rt_tables="$WORK_DIR/rt_tables"
 IP_ROUTE_LIST_FAIL=1 IP_ROUTE6_LIST_FAIL=1 IP_RULE_OUTPUT='' IP_RULE6_OUTPUT='' \
-  nft_ucode ensure-tproxy-route-rule prokop 0x00100000 "$rt_tables" 2>"$WORK_DIR/tproxy-route-check.err"
+  nft_worker ensure-tproxy-route-rule prokop 0x00100000 "$rt_tables" 2>"$WORK_DIR/tproxy-route-check.err"
 [ ! -s "$WORK_DIR/tproxy-route-check.err" ] ||
   fail "missing tproxy route table predicates must suppress ip stderr"
 assert_contains "$rt_tables" "105 prokop" "tproxy route table registry"
@@ -384,7 +375,7 @@ IP_ROUTE_OUTPUT='local default dev lo scope host' \
   IP_ROUTE6_OUTPUT='local default dev lo metric 1024 pref medium' \
   IP_RULE_OUTPUT='105: from all fwmark 0x100000/0x100000 lookup prokop' \
   IP_RULE6_OUTPUT='105: from all fwmark 0x100000/0x100000 lookup prokop' \
-  nft_ucode ensure-tproxy-route-rule prokop 0x00100000 "$rt_tables"
+  nft_worker ensure-tproxy-route-rule prokop 0x00100000 "$rt_tables"
 if grep -Fq $'\tadd\t' "$IP_LOG"; then
   fail "existing tproxy route/rule should not be added again"
 fi
@@ -396,12 +387,12 @@ IP_ROUTE_OUTPUT='local default dev lo scope host' \
   IP_ROUTE6_OUTPUT='local default dev lo metric 1024 pref medium' \
   IP_RULE_OUTPUT='105: from all fwmark 0x100000/0x100000 lookup prokop' \
   IP_RULE6_OUTPUT='105: from all fwmark 0x100000/0x100000 lookup prokop' \
-  nft_ucode tproxy-route-rule-present prokop 0x00100000
+  nft_worker tproxy-route-rule-present prokop 0x00100000
 if IP_ROUTE_OUTPUT='local default dev lo scope host' \
   IP_ROUTE6_OUTPUT='local default dev lo metric 1024 pref medium' \
   IP_RULE_OUTPUT='105: from all fwmark 0x100000/0x100000 lookup other' \
   IP_RULE6_OUTPUT='105: from all fwmark 0x100000/0x100000 lookup prokop' \
-  nft_ucode tproxy-route-rule-present prokop 0x00100000 >/dev/null 2>&1; then
+  nft_worker tproxy-route-rule-present prokop 0x00100000 >/dev/null 2>&1; then
   fail "tproxy route/rule presence should require matching lookup table"
 fi
 
@@ -409,15 +400,15 @@ fi
 mkdir -p "$PROKOP_PROC_SYS_DIR/net/bridge"
 printf '1\n' >"$PROKOP_PROC_SYS_DIR/net/bridge/bridge-nf-call-iptables"
 printf '1\n' >"$PROKOP_PROC_SYS_DIR/net/bridge/bridge-nf-call-ip6tables"
-nft_ucode ensure-bridge-netfilter-disabled || fail "bridge netfilter disable failed"
+nft_worker ensure-bridge-netfilter-disabled || fail "bridge netfilter disable failed"
 [ "$(cat "$PROKOP_PROC_SYS_DIR/net/bridge/bridge-nf-call-iptables")" = 0 ] || fail "bridge netfilter ipv4 disable"
 [ "$(cat "$PROKOP_PROC_SYS_DIR/net/bridge/bridge-nf-call-ip6tables")" = 0 ] || fail "bridge netfilter ipv6 disable"
 assert_contains "$LOGGER_LOG" "[debug] br_netfilter is enabled; disabling it for transparent proxy routing" "bridge netfilter disable log"
-nft_ucode restore-bridge-netfilter || fail "bridge netfilter restore failed"
+nft_worker restore-bridge-netfilter || fail "bridge netfilter restore failed"
 [ "$(cat "$PROKOP_PROC_SYS_DIR/net/bridge/bridge-nf-call-iptables")" = 1 ] || fail "bridge netfilter ipv4 restore"
 
 rm -rf "$PROKOP_PROC_SYS_DIR"
-nft_ucode ensure-bridge-netfilter-disabled || fail "bridge netfilter absent should succeed"
+nft_worker ensure-bridge-netfilter-disabled || fail "bridge netfilter absent should succeed"
 [ ! -e "$PROKOP_PROC_SYS_DIR" ] || fail "bridge netfilter absent should not write hooks"
 
 input="$WORK_DIR/ips.txt"
@@ -427,14 +418,14 @@ bad-value
 203.0.113.0/24
 EOF_INPUT
 
-nft_ucode nft-add-file-chunks-to-set "$input" ProkopTable prokop_subnets ips "" 2
+nft_worker nft-add-file-chunks-to-set "$input" ProkopTable prokop_subnets ips "" 2
 assert_contains "$NFT_LOG" $'nft\tadd\telement\tinet\tProkopTable\tprokop_subnets\t{ 198.51.100.1,203.0.113.0/24 }' "nft chunked ips"
 assert_contains "$LOGGER_LOG" "[debug] 'bad-value' is not IP or CIDR" "invalid element log"
 assert_contains "$LOGGER_LOG" "[debug] Adding 2 elements to nft set prokop_subnets" "chunk count log"
 # A broken list: five entries by name, the rest on one line.
 : > "$LOGGER_LOG"
 { printf '198.51.100.1\n'; for i in $(seq 1 40); do printf 'bad-%s\n' "$i"; done; } >"$WORK_DIR/broken.txt"
-nft_ucode nft-add-file-chunks-to-set "$WORK_DIR/broken.txt" ProkopTable prokop_subnets ips "" 2
+nft_worker nft-add-file-chunks-to-set "$WORK_DIR/broken.txt" ProkopTable prokop_subnets ips "" 2
 [ "$(grep -c "is not IP or CIDR" "$LOGGER_LOG")" = 5 ] || fail "a broken list logged $(grep -c "is not IP or CIDR" "$LOGGER_LOG") invalid entries by name"
 assert_contains "$LOGGER_LOG" "[debug] ... and 35 more invalid entries skipped" "invalid entries summary"
 
@@ -445,7 +436,7 @@ cat >"$ports_input" <<'EOF_INPUT'
 203.0.113.0/24
 EOF_INPUT
 
-nft_ucode nft-add-file-chunks-to-set "$ports_input" ProkopTable prokop_ip_ports ip-port-from-ip "80,443-444" 3
+nft_worker nft-add-file-chunks-to-set "$ports_input" ProkopTable prokop_ip_ports ip-port-from-ip "80,443-444" 3
 assert_contains "$NFT_LOG" $'198.51.100.1 . 80,198.51.100.1 . 443-444,203.0.113.0/24 . 80' "ip-port chunk"
 assert_contains "$NFT_LOG" $'203.0.113.0/24 . 443-444' "ip-port second chunk"
 
@@ -528,12 +519,12 @@ cat >"$plain_subnets" <<'EOF_INPUT'
 EOF_INPUT
 
 : > "$NFT_LOG"
-nft_ucode nft-add-subnet-file-for-section-fixture "$WORK_DIR/populate-fixture.json" inline_no_ports "$plain_subnets" ProkopTable prokop_subnets prokop_ip_ports 5000
+nft_worker nft-add-subnet-file-for-section-fixture "$WORK_DIR/populate-fixture.json" inline_no_ports "$plain_subnets" ProkopTable prokop_subnets prokop_ip_ports 5000
 assert_contains "$NFT_LOG" $'nft\tadd\telement\tinet\tProkopTable\tprokop_rule_inline_no_ports_subnets\t{ 198.51.100.210,203.0.113.0/24 }' "plain subnet import without ports"
 assert_contains "$NFT_LOG" $'nft\tadd\telement\tinet\tProkopTable\tprokop_rule_inline_no_ports_subnets6\t{ 2001:db8::210 }' "plain subnet6 import without ports"
 
 : > "$NFT_LOG"
-nft_ucode nft-add-subnet-file-for-section-fixture "$WORK_DIR/populate-fixture.json" ports_only "$plain_subnets" ProkopTable prokop_subnets prokop_ip_ports 3
+nft_worker nft-add-subnet-file-for-section-fixture "$WORK_DIR/populate-fixture.json" ports_only "$plain_subnets" ProkopTable prokop_subnets prokop_ip_ports 3
 # A section's own ports keep the subnets in a plain set: N + P elements,
 # not N x P address . port pairs (optimization 22 of the 2026-10-04 audit).
 assert_contains "$NFT_LOG" $'nft\tadd\telement\tinet\tProkopTable\tprokop_rule_ports_only_port_subnets\t{ 198.51.100.210,203.0.113.0/24 }' "plain subnet import with section ports"
@@ -564,7 +555,7 @@ JSON
 : > "$NFT_LOG"
 unscoped_json="$WORK_DIR/unscoped-json.txt"
 scoped_json="$WORK_DIR/scoped-json.txt"
-nft_ucode nft-add-json-ruleset-subnets-for-section-fixture "$WORK_DIR/populate-fixture.json" inline_no_ports "$json_ruleset" "fixture json" ProkopTable prokop_subnets prokop_ip_ports "$unscoped_json" "$scoped_json" 5000
+nft_worker nft-add-json-ruleset-subnets-for-section-fixture "$WORK_DIR/populate-fixture.json" inline_no_ports "$json_ruleset" "fixture json" ProkopTable prokop_subnets prokop_ip_ports "$unscoped_json" "$scoped_json" 5000
 assert_contains "$NFT_LOG" $'nft\tadd\telement\tinet\tProkopTable\tprokop_rule_inline_no_ports_subnets\t{ 198.51.100.220 }' "json ruleset unscoped import"
 assert_contains "$NFT_LOG" $'nft\tadd\telement\tinet\tProkopTable\tprokop_rule_inline_no_ports_subnets6\t{ 2001:db8::220 }' "json ruleset unscoped6 import"
 assert_contains "$NFT_LOG" $'nft\tadd\telement\tinet\tProkopTable\tprokop_rule_inline_no_ports_ip_ports\t{ 198.51.100.221 . 443,198.51.100.222 . 1000-1002 }' "json ruleset own port filters"
@@ -572,32 +563,32 @@ assert_contains "$NFT_LOG" $'nft\tadd\telement\tinet\tProkopTable\tprokop_rule_i
 : > "$NFT_LOG"
 unscoped_json="$WORK_DIR/unscoped-json-ports.txt"
 scoped_json="$WORK_DIR/scoped-json-ports.txt"
-nft_ucode nft-add-json-ruleset-subnets-for-section-fixture "$WORK_DIR/populate-fixture.json" ports_only "$json_ruleset" "fixture json ports" ProkopTable prokop_subnets prokop_ip_ports "$unscoped_json" "$scoped_json" 4
+nft_worker nft-add-json-ruleset-subnets-for-section-fixture "$WORK_DIR/populate-fixture.json" ports_only "$json_ruleset" "fixture json ports" ProkopTable prokop_subnets prokop_ip_ports "$unscoped_json" "$scoped_json" 4
 assert_contains "$NFT_LOG" $'198.51.100.220 . 53,198.51.100.220 . 5353,198.51.100.220 . 853' "json ruleset scoped import"
 if grep -Fq '198.51.100.221' "$NFT_LOG" || grep -Fq '198.51.100.222' "$NFT_LOG"; then
   fail "json ruleset section ports should intersect rule-owned port filters"
 fi
 
 : > "$NFT_LOG"
-nft_ucode nft-add-community-subnet-file-for-section-fixture "$WORK_DIR/populate-fixture.json" inline_no_ports discord "$plain_subnets" ProkopTable prokop_subnets prokop_ip_ports prokop_interfaces prokop_discord_subnets 0x00100000 5000
+nft_worker nft-add-community-subnet-file-for-section-fixture "$WORK_DIR/populate-fixture.json" inline_no_ports discord "$plain_subnets" ProkopTable prokop_subnets prokop_ip_ports prokop_interfaces prokop_discord_subnets 0x00100000 5000
 assert_contains "$NFT_LOG" $'nft\tadd\telement\tinet\tProkopTable\tprokop_rule_inline_no_ports_subnets\t{ 198.51.100.210,203.0.113.0/24 }' "discord community subnet import"
 
 : > "$NFT_LOG"
 NFT_MANGLE_CHAIN_OUTPUT=$'iifname @prokop_interfaces ip daddr @prokop_discord_subnets udp dport { 19000-20000, 50000-65535 } meta mark set 0x00100000 counter\niifname @prokop_interfaces ip6 daddr @prokop_discord_subnets6 udp dport { 19000-20000, 50000-65535 } meta mark set 0x00100000 counter' \
-  nft_ucode nft-add-community-subnet-file-for-section-fixture "$WORK_DIR/populate-fixture.json" inline_no_ports discord "$plain_subnets" ProkopTable prokop_subnets prokop_ip_ports prokop_interfaces prokop_discord_subnets 0x00100000 5000
+  nft_worker nft-add-community-subnet-file-for-section-fixture "$WORK_DIR/populate-fixture.json" inline_no_ports discord "$plain_subnets" ProkopTable prokop_subnets prokop_ip_ports prokop_interfaces prokop_discord_subnets 0x00100000 5000
 if grep -Fq $'nft\tadd\trule' "$NFT_LOG"; then
   fail "discord community existing rule should not insert"
 fi
 
 : > "$NFT_LOG"
-nft_ucode nft-add-community-subnet-file-for-section-fixture "$WORK_DIR/populate-fixture.json" ports_only discord "$plain_subnets" ProkopTable prokop_subnets prokop_ip_ports prokop_interfaces prokop_discord_subnets 0x00100000 3
+nft_worker nft-add-community-subnet-file-for-section-fixture "$WORK_DIR/populate-fixture.json" ports_only discord "$plain_subnets" ProkopTable prokop_subnets prokop_ip_ports prokop_interfaces prokop_discord_subnets 0x00100000 3
 if grep -Fq 'prokop_discord_subnets' "$NFT_LOG"; then
   fail "discord community with section ports should not use the discord nft set"
 fi
 assert_contains "$NFT_LOG" $'nft\tadd\telement\tinet\tProkopTable\tprokop_rule_ports_only_port_subnets\t{ 198.51.100.210,203.0.113.0/24 }' "discord community with ports uses the port subnets"
 
 : > "$NFT_LOG"
-nft_ucode nft-populate-runtime-sets-fixture "$WORK_DIR/populate-fixture.json" 1 "deferred" ProkopTable prokop_subnets prokop_ports prokop_ip_ports prokop_interfaces localv4 0x00100000
+nft_worker nft-populate-runtime-sets-fixture "$WORK_DIR/populate-fixture.json" 1 "deferred" ProkopTable prokop_subnets prokop_ports prokop_ip_ports prokop_interfaces localv4 0x00100000
 assert_contains "$NFT_LOG" $'nft\tadd\telement\tinet\tProkopTable\tprokop_rule_inline_port_subnets\t{ 198.51.100.1,203.0.113.0/24 }' "populate inline priority port subnets"
 assert_contains "$NFT_LOG" $'nft\tadd\telement\tinet\tProkopTable\tprokop_rule_inline_port_subnets6\t{ 2001:db8::1 }' "populate inline priority port subnets6"
 assert_contains "$NFT_LOG" $'nft\tadd\telement\tinet\tProkopTable\tprokop_rule_inline_no_ports_subnets\t{ 198.51.100.200 }' "populate inline ip without ports"
@@ -722,7 +713,7 @@ cloudflare roblox
 EOF_EXPECTED
 expected_signature="$(md5sum "$WORK_DIR/signature-expected.txt" | awk '{print $1}')"
 assert_eq "$expected_signature" \
-  "$(nft_ucode nft-runtime-signature-fixture "$WORK_DIR/signature-fixture.json")" \
+  "$(nft_worker nft-runtime-signature-fixture "$WORK_DIR/signature-fixture.json")" \
   "nft runtime signature fixture"
 
 cat >"$WORK_DIR/signature-uci.state" <<'EOF_UCI'
@@ -776,7 +767,7 @@ https://example.com/mixed.lst
 EOF_EXPECTED
 expected_signature="$(md5sum "$WORK_DIR/signature-uci-expected.txt" | awk '{print $1}')"
 assert_eq "$expected_signature" \
-  "$(PROKOP_UCI_STATE_FILE="$WORK_DIR/signature-uci.state" nft_ucode nft-runtime-signature)" \
+  "$(PROKOP_UCI_STATE_FILE="$WORK_DIR/signature-uci.state" nft_worker nft-runtime-signature)" \
   "nft runtime signature from UCI state"
 
 cat >"$WORK_DIR/signature-defaults-fixture.json" <<'JSON'
@@ -794,11 +785,11 @@ br-lan
 EOF_EXPECTED
 expected_signature="$(md5sum "$WORK_DIR/signature-defaults-expected.txt" | awk '{print $1}')"
 assert_eq "$expected_signature" \
-  "$(nft_ucode nft-runtime-signature-fixture "$WORK_DIR/signature-defaults-fixture.json")" \
+  "$(nft_worker nft-runtime-signature-fixture "$WORK_DIR/signature-defaults-fixture.json")" \
   "nft runtime signature defaults"
 
 : > "$NFT_LOG"
-nft_ucode nft-populate-runtime-sets-fixture "$WORK_DIR/populate-fixture.json" 0 "" ProkopTable prokop_subnets prokop_ports prokop_ip_ports prokop_interfaces localv4 0x00100000
+nft_worker nft-populate-runtime-sets-fixture "$WORK_DIR/populate-fixture.json" 0 "" ProkopTable prokop_subnets prokop_ports prokop_ip_ports prokop_interfaces localv4 0x00100000
 [ ! -s "$NFT_LOG" ] || fail "disabled nft population should not call nft"
 
 printf 'NFT apply checks passed\n'

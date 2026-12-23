@@ -17,12 +17,12 @@ set -euo pipefail
 # reload.lock here while the worker starts: the worker downloads meanwhile
 # but changes nothing until the holder releases the lock.
 #
-# The worker is the real components/updates.uc; its locks go through the
-# real service/state.uc. The rule-set cache module is a stand-in that
+# The worker is the real components/updates; its locks go through the
+# real service/state. The rule-set cache module is a stand-in that
 # records whether reload.lock is held when it runs.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REAL_LIB="$ROOT_DIR/prokop/files/usr/lib"
+REAL_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -61,14 +61,14 @@ mkdir -p "$WORK_DIR/bin" "$RUN" "$WORK_DIR/rulesets" "$WORK_DIR/cache"
 # A library with the real modules and a stand-in rule-set cache.
 LIB="$WORK_DIR/lib"
 mkdir -p "$LIB/singbox"
-for entry in "$REAL_LIB"/*; do [ "${entry##*/}" = singbox ] || ln -s "$entry" "$LIB/${entry##*/}"; done
-for entry in "$REAL_LIB"/singbox/*; do ln -s "$entry" "$LIB/singbox/${entry##*/}"; done
-rm "$LIB/singbox/ruleset_cache.uc"
-cat >"$LIB/singbox/ruleset_cache.uc" <<'UC'
-let held = require("fs").stat(getenv("RELOAD_LOCK")) != null ? "held" : "free";
-system("printf '%s\\n' 'ruleset " + ARGV[0] + " lock=" + held + "' >>" + getenv("EVENTS"));
-exit(1);
-UC
+export PROKOP_TEST_MODULES="$LIB"
+cat >"$LIB/singbox/ruleset_cache" <<'SH'
+#!/bin/sh
+if [ -e "$RELOAD_LOCK" ]; then held=held; else held=free; fi
+printf 'ruleset %s lock=%s\n' "$1" "$held" >>"$EVENTS"
+exit 1
+SH
+chmod +x "$LIB/singbox/ruleset_cache"
 
 lock_state() {
   cat >>"$WORK_DIR/bin/$1" <<'SH'
@@ -107,7 +107,7 @@ SH
 printf '#!/bin/sh\nexit 0\n' >"$WORK_DIR/bin/logger"
 chmod +x "$WORK_DIR/bin/"*
 
-state() { ucode -L "$REAL_LIB" "$REAL_LIB/service/state.uc" "$@"; }
+state() { "$PROKOP_RUST_CORE" router-v1 service/state "$REAL_LIB" "$@"; }
 
 # run_case PROXY: a list update while another lifecycle holds reload.lock.
 # With PROXY=1 the lists are downloaded through the sing-box service proxy.
@@ -145,12 +145,13 @@ UCI
     TMP_RULESET_FOLDER="$WORK_DIR/rulesets" \
     PROKOP_RUNTIME_STATE_DIR="$RUN" \
     PROKOP_RELOAD_LOCK_DIR="$RELOAD_LOCK" \
+    PROKOP_TEST_LOCK_WAIT="$WORK_DIR/waiting" \
     PROKOP_LIST_UPDATE_PID_FILE="$RUN/list.pid" \
     PROKOP_PENDING_RELOAD_FILE="$RUN/reload.pending" \
     PROKOP_PERSISTENT_LIST_CACHE_DIR="$WORK_DIR/cache" \
     PROKOP_SERVICE_INIT="$WORK_DIR/bin/init-prokop" \
     NFT_TABLE_NAME=prokop \
-    ucode -L "$LIB" "$LIB/components/updates.uc" list-update >"$WORK_DIR/worker.log" 2>&1 &
+    "$PROKOP_RUST_CORE" router-v1 components/updates "$LIB" list-update >"$WORK_DIR/worker.log" 2>&1 &
   worker=$!
   pids+=("$worker")
 
@@ -158,8 +159,9 @@ UCI
     # 1p. Downloads through the service proxy wait for a start or reload in
     #     progress to settle, as they did under the lock, and then run
     #     without it.
-    wait_until 30 pgrep -f "acquire-runtime-dir-lock-wait $RELOAD_LOCK" >/dev/null ||
+    wait_until 30 grep -Fxq "$worker $RELOAD_LOCK" "$WORK_DIR/waiting" 2>/dev/null ||
       fail "the proxied list update did not wait for the start or reload in progress"
+    [ "$(state runtime-dir-lock-owner "$RELOAD_LOCK")" = "$holder" ] || fail "the waiting worker took reload.lock"
     if grep -q '^download ' "$EVENTS"; then
       fail "the proxied list update downloaded while a start or reload was in progress"
     fi

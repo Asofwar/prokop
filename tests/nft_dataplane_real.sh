@@ -6,7 +6,7 @@
 # A private network namespace stands in for the router: a TUN interface is
 # its LAN bridge (LAN clients' packets are written into it) and router-local
 # sockets send their own packets. The ruleset is the start/reload candidate
-# of nft/apply.uc for each configuration, applied by the real nft. A
+# of nft/apply for each configuration, applied by the real nft. A
 # separate observer table after Prokop's hooks records every packet and
 # every packet that carries the FakeIP mark.
 #
@@ -15,8 +15,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-NFT_UC="$PROKOP_LIB/nft/apply.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+NFT_MODULE=nft/apply
 CHECK_JS="$ROOT_DIR/tests/helpers/nft_real_check.js"
 PACKETS="$ROOT_DIR/tests/helpers/nft_packets.py"
 NAMESPACE=(unshare --user --map-root-user --net --mount)
@@ -81,8 +81,8 @@ export PATH="$WORK_DIR/bin:$PATH"
 export PROKOP_RT_TABLES="$WORK_DIR/rt_tables" PROKOP_LIB
 export PROKOP_NFT_SUBNET_CACHE_DIR="$WORK_DIR/nft-subnet-cache"
 
-nft_uc() { ucode -L "$PROKOP_LIB" "$NFT_UC" "$@"; }
-constant() { ucode -L "$PROKOP_LIB" "$PROKOP_LIB/core/constants.uc" get "$1"; }
+nft_uc() { "$PROKOP_RUST_CORE" router-v1 "$NFT_MODULE" "$PROKOP_LIB" "$@"; }
+constant() { "$PROKOP_RUST_CORE" router-v1 core/constants "$PROKOP_LIB" get "$1"; }
 
 RT_TABLE="$(constant RT_TABLE_NAME)"
 TABLE="$(constant NFT_TABLE_NAME)"

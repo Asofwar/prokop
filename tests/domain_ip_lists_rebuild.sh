@@ -6,7 +6,7 @@ set -euo pipefail
 # downloaded entries until the next update. A local file that is gone keeps
 # the previous set instead of a smaller one.
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -31,7 +31,7 @@ previous_set() {
 }
 generate() {
   mkdir -p "$WORK/out.json.section-cache"
-  ucode -L "$LIB" "$LIB/singbox/generator.uc" generate-config-fixture "$WORK/fixture.json" "$WORK/out.json" 127.0.0.1 \
+  "$PROKOP_RUST_CORE" router-v1 singbox/generator "$LIB" generate-config-fixture "$WORK/fixture.json" "$WORK/out.json" 127.0.0.1 \
     >/dev/null 2>"$WORK/err" || fail "the generator failed: $(cat "$WORK/err")"
 }
 has() { grep -Fq "\"$1\"" "$SET"; }

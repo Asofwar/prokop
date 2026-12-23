@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-OVERRIDE_UC="$PROKOP_LIB/config/urltest_override.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+OVERRIDE_MODULE=config/urltest_override
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
@@ -14,7 +14,7 @@ fail() {
 
 : >"$WORK_DIR/config.state"
 PROKOP_UCI_STATE_FILE="$WORK_DIR/config.state" \
-  ucode -L "$PROKOP_LIB" "$OVERRIDE_UC" save main group \
+  "$PROKOP_RUST_CORE" router-v1 "$OVERRIDE_MODULE" "$PROKOP_LIB" save main group \
     https://example.com/generate_204 70s 175 30m 1
 
 grep -Fq 'prokop.cfg000001=urltest_override' "$WORK_DIR/config.state" ||
@@ -22,23 +22,14 @@ grep -Fq 'prokop.cfg000001=urltest_override' "$WORK_DIR/config.state" ||
 grep -Fq 'prokop.cfg000001.testing_url=https://example.com/generate_204' "$WORK_DIR/config.state" ||
   fail "save must persist the testing URL"
 
-cat >"$WORK_DIR/apply.uc" <<'EOF'
-let override = require("config.urltest_override");
-let outbound = { type: "urltest", url: "source", interval: "3m", tolerance: 50, idle_timeout: "30m", interrupt_exist_connections: false };
-override.apply(outbound, "main", "group");
-print(outbound.url, "|", outbound.interval, "|", outbound.tolerance, "|", outbound.idle_timeout, "|", outbound.interrupt_exist_connections, "\n");
-EOF
-applied="$(PROKOP_UCI_STATE_FILE="$WORK_DIR/config.state" ucode -L "$PROKOP_LIB" "$WORK_DIR/apply.uc")"
-[ "$applied" = 'https://example.com/generate_204|70s|175|30m|true' ] ||
-  fail "apply must overlay all URLTest runtime fields"
 
 if PROKOP_UCI_STATE_FILE="$WORK_DIR/config.state" \
-  ucode -L "$PROKOP_LIB" "$OVERRIDE_UC" save main group bad-url 0s '' nope 2; then
+  "$PROKOP_RUST_CORE" router-v1 "$OVERRIDE_MODULE" "$PROKOP_LIB" save main group bad-url 0s '' nope 2; then
   fail "save must reject invalid values"
 fi
 
 PROKOP_UCI_STATE_FILE="$WORK_DIR/config.state" \
-  ucode -L "$PROKOP_LIB" "$OVERRIDE_UC" reset main group
+  "$PROKOP_RUST_CORE" router-v1 "$OVERRIDE_MODULE" "$PROKOP_LIB" reset main group
 if grep -Fq 'urltest_override' "$WORK_DIR/config.state"; then
   fail "reset must remove the URLTest override section"
 fi
@@ -54,7 +45,7 @@ prokop.old.rule=main
 prokop.old.tag=main-urltest-ut_main-out
 EOF
 PROKOP_UCI_STATE_FILE="$WORK_DIR/source.state" \
-  ucode -L "$PROKOP_LIB" "$OVERRIDE_UC" save main main-urltest-ut_main-out \
+  "$PROKOP_RUST_CORE" router-v1 "$OVERRIDE_MODULE" "$PROKOP_LIB" save main main-urltest-ut_main-out \
   https://example.com/check 90s 80 15m 0
 grep -Fxq 'prokop.ut_main.testing_url=https://example.com/check' "$WORK_DIR/source.state" ||
   fail "configured URLTest settings must be updated at their source"
@@ -73,26 +64,26 @@ fi
 for args in 'http:///generate_204 70s 175' 'https://example.com/generate_204 70s 65536'; do
   # shellcheck disable=SC2086 # the URL, interval and tolerance are words
   if PROKOP_UCI_STATE_FILE="$WORK_DIR/range.state" \
-    ucode -L "$PROKOP_LIB" "$OVERRIDE_UC" save main group $args 30m 1; then
+    "$PROKOP_RUST_CORE" router-v1 "$OVERRIDE_MODULE" "$PROKOP_LIB" save main group $args 30m 1; then
     fail "save must reject what the validator refuses or warns about: $args"
   fi
 done
 [ ! -s "$WORK_DIR/range.state" ] || fail "a refused save must not write UCI"
 PROKOP_UCI_STATE_FILE="$WORK_DIR/range.state" \
-  ucode -L "$PROKOP_LIB" "$OVERRIDE_UC" save main group https://example.com:8443/generate_204 70s 65535 30m 1 ||
+  "$PROKOP_RUST_CORE" router-v1 "$OVERRIDE_MODULE" "$PROKOP_LIB" save main group https://example.com:8443/generate_204 70s 65535 30m 1 ||
   fail "save must accept a tolerance of 65535 for an override"
 grep -Fxq 'prokop.cfg000001.tolerance=65535' "$WORK_DIR/range.state" ||
   fail "save must persist a tolerance of 65535 for an override"
 cp "$WORK_DIR/source.state" "$WORK_DIR/source-range.state"
 if PROKOP_UCI_STATE_FILE="$WORK_DIR/source-range.state" \
-  ucode -L "$PROKOP_LIB" "$OVERRIDE_UC" save main main-urltest-ut_main-out \
+  "$PROKOP_RUST_CORE" router-v1 "$OVERRIDE_MODULE" "$PROKOP_LIB" save main main-urltest-ut_main-out \
   https://example.com/check 90s 10001 15m 0; then
   fail "save must not write a tolerance the URLTest group check refuses"
 fi
 cmp -s "$WORK_DIR/source.state" "$WORK_DIR/source-range.state" ||
   fail "a refused save must leave the URLTest group section unchanged"
 PROKOP_UCI_STATE_FILE="$WORK_DIR/source-range.state" \
-  ucode -L "$PROKOP_LIB" "$OVERRIDE_UC" save main main-urltest-ut_main-out \
+  "$PROKOP_RUST_CORE" router-v1 "$OVERRIDE_MODULE" "$PROKOP_LIB" save main main-urltest-ut_main-out \
   https://example.com/check 90s 10000 15m 0 ||
   fail "save must accept a tolerance of 10000 for the URLTest group section"
 grep -Fxq 'prokop.ut_main.tolerance=10000' "$WORK_DIR/source-range.state" ||

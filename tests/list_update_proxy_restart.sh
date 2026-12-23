@@ -20,11 +20,11 @@ set -euo pipefail
 # same source or a later one, fails the update at once, so a proxy that is
 # really down costs two source budgets and not one per source.
 #
-# The worker is the real components/updates.uc; its locks go through the
-# real service/state.uc.
+# The worker is the real components/updates; its locks go through the
+# real service/state.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REAL_LIB="$ROOT_DIR/prokop/files/usr/lib"
+REAL_LIB="$ROOT_DIR/rust/src/router"
 REAL_SLEEP="$(command -v sleep)"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
@@ -60,10 +60,12 @@ mkdir -p "$WORK_DIR/bin" "$RUN" "$WORK_DIR/rulesets"
 # A library with the real modules and a rule-set cache that changes nothing.
 LIB="$WORK_DIR/lib"
 mkdir -p "$LIB/singbox"
-for entry in "$REAL_LIB"/*; do [ "${entry##*/}" = singbox ] || ln -s "$entry" "$LIB/${entry##*/}"; done
-for entry in "$REAL_LIB"/singbox/*; do ln -s "$entry" "$LIB/singbox/${entry##*/}"; done
-rm "$LIB/singbox/ruleset_cache.uc"
-printf 'exit(1);\n' >"$LIB/singbox/ruleset_cache.uc"
+export PROKOP_TEST_MODULES="$LIB"
+cat >"$LIB/singbox/ruleset_cache" <<'SH'
+#!/bin/sh
+exit 1
+SH
+chmod +x "$LIB/singbox/ruleset_cache"
 
 cat >"$WORK_DIR/bin/dig" <<'SH'
 #!/bin/sh
@@ -78,7 +80,7 @@ cat >"$WORK_DIR/bin/curl" <<'SH'
 #!/bin/sh
 if [ -e "$WORK_DIR/restart" ]; then
   rm -f "$WORK_DIR/restart"
-  ucode -L "$REAL_LIB" "$REAL_LIB/service/state.uc" acquire-runtime-dir-lock "$RELOAD_LOCK" "$(cat "$WORK_DIR/holder.pid")" || exit 99
+  "$PROKOP_RUST_CORE" router-v1 service/state "$REAL_LIB" acquire-runtime-dir-lock "$RELOAD_LOCK" "$(cat "$WORK_DIR/holder.pid")" || exit 99
   : >"$WORK_DIR/proxy.down"
 fi
 # lock=: free, restart (held by the restart) or held (by anyone else: the
@@ -127,7 +129,7 @@ SH
 printf '#!/bin/sh\nexit 0\n' >"$WORK_DIR/bin/logger"
 chmod +x "$WORK_DIR/bin/"*
 
-state() { ucode -L "$REAL_LIB" "$REAL_LIB/service/state.uc" "$@"; }
+state() { "$PROKOP_RUST_CORE" router-v1 service/state "$REAL_LIB" "$@"; }
 failures() { grep -c ' fail$' "$EVENTS" || true; }
 three_failures() { [ "$(failures)" -ge 3 ]; }
 attempts() { grep -cx "$1" "$WORK_DIR/urls" || true; }
@@ -176,7 +178,7 @@ UCI
     PROKOP_PERSISTENT_LIST_CACHE_DIR="$WORK_DIR/cache" \
     PROKOP_SERVICE_INIT="$WORK_DIR/bin/init-prokop" \
     NFT_TABLE_NAME=prokop \
-    ucode -L "$LIB" "$LIB/components/updates.uc" list-update >"$WORK_DIR/worker.log" 2>&1 &
+    "$PROKOP_RUST_CORE" router-v1 components/updates "$LIB" list-update >"$WORK_DIR/worker.log" 2>&1 &
   worker=$!
   pids+=("$worker")
 }

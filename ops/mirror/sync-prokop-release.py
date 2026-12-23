@@ -2,15 +2,16 @@
 """Mirror the latest stable Prokop release and publish its signed APK feed."""
 
 import hashlib
+import importlib.util
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import tempfile
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 try:
     import fcntl
@@ -23,12 +24,15 @@ MIRROR_ROOT = Path(os.environ.get("MIRROR_ROOT", "/srv/mirror/public/forkop"))
 BUILD_ROOT = Path(os.environ.get("PROKOP_BUILD_ROOT", "/srv/mirror/build/releases"))
 LOCK_FILE = Path(os.environ.get("PROKOP_RELEASE_LOCK_FILE", "/run/lock/prokop-release-sync.lock"))
 PUBLISH_COMMAND = os.environ.get("PROKOP_PUBLISH_COMMAND", "/usr/local/sbin/publish-prokop-feed")
-MAX_ASSET_SIZE = 64 * 1024 * 1024
-PACKAGE_SPECS = tuple(
-    (package, extension)
-    for package in ("prokop", "luci-app-prokop", "luci-i18n-prokop-ru")
-    for extension in ("apk", "ipk")
-)
+CATALOG_PATH = Path(os.environ.get("PROKOP_CATALOG_TOOL",
+                     Path(__file__).resolve().parents[1] / "hosting" / "build-release-catalog.py"))
+if not CATALOG_PATH.is_file() and "PROKOP_CATALOG_TOOL" not in os.environ:
+    CATALOG_PATH = Path("/usr/local/lib/prokop/build-release-catalog.py")
+spec = importlib.util.spec_from_file_location("build_release_catalog", CATALOG_PATH)
+catalog = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(catalog)
+STATIC_ONLY = os.getenv("PROKOP_STATIC_ONLY") == "1"
+MAX_ASSET_SIZE = catalog.MAX_SIZE
 ALLOWED_DOWNLOAD_HOSTS = {
     "api.github.com",
     "github.com",
@@ -75,19 +79,18 @@ def read_json(client, url):
 
 def release_assets(release):
     tag = release.get("tag_name", "")
-    version = tag.removeprefix("v")
-    if release.get("draft") or release.get("prerelease") or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
-        raise ValueError("Latest GitHub release is not a stable x.y.z version")
+    version = tag
+    if release.get("draft") or release.get("prerelease") or not catalog.VERSION.fullmatch(version):
+        raise ValueError("Latest GitHub release is not a stable 3.x.y version")
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", REPOSITORY):
         raise ValueError("Invalid GitHub repository")
 
-    assets = {asset.get("name"): asset for asset in release.get("assets", [])}
     selected = {}
-    for package, extension in PACKAGE_SPECS:
-        name = f"{package}_{version}.{extension}"
-        asset = assets.get(name)
-        if not asset:
-            raise ValueError(f"Missing release asset: {name}")
+    for name in catalog.package_names(version) + ["SHA256SUMS"]:
+        candidates = [a for a in release.get("assets", []) if a.get("name") == name]
+        if len(candidates) != 1:
+            raise ValueError(f"Missing or duplicate asset: {name}")
+        asset = candidates[0]
         digest = asset.get("digest", "")
         if not isinstance(asset.get("size"), int) or not 0 < asset["size"] <= MAX_ASSET_SIZE:
             raise ValueError(f"Invalid release asset size: {name}")
@@ -96,7 +99,7 @@ def release_assets(release):
         url = safe_url(asset.get("browser_download_url", ""))
         parsed = urllib.parse.urlsplit(url)
         expected_path = f"/{REPOSITORY}/releases/download/{tag}/{name}"
-        if parsed.hostname != "github.com" or parsed.path != expected_path:
+        if parsed.netloc != "github.com" or parsed.path != expected_path or parsed.query or parsed.fragment:
             raise ValueError(f"Unexpected release asset URL: {name}")
         selected[name] = (url, asset["size"], digest.removeprefix("sha256:"))
     return version, selected
@@ -132,18 +135,34 @@ def download(client, url, destination, expected_size, expected_digest):
     os.replace(temporary, destination)
 
 
-def published(version):
-    root = MIRROR_ROOT / "mirror" / "releases" / version
-    updates = MIRROR_ROOT / "updates" / "releases" / version
-    latest = MIRROR_ROOT / "MIRROR_LATEST"
-    if not latest.is_file():
+def published(version, assets):
+    root = MIRROR_ROOT / "releases" / version
+    try:
+        if (MIRROR_ROOT / "LATEST").read_text().strip() != version:
+            return False
+        files = catalog.current_digests(root, version)
+        if any(files[name] != (assets[name][2], assets[name][1]) for name in files):
+            return False
+        latest = catalog.release_entry(version, "", files)
+        if json.loads((MIRROR_ROOT / "updates/latest.json").read_text()) != latest:
+            return False
+        index = json.loads((MIRROR_ROOT / "updates/releases.json").read_text())
+        if (not isinstance(index, dict) or index.get("format") != 3
+                or latest not in index.get("releases", [])):
+            return False
+        if (root / "install.sh").read_bytes() != (MIRROR_ROOT / "install.sh").read_bytes():
+            return False
+        if STATIC_ONLY:
+            return True
+        feed = MIRROR_ROOT / "mirror" / "releases" / version
+        return ((MIRROR_ROOT / "MIRROR_LATEST").read_text().strip() == version
+                and (MIRROR_ROOT / "mirror/current").resolve() == feed.resolve()
+                and all((feed / arch / "packages.adb").is_file()
+                        and len(list((feed / arch).glob("*.apk"))) == 4
+                        and len(list((feed / arch).glob("*.ipk"))) == 4
+                        for arch in catalog.ARCHES))
+    except (OSError, ValueError):
         return False
-    return (
-        latest.read_text().strip() == version
-        and (root / "packages.adb").is_file()
-        and all((root / f"{package}-{version}.apk").is_file() for package, extension in PACKAGE_SPECS if extension == "apk")
-        and all((updates / f"{package}_{version}.{extension}").is_file() for package, extension in PACKAGE_SPECS)
-    )
 
 
 def main():
@@ -159,7 +178,7 @@ def main():
         client = opener()
         release = read_json(client, f"https://api.github.com/repos/{REPOSITORY}/releases/latest")
         version, assets = release_assets(release)
-        if published(version):
+        if published(version, assets):
             print(f"Prokop mirror is already current at {version}", flush=True)
             return
 
@@ -171,6 +190,7 @@ def main():
                 print(f"Downloading {name}", flush=True)
                 download(client, url, destination, size, digest)
             environment = os.environ.copy()
+            environment["PROKOP_CATALOG_TOOL"] = str(CATALOG_PATH)
             environment["MIRROR_ROOT"] = str(MIRROR_ROOT)
             subprocess.run([PUBLISH_COMMAND, str(temporary_root), version], check=True, env=environment)
         finally:

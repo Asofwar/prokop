@@ -21,6 +21,8 @@ fail() {
 COPY="$WORK_DIR/copy"
 mkdir -p "$COPY/tests/helpers" "$COPY/tests/fixtures"
 cp -R "$ROOT_DIR/prokop" "$ROOT_DIR/luci-app-prokop" "$COPY/"
+mkdir -p "$COPY/rust/src"
+cp -R "$ROOT_DIR/rust/src/router" "$COPY/rust/src/"
 cp "$ROOT_DIR/install.sh" "$COPY/"
 cp "$ROOT_DIR/tests/config_contract_matrix.sh" "$COPY/tests/"
 cp "$ROOT_DIR/tests/helpers/config_contract_matrix.js" "$COPY/tests/helpers/"

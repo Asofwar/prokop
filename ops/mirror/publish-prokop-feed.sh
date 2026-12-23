@@ -1,93 +1,88 @@
 #!/usr/bin/env bash
+# Publish complete stable bundles. Optional per-architecture feeds are
+# independently signed and are never added to routers by the installer.
 set -euo pipefail
-
-if [[ "$#" -ne 2 ]]; then
-    echo "Usage: $0 BUILD_DIRECTORY VERSION" >&2
+[[ $# == 2 && $2 =~ ^3\.[0-9]+\.[0-9]+$ ]] || {
+    echo "Usage: $0 BUNDLE_DIR 3.x.y" >&2
     exit 2
-fi
-
-BUILD_DIRECTORY="$1"
-VERSION="$2"
-MIRROR_ROOT="${MIRROR_ROOT:-/srv/mirror/public/forkop}"
-PRIVATE_KEY="${PROKOP_APK_PRIVATE_KEY:-/srv/mirror/keys/forkop-apk.pem}"
-APK_BIN="${APK_BIN:-/root/.cache/prokop/openwrt-sdk/extracted/apk/staging_dir/host/bin/apk}"
-STAGING="$MIRROR_ROOT/mirror/.${VERSION}.staging"
-DESTINATION="$MIRROR_ROOT/mirror/releases/$VERSION"
-UPDATES_STAGING="$MIRROR_ROOT/updates/.${VERSION}.staging"
-UPDATES_DESTINATION="$MIRROR_ROOT/updates/releases/$VERSION"
-
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-    echo "Invalid APK feed version: $VERSION" >&2
-    exit 1
 }
-[[ -x "$APK_BIN" ]] || {
-    echo "OpenWrt apk host tool is unavailable: $APK_BIN" >&2
-    exit 1
-}
-
-install -d -m 0700 "$(dirname "$PRIVATE_KEY")"
-if [[ ! -s "$PRIVATE_KEY" ]]; then
-    openssl ecparam -name prime256v1 -genkey -noout -out "$PRIVATE_KEY"
-    chmod 0600 "$PRIVATE_KEY"
+src=$1 version=$2
+root="${MIRROR_ROOT:-/srv/mirror/public/forkop}"
+key="${PROKOP_APK_PRIVATE_KEY:-/srv/mirror/keys/forkop-apk.pem}"
+apk="${APK_BIN:-/root/.cache/prokop/openwrt-sdk/extracted/apk/staging_dir/host/bin/apk}"
+here=$(cd "$(dirname "$0")" && pwd)
+catalog="${PROKOP_CATALOG_TOOL:-$here/../hosting/build-release-catalog.py}"
+if [[ ! -f $catalog && -z ${PROKOP_CATALOG_TOOL:-} ]]; then
+    catalog=/usr/local/lib/prokop/build-release-catalog.py
 fi
+mkdir -p "$root/releases" "$root/updates"
+exec 8>"$root/.publish.lock"
+flock -x 8
+stage=$(mktemp -d "$root/.publish.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
 
-mkdir -p "$MIRROR_ROOT/mirror/releases"
-mkdir -p "$MIRROR_ROOT/updates/releases"
-rm -rf "$STAGING" "$UPDATES_STAGING"
-mkdir -p "$STAGING" "$UPDATES_STAGING"
+args=(--offline --copy-to "$stage/files" --local-releases "$root/releases")
+if [[ ${PROKOP_STATIC_ONLY:-0} != 1 ]]; then
+    mkdir "$stage/feed"
+    args+=(--unpack "$stage/feed")
+fi
+python3 -B "$catalog" "$version" "$src" "$stage/updates/releases.json" "${args[@]}"
 
-for package in prokop luci-app-prokop luci-i18n-prokop-ru; do
-    for extension in apk ipk; do
-        source_file="$BUILD_DIRECTORY/${package}_${VERSION}.${extension}"
-        [[ -s "$source_file" ]] || {
-            echo "Missing package artifact: $source_file" >&2
-            exit 1
-        }
-        if [[ "$extension" == "apk" ]]; then
-            cp "$source_file" "$STAGING/${package}-${VERSION}.apk"
-        else
-            cp "$source_file" "$STAGING/"
-        fi
-        cp "$source_file" "$UPDATES_STAGING/${package}_${VERSION}.${extension}"
+if [[ -d $stage/feed ]]; then
+    [[ -x $apk ]] || { echo "Missing OpenWrt apk tool" >&2; exit 1; }
+    if [[ ! -s $key ]]; then
+        mkdir -p "$(dirname "$key")"
+        (umask 077; openssl ecparam -name prime256v1 -genkey -noout -out "$key")
+    fi
+    openssl pkey -in "$key" -pubout -out "$stage/forkop-apk.pem"
+    for target in "$stage/feed"/*; do
+        [[ -d $target && ! -L $target ]] || exit 1
+        arch=${target##*/}
+        (
+            cd "$stage/feed/$arch"
+            "$apk" mkndx --allow-untrusted --sign-key "$key" \
+                --description "Prokop $version $arch" --output packages.adb ./*.apk
+            "$apk" verify --keys-dir "$stage" packages.adb
+            sha256sum ./*.apk ./*.ipk packages.adb >SHA256SUMS
+        )
     done
-done
+fi
 
-openssl ec -in "$PRIVATE_KEY" -pubout \
-    -out "$MIRROR_ROOT/forkop-apk.pem" 2>/dev/null
-
-(
-    cd "$STAGING"
-    "$APK_BIN" mkndx \
-        --allow-untrusted \
-        --sign-key "$PRIVATE_KEY" \
-        --description "Prokop mirror packages" \
-        --output packages.adb \
-        ./*.apk
-    "$APK_BIN" verify --keys-dir "$MIRROR_ROOT" packages.adb
-    sha256sum ./*.apk ./*.ipk packages.adb > SHA256SUMS
-)
-
-rm -rf "$DESTINATION"
-mv "$STAGING" "$DESTINATION"
-ln -sfn "releases/$VERSION" "$MIRROR_ROOT/mirror/current"
-printf '%s\n' "$VERSION" > "$MIRROR_ROOT/MIRROR_LATEST"
-
-cat > "$UPDATES_STAGING/release.json" <<EOF
-{
-  "tag_name": "$VERSION",
-  "html_url": "/forkop/updates/releases/$VERSION/",
-  "assets": [
-    {"name": "prokop_$VERSION.apk", "browser_download_url": "/forkop/updates/releases/$VERSION/prokop_$VERSION.apk", "sha256": "$(sha256sum "$UPDATES_STAGING/prokop_$VERSION.apk" | awk '{print $1}')"},
-    {"name": "luci-app-prokop_$VERSION.apk", "browser_download_url": "/forkop/updates/releases/$VERSION/luci-app-prokop_$VERSION.apk", "sha256": "$(sha256sum "$UPDATES_STAGING/luci-app-prokop_$VERSION.apk" | awk '{print $1}')"},
-    {"name": "luci-i18n-prokop-ru_$VERSION.apk", "browser_download_url": "/forkop/updates/releases/$VERSION/luci-i18n-prokop-ru_$VERSION.apk", "sha256": "$(sha256sum "$UPDATES_STAGING/luci-i18n-prokop-ru_$VERSION.apk" | awk '{print $1}')"},
-    {"name": "prokop_$VERSION.ipk", "browser_download_url": "/forkop/updates/releases/$VERSION/prokop_$VERSION.ipk", "sha256": "$(sha256sum "$UPDATES_STAGING/prokop_$VERSION.ipk" | awk '{print $1}')"},
-    {"name": "luci-app-prokop_$VERSION.ipk", "browser_download_url": "/forkop/updates/releases/$VERSION/luci-app-prokop_$VERSION.ipk", "sha256": "$(sha256sum "$UPDATES_STAGING/luci-app-prokop_$VERSION.ipk" | awk '{print $1}')"},
-    {"name": "luci-i18n-prokop-ru_$VERSION.ipk", "browser_download_url": "/forkop/updates/releases/$VERSION/luci-i18n-prokop-ru_$VERSION.ipk", "sha256": "$(sha256sum "$UPDATES_STAGING/luci-i18n-prokop-ru_$VERSION.ipk" | awk '{print $1}')"}
-  ]
+# Never modify an exported archive in place. Refuse a second build under
+# the same tag if any of its files differ.
+publish_once() {
+    local path
+    if [[ -e $2 ]]; then
+        for path in "$1"/*; do
+            if [[ -d $path ]]; then
+                (cd "$2/${path##*/}" && sha256sum --quiet -c SHA256SUMS)
+                for pkg in "$path"/*.apk "$path"/*.ipk; do
+                    cmp "$pkg" "$2/${path##*/}/${pkg##*/}"
+                done
+                "$apk" verify --keys-dir "$stage" "$2/${path##*/}/packages.adb"
+            else
+                cmp "$path" "$2/${path##*/}"
+            fi
+        done
+    else
+        mv -T "$1" "$2"
+    fi
 }
-EOF
-rm -rf "$UPDATES_DESTINATION"
-mv "$UPDATES_STAGING" "$UPDATES_DESTINATION"
-cp "$UPDATES_DESTINATION/release.json" "$MIRROR_ROOT/updates/latest.json"
+publish_once "$stage/files" "$root/releases/$version"
+if [[ -d $stage/feed ]]; then
+    mkdir -p "$root/mirror/releases"
+    publish_once "$stage/feed" "$root/mirror/releases/$version"
+    mv -T "$stage/forkop-apk.pem" "$root/forkop-apk.pem"
+    ln -s "releases/$version" "$stage/current"
+    mv -Tf "$stage/current" "$root/mirror/current"
+    printf '%s\n' "$version" >"$stage/MIRROR_LATEST"
+    mv -T "$stage/MIRROR_LATEST" "$root/MIRROR_LATEST"
+fi
 
-echo "Published signed Prokop APK feed $VERSION"
+cp "$root/releases/$version/install.sh" "$stage/install.sh"
+ln -s "releases/$version" "$stage/latest"
+printf '%s\n' "$version" >"$stage/LATEST"
+for name in latest updates/releases.json updates/latest.json install.sh LATEST; do
+    mv -Tf "$stage/$name" "$root/$name"
+done
+echo "Published Prokop $version"

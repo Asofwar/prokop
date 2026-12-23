@@ -7,8 +7,8 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-UCODE_LIB="$ROOT_DIR/prokop/files/usr/lib"
-APPLY="$UCODE_LIB/dns/apply.uc"
+LIB="$ROOT_DIR/rust/src/router"
+APPLY=dns/apply
 INIT="$ROOT_DIR/prokop/files/etc/init.d/prokop-dns-failsafe"
 WORK_DIR="$(mktemp -d)"
 STATE="$WORK_DIR/uci.state"
@@ -26,12 +26,6 @@ fail() {
   exit 1
 }
 
-cat >"$WORK_DIR/uci-get.uc" <<'UCODE'
-let uci = require("core.uci");
-if (!uci.exists(ARGV[0]))
-    exit(1);
-print(uci.get(ARGV[0]), "\n");
-UCODE
 
 mkdir -p "$WORK_DIR/bin" "$WORK_DIR/run" "$WORK_DIR/init.d"
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s"\n' "$WORK_DIR/syslog" >"$WORK_DIR/bin/logger"
@@ -52,9 +46,7 @@ export SB_DNS_INBOUND_ADDRESS="127.0.0.42"
 
 # The init script with its paths pointed at the checkout, run as rcS runs
 # it at boot (rc.common: source the script, call boot).
-sed -e "s#^PROKOP_LIB=.*#PROKOP_LIB=\"$UCODE_LIB\"#" \
-  -e "s#^PROKOP_INIT=.*#PROKOP_INIT=\"$WORK_DIR/init.d/prokop\"#" \
-  "$INIT" >"$WORK_DIR/prokop-dns-failsafe"
+sed 's|/usr/libexec/prokop-core|"$PROKOP_RUST_CORE"|g' "$INIT" >"$WORK_DIR/prokop-dns-failsafe"
 grep -q "^START=18$" "$INIT" || fail "the hook must run before dnsmasq (S19)"
 boot_hook() {
   : >"$LOG"
@@ -63,7 +55,7 @@ boot_hook() {
 }
 
 uci_get() {
-  ucode -L "$UCODE_LIB" "$WORK_DIR/uci-get.uc" "$1" 2>/dev/null || true
+  "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" uci-get "$1" 2>/dev/null || true
 }
 
 # Prokop configured dnsmasq, then the router rebooted: the runtime record of
@@ -74,7 +66,7 @@ dhcp.@dnsmasq[0].server=1.1.1.1 8.8.8.8
 dhcp.@dnsmasq[0].noresolv=0
 dhcp.@dnsmasq[0].cachesize=150
 EOF_STATE
-  ucode -L "$UCODE_LIB" "$APPLY" configure force >/dev/null 2>&1 || fail "configure failed"
+  "$PROKOP_RUST_CORE" router-v1 "$APPLY" "$LIB" configure force >/dev/null 2>&1 || fail "configure failed"
   [ "$(uci_get 'dhcp.@dnsmasq[0].server')" = 127.0.0.42 ] || fail "the fixture did not forward to sing-box"
   rm -rf "$WORK_DIR/run" && mkdir -p "$WORK_DIR/run"
 }

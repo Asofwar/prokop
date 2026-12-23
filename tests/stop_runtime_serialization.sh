@@ -10,16 +10,16 @@ set -euo pipefail
 # A stop that neither waits for nor fences off these holders returns success,
 # after which they bring sing-box and the auxiliary workers back.
 #
-# The stop is the real init.d stop_service and service/initd.uc; its backend
+# The stop is the real init.d stop_service and service/initd; its backend
 # stands in for `prokop stop` (tears down the modelled runtime). The update is
-# the real components/updates.uc and the DNS-failover apply the real
-# service/lifecycle.uc; their locks and the "may the runtime be started"
-# predicate go through the real service/state.uc, sing-box and nft are
+# the real components/updates and the DNS-failover apply the real
+# service/lifecycle; their locks and the "may the runtime be started"
+# predicate go through the real service/state, sing-box and nft are
 # modelled by files. Background reloads after a stop and the stop marker's
-# lifetime are checked on the real lifecycle.uc.
+# lifetime are checked on the real lifecycle.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REAL_LIB="$ROOT_DIR/prokop/files/usr/lib"
+REAL_LIB="$ROOT_DIR/rust/src/router"
 REAL_INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
@@ -66,6 +66,8 @@ export STOP_MARKER="$WORK_DIR/run/prokop/stop.requested"
 START_RECORD="$WORK_DIR/run/prokop/start.explicit"
 export PROKOP_RELOAD_LOCK_DIR="$RELOAD_LOCK"
 export PROKOP_SUBSCRIPTION_UPDATE_LOCK_DIR="$WORK_DIR/run/prokop/subscription-update.lock"
+# Isolate br_netfilter from the host, including on WSL with live bridge hooks.
+export PROKOP_PROC_SYS_DIR="$WORK_DIR/proc-sys"
 export PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/run/prokop"
 export PROKOP_PENDING_RELOAD_FILE="$WORK_DIR/run/prokop/reload.pending"
 export PROKOP_SERVICE_INIT="$WORK_DIR/bin/no-init"
@@ -104,18 +106,18 @@ fi
 [ "$1 $2" != "list chain" ]
 SH
 
-# `prokop stop` behind initd.uc: records whether it runs inside reload.lock,
+# `prokop stop` behind initd: records whether it runs inside reload.lock,
 # then tears the modelled runtime down.
 cat >"$WORK_DIR/bin/prokop" <<'SH'
 #!/bin/sh
 ev() { printf '%s\n' "$1" >>"$EVENTS"; }
 case "$1" in
   stop)
-    owner="$(ucode -L "$REAL_LIB" "$REAL_LIB/service/state.uc" runtime-dir-lock-owner "$RELOAD_LOCK" || true)"
+    owner="$("$PROKOP_RUST_CORE" router-v1 service/state "$REAL_LIB" runtime-dir-lock-owner "$RELOAD_LOCK" || true)"
     cmd=""
     [ -z "$owner" ] || cmd="$(tr '\0' ' ' <"/proc/$owner/cmdline" 2>/dev/null || true)"
     case "$cmd" in
-      *"service/initd.uc stop-service"*) ev "stop begin (locked)" ;;
+      *"service/initd /usr/lib/prokop stop-service"*) ev "stop begin (locked)" ;;
       *) ev "stop begin (unlocked)" ;;
     esac
     printf 'stopped\n' >"$SING_BOX_STATE"
@@ -136,154 +138,16 @@ shift
 initscript="$REAL_INITD"
 # shellcheck disable=SC1090
 . "$REAL_INITD"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 PROKOP_LIB="$REAL_LIB"
-PROKOP_INITD_UC="$REAL_LIB/service/initd.uc"
 case "$action" in
   stop) stop_service "$@" ;;
   *) exit 64 ;;
 esac
 SH
 
-fake_header='let fs = require("fs");
-function q(value) { return "'"'"'" + replace("" + value, /'"'"'/g, "'"'"'\\'"'"''"'"'") + "'"'"'"; }
-function ev(line) { system("printf '"'"'%s\\n'"'"' " + q(line) + " >> " + q(getenv("EVENTS"))); }
-function wait_gate(name) {
-    let gate = getenv(name) || "";
-    for (let n = 0; gate != "" && fs.stat(gate) == null && n < 600; n++)
-        system("sleep 0.05");
-}
-let mode = "" + (ARGV[0] ?? "");
-'
+export STOP_TEST=serial PROKOP_TEST_DRIVER="$ROOT_DIR/tests/helpers/stop_peer.sh"
 
-# Locks and the start predicate go to the real service/state.uc; sing-box is
-# the state file. stop-managed can be held at a gate while its caller owns
-# reload.lock.
-cat >"$WORK_DIR/fake-lib/service/state.uc" <<UC
-$fake_header
-if (index(mode, "runtime-dir-lock") >= 0 || mode == "runtime-apply-allowed" || mode == "stop-requested") {
-    let command = "ucode -L " + q(getenv("REAL_LIB")) + " " + q(getenv("REAL_LIB") + "/service/state.uc");
-    for (let arg in ARGV)
-        command += " " + q(arg);
-    let status = system(command);
-    if (mode == "runtime-apply-allowed")
-        ev("runtime-apply-allowed rc=" + status);
-    exit(status);
-}
-// Armed failures: a stop request can arrive while the step runs (it is then
-// recorded before the step fails), and a stop-managed can leave nft listing
-// broken for a while.
-function armed(name) {
-    let path = getenv("SING_BOX_STATE") + "." + name;
-    if (fs.stat(path) == null)
-        return false;
-    fs.unlink(path);
-    return true;
-}
-function stop_requested_meanwhile() {
-    if (armed("stop-meanwhile"))
-        fs.writefile(getenv("STOP_MARKER"), "stop\n");
-}
-if (mode == "stop-managed-sing-box-runtime" || mode == "stop-owned-sing-box-runtime") {
-    ev(mode == "stop-managed-sing-box-runtime" ? "stop-managed" : "stop-owned");
-    if (armed("nft-list-fails"))
-        fs.writefile(getenv("NFT_TABLE_FILE") + ".list-fails", "1\n");
-    if (armed("stop-fails")) {
-        stop_requested_meanwhile();
-        ev("stop-managed failed");
-        exit(1);
-    }
-    if (fs.stat(getenv("SING_BOX_STATE") + ".gate-armed") != null) {
-        fs.unlink(getenv("SING_BOX_STATE") + ".gate-armed");
-        ev("stop-managed held");
-        wait_gate("STOP_MANAGED_GATE");
-    }
-    fs.writefile(getenv("SING_BOX_STATE"), "stopped\n");
-    exit(0);
-}
-if (mode == "start-managed-sing-box-runtime") {
-    ev("start-managed");
-    if (armed("start-fails")) {
-        stop_requested_meanwhile();
-        ev("start-managed failed");
-        exit(1);
-    }
-    fs.writefile(getenv("SING_BOX_STATE"), "running\n");
-    if (fs.stat(getenv("SING_BOX_STATE") + ".start-gate-armed") != null) {
-        fs.unlink(getenv("SING_BOX_STATE") + ".start-gate-armed");
-        ev("start-managed held");
-        wait_gate("START_MANAGED_GATE");
-    }
-    exit(0);
-}
-// The subscription update waits for the started sing-box to be ready
-// before its workers; a stop request ends that wait (service/state.uc).
-if (mode == "wait-single-ready-sing-box-runtime")
-    exit(trim(fs.readfile(getenv("SING_BOX_STATE")) ?? "") == "running" && fs.stat(getenv("STOP_MARKER")) == null ? 0 : 1);
-if (mode == "prokop-running" || mode == "prokop-stably-running")
-    exit(trim(fs.readfile(getenv("SING_BOX_STATE")) ?? "") == "running" && fs.stat(getenv("NFT_TABLE_FILE")) != null ? 0 : 1);
-if (mode == "sing-box-process-conflict")
-    exit(getenv("FAKE_CONFLICT") == "1" ? 0 : 1);
-if (mode == "sing-box-service-running") {
-    ev("state " + mode);
-    exit(trim(fs.readfile(getenv("SING_BOX_STATE")) ?? "") == "running" ? 0 : 1);
-}
-// A queued reload is handed over only by a holder that let reload.lock go.
-if (mode == "run-pending-reload-if-requested") {
-    ev("state " + mode + (fs.stat(getenv("RELOAD_LOCK")) == null ? "" : " (reload.lock held)"));
-    exit(0);
-}
-if (index([ "clear-reload-state", "mark-pending-reload", "write-current-reload-state-clean" ], mode) >= 0) {
-    ev("state " + mode);
-    exit(0);
-}
-// A mode the model does not know must not pass as a success (UC-229).
-system("printf '%s\\n' " + q(mode) + " >> " + q(getenv("UNMODELLED_MODES")));
-exit(97);
-UC
-
-cat >"$WORK_DIR/fake-lib/subscription/cache.uc" <<UC
-$fake_header
-if (mode == "update-request") {
-    ev("update begin");
-    wait_gate("UPDATE_GATE");
-    ev("update end");
-    print("1 0 0 0\n");
-    exit(0);
-}
-exit(mode == "ensure-runtime-dirs" ? 0 : 64);
-UC
-
-cat >"$WORK_DIR/fake-lib/config/validator.uc" <<UC
-$fake_header
-exit(0);
-UC
-
-cat >"$WORK_DIR/fake-lib/singbox/runtime.uc" <<UC
-$fake_header
-ev("singbox " + mode);
-if (mode == "commit-config-stage" && ("" + (ARGV[2] ?? "")) != "")
-    fs.writefile(ARGV[2], "backup\n");
-if (mode == "patch-dns-config" && fs.stat(getenv("SING_BOX_STATE") + ".patch-fails") != null) {
-    fs.unlink(getenv("SING_BOX_STATE") + ".patch-fails");
-    fs.writefile(getenv("STOP_MARKER"), "stop\n");
-    ev("singbox patch-dns-config failed");
-    exit(1);
-}
-if (mode == "patch-dns-config") {
-    let backup = getenv("TMPDIR") + "/dns-backup.json";
-    fs.writefile(backup, "{}\n");
-    print("1\t" + backup + "\n");
-}
-exit(0);
-UC
-
-for module in priority dns_failover; do
-  cat >"$WORK_DIR/fake-lib/singbox/$module.uc" <<UC
-$fake_header
-ev("$module " + mode);
-exit(0);
-UC
-done
 chmod +x "$WORK_DIR/bin/"* "$WORK_DIR/rc"
 
 has_event() { grep -q "$1" "$EVENTS" 2>/dev/null; }
@@ -326,12 +190,12 @@ reset_case() {
 launch_update() {
   start_actor env PROKOP_LIB="$WORK_DIR/fake-lib" UPDATE_GATE="${UPDATE_GATE:-}" \
     STOP_MANAGED_GATE="${STOP_MANAGED_GATE:-}" START_MANAGED_GATE="${START_MANAGED_GATE:-}" \
-    ucode -L "$REAL_LIB" "$REAL_LIB/components/updates.uc" subscription-update >"$WORK_DIR/update.out" 2>&1
+    "$PROKOP_RUST_CORE" router-v1 components/updates "$REAL_LIB" subscription-update >"$WORK_DIR/update.out" 2>&1
   UPDATE_PID="$LAST_ACTOR"
 }
 
 launch_stop() {
-  start_actor env PROKOP_BIN="$WORK_DIR/bin/prokop" PROKOP_LIB="$REAL_LIB" \
+  start_actor env -u PROKOP_TEST_DRIVER PROKOP_BIN="$WORK_DIR/bin/prokop" PROKOP_LIB="$REAL_LIB" \
     PROKOP_STOP_RUNTIME_LOCK_WAIT_SECONDS="${STOP_WAIT:-20}" sh "$WORK_DIR/rc" stop >"$WORK_DIR/stop.out" 2>&1
   STOP_PID="$LAST_ACTOR"
 }
@@ -515,7 +379,7 @@ runtime_up
 printf '{}\n' >"$WORK_DIR/candidate.json"
 : >"$SING_BOX_STATE.gate-armed"
 start_actor env PROKOP_LIB="$WORK_DIR/fake-lib" STOP_MANAGED_GATE="$WORK_DIR/stop-managed.gate" \
-  ucode -L "$REAL_LIB" "$REAL_LIB/service/lifecycle.uc" dns-failover-apply "$WORK_DIR/candidate.json" >"$WORK_DIR/apply.out" 2>&1
+  "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$REAL_LIB" dns-failover-apply "$WORK_DIR/candidate.json" >"$WORK_DIR/apply.out" 2>&1
 APPLY_PID="$LAST_ACTOR"
 wait_until 10 has_event '^stop-managed held$' || fail "DNS failover apply did not reach its sing-box stop: $(cat "$WORK_DIR/apply.out")"
 [ -d "$RELOAD_LOCK" ] || fail "DNS failover apply changes sing-box without reload.lock"
@@ -536,7 +400,7 @@ runtime_down
 printf '1\n' >"$STOP_MARKER"
 status=0
 env PROKOP_LIB="$WORK_DIR/fake-lib" \
-  ucode -L "$REAL_LIB" "$REAL_LIB/service/lifecycle.uc" dns-failover-apply "$WORK_DIR/candidate.json" >"$WORK_DIR/apply.out" 2>&1 || status=$?
+  "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$REAL_LIB" dns-failover-apply "$WORK_DIR/candidate.json" >"$WORK_DIR/apply.out" 2>&1 || status=$?
 [ "$status" != 0 ] || fail "a DNS failover switch after a stop was reported as applied"
 no_event '^stop-managed$' || fail "a DNS failover apply after a stop stopped sing-box"
 no_event '^singbox patch-dns-config$' || fail "a DNS failover apply after a stop patched the sing-box configuration"
@@ -550,7 +414,7 @@ runtime_up
 : >"$SING_BOX_STATE.patch-fails"
 status=0
 env PROKOP_LIB="$WORK_DIR/fake-lib" \
-  ucode -L "$REAL_LIB" "$REAL_LIB/service/lifecycle.uc" dns-failover-apply "$WORK_DIR/candidate.json" >"$WORK_DIR/apply.out" 2>&1 || status=$?
+  "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$REAL_LIB" dns-failover-apply "$WORK_DIR/candidate.json" >"$WORK_DIR/apply.out" 2>&1 || status=$?
 [ "$status" != 0 ] || fail "a failed DNS failover patch was reported as applied"
 has_event '^singbox patch-dns-config failed$' || fail "the modelled patch did not fail"
 no_event '^start-managed$' || fail "a failed DNS failover patch started sing-box after the stop request"
@@ -565,7 +429,7 @@ runtime_up
 printf 'reason=on_config_change\n' >"$PROKOP_PENDING_RELOAD_FILE"
 status=0
 env PROKOP_LIB="$WORK_DIR/fake-lib" \
-  ucode -L "$REAL_LIB" "$REAL_LIB/service/lifecycle.uc" dns-failover-apply "$WORK_DIR/candidate.json" >"$WORK_DIR/apply.out" 2>&1 || status=$?
+  "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$REAL_LIB" dns-failover-apply "$WORK_DIR/candidate.json" >"$WORK_DIR/apply.out" 2>&1 || status=$?
 rm -f "$PROKOP_PENDING_RELOAD_FILE"
 [ "$status" = 0 ] || fail "a DNS failover switch with a queued reload failed: $(cat "$WORK_DIR/apply.out")"
 has_event '^state run-pending-reload-if-requested$' ||
@@ -578,7 +442,7 @@ has_event '^state run-pending-reload-if-requested$' ||
 #    a manual reload, a snapshot restore, an autotune apply (D-15, UC-056).
 run_reload() {
   env PROKOP_LIB="$WORK_DIR/fake-lib" FAKE_CONFLICT="${FAKE_CONFLICT:-}" \
-    ucode -L "$REAL_LIB" "$REAL_LIB/service/lifecycle.uc" reload "$1" >"$WORK_DIR/reload.out" 2>&1
+    "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$REAL_LIB" reload "$1" >"$WORK_DIR/reload.out" 2>&1
 }
 for reason in list-content ruleset-cache pending subscription_deferred_recovery on_config_change badwan_interface_up \
   "" config-restore autotune; do
@@ -594,7 +458,7 @@ done
 # a background reload too, not a manual one.
 printf '{"settings":{"enable_badwan_interface_monitoring":"1","badwan_monitored_interfaces":"wan vpn0"}}\n' \
   >"$WORK_DIR/trigger-settings.json"
-ucode -L "$REAL_LIB" "$REAL_LIB/service/initd.uc" trigger-plan-fixture "$WORK_DIR/trigger-settings.json" \
+"$PROKOP_RUST_CORE" router-v1 service/initd "$REAL_LIB" trigger-plan-fixture "$WORK_DIR/trigger-settings.json" \
   >"$WORK_DIR/trigger-plan" || fail "the procd trigger plan could not be built"
 grep -q "^interface	interface\.\*\.up	vpn0	.*	reload	badwan_interface_up\$" "$WORK_DIR/trigger-plan" ||
   fail "the reload for a monitored interface coming up is not marked as a background reload: $(cat "$WORK_DIR/trigger-plan")"
@@ -634,10 +498,11 @@ grep -q 'restarting Prokop runtime' "$WORK_DIR/syslog" || fail "a reload did not
 reset_case
 runtime_up
 : >"$START_RECORD"
-env PROKOP_LIB="$WORK_DIR/fake-lib" ucode -L "$REAL_LIB" "$REAL_LIB/service/lifecycle.uc" stop >"$WORK_DIR/lifecycle.out" 2>&1 || true
+env PROKOP_LIB="$WORK_DIR/fake-lib" "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$REAL_LIB" stop >"$WORK_DIR/lifecycle.out" 2>&1 || true
 [ -e "$STOP_MARKER" ] || fail "prokop stop did not record the explicit stop"
 [ ! -e "$START_RECORD" ] || fail "prokop stop kept the explicit start"
-env PROKOP_LIB="$WORK_DIR/fake-lib" ucode -L "$REAL_LIB" "$REAL_LIB/service/lifecycle.uc" start >"$WORK_DIR/lifecycle.out" 2>&1 || true
+env PROKOP_LIB="$WORK_DIR/fake-lib" "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$REAL_LIB" start >"$WORK_DIR/lifecycle.out" 2>&1 || true
+has_event '^state sync-time-if-needed$' || fail "start did not pass bridge setup"
 [ ! -e "$STOP_MARKER" ] || fail "prokop start did not clear the explicit stop"
 [ -e "$START_RECORD" ] || fail "prokop start did not record the explicit start"
 # A start that finds the runtime already running (a stop that failed and kept
@@ -645,12 +510,12 @@ env PROKOP_LIB="$WORK_DIR/fake-lib" ucode -L "$REAL_LIB" "$REAL_LIB/service/life
 reset_case
 runtime_up
 printf '1\n' >"$STOP_MARKER"
-env PROKOP_LIB="$WORK_DIR/fake-lib" ucode -L "$REAL_LIB" "$REAL_LIB/service/lifecycle.uc" start >"$WORK_DIR/lifecycle.out" 2>&1 ||
+env PROKOP_LIB="$WORK_DIR/fake-lib" "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$REAL_LIB" start >"$WORK_DIR/lifecycle.out" 2>&1 ||
   fail "a duplicate start of a running runtime failed: $(cat "$WORK_DIR/lifecycle.out")"
 grep -q 'already stably running' "$WORK_DIR/syslog" || fail "the running runtime was not recognised by the start"
 [ ! -e "$STOP_MARKER" ] || fail "a start of an already running runtime kept the explicit stop"
 
 [ ! -s "$UNMODELLED_MODES" ] ||
-  fail "the lifecycle asked the modelled service/state.uc for modes it does not model: $(sort -u "$UNMODELLED_MODES" | tr '\n' ' ')"
+  fail "the lifecycle asked the modelled service/state for modes it does not model: $(sort -u "$UNMODELLED_MODES" | tr '\n' ' ')"
 
 printf 'stop runtime serialization checks passed\n'

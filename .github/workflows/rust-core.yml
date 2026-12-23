@@ -1,0 +1,70 @@
+name: Rust core
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [prokop-3.0-rust]
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+-dev.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-core-${{ github.workflow }}-${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch' && github.ref != 'refs/heads/main')) && (github.event.pull_request.number || github.ref) || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    uses: ./.github/workflows/backend-ci.yml
+  frontend:
+    uses: ./.github/workflows/frontend-ci.yml
+
+  # Only stage previews. Publishing is a separate, explicit operation on a
+  # signed tag. This workflow cannot update Latest, Pages or a 2.x release.
+  packages:
+    needs: [backend, frontend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5.0.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: prokop-core-linux-musl
+          path: rust/target
+
+      - name: Install OpenWrt build dependencies
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl fakeroot file gawk git patch perl tar unzip util-linux xz-utils zstd qemu-user
+
+      - name: Resolve OpenWrt SDK cache
+        id: sdk
+        run: bash .github/scripts/openwrt-sdk-cache.sh outputs "$RUNNER_TEMP/openwrt-sdk"
+
+      - uses: actions/cache/restore@v6.1.0
+        if: steps.sdk.outputs.enabled == 'true'
+        with:
+          path: ${{ steps.sdk.outputs.paths }}
+          key: ${{ steps.sdk.outputs.key }}
+
+      - name: Build and verify Rust preview packages
+        env:
+          SDK_CACHE_DIR: ${{ steps.sdk.outputs.dir }}
+        run: |
+          chmod +x rust/target/*-unknown-linux-musl*/release/prokop-core
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            test -s "docs/releases/$GITHUB_REF_NAME.md"
+            bash rust/package.sh "$GITHUB_REF_NAME"
+          else
+            bash rust/package.sh
+          fi
+
+      - uses: actions/upload-artifact@v4.6.2
+        with:
+          name: prokop-openwrt-preview
+          path: rust/target/openwrt-*/bundles/*
+          if-no-files-found: error
+          retention-days: 5

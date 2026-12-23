@@ -2,10 +2,10 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-GENERATOR_UC="$PROKOP_LIB/singbox/generator.uc"
-VALIDATOR_UC="$PROKOP_LIB/config/validator.uc"
-PRIORITY_UC="$PROKOP_LIB/singbox/priority.uc"
+export PROKOP_LIB="$ROOT_DIR/rust/src/router"
+GENERATOR_MODULE=singbox/generator
+VALIDATOR_MODULE=config/validator
+PRIORITY_MODULE=singbox/priority
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -23,13 +23,14 @@ generate_config() {
   local output="$2"
 
   mkdir -p "${output}.section-cache"
-  ucode -L "$PROKOP_LIB" "$GENERATOR_UC" generate-config-fixture \
+  "$PROKOP_RUST_CORE" router-v1 "$GENERATOR_MODULE" "$PROKOP_LIB" generate-config-fixture \
     "$fixture" "$output" "127.0.0.1"
 }
 
 validate_fixture() {
   local source="$1"
-  local normalized="$WORK_DIR/validator-$(basename "$source")"
+  local normalized
+  normalized="$WORK_DIR/validator-$(basename "$source")"
   node - "$source" "$normalized" <<'JS'
 const fs = require('fs');
 const input = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
@@ -39,7 +40,7 @@ input.settings.bootstrap_dns_server ??= ['77.88.8.8'];
 input.settings.yacd_secret_key ??= 'test-clash-secret';
 fs.writeFileSync(process.argv[3], JSON.stringify(input));
 JS
-  PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$VALIDATOR_UC" \
+  "$PROKOP_RUST_CORE" router-v1 "$VALIDATOR_MODULE" "$PROKOP_LIB" \
     validate-runtime-fixture "$normalized" "{}"
 }
 
@@ -147,82 +148,52 @@ validate_fixture "$WORK_DIR/fixture.json"
 output="$WORK_DIR/config.json"
 generate_config "$WORK_DIR/fixture.json" "$output"
 
-ucode -e '
+node -e '
 let fs = require("fs");
-
 function fail(message) {
-    die(message + "\n");
+  throw new Error(message + "\n");
 }
-
 function outbound_by_tag(config, tag_name) {
-    for (let outbound in config.outbounds || [])
-        if (outbound && outbound.tag == tag_name)
-            return outbound;
-    return null;
+  for (let outbound of config.outbounds || []) if (outbound && outbound.tag == tag_name) return outbound;
+  return null;
 }
-
 function assert_array(value, expected, label) {
-    value = value || [];
-    if (length(value) != length(expected))
-        fail(label + " length mismatch: " + sprintf("%J", value));
-    for (let i = 0; i < length(expected); i++)
-        if (value[i] != expected[i])
-            fail(label + " mismatch: " + sprintf("%J", value));
+  value = value || [];
+  if (value.length != expected.length) fail(label + " length mismatch: " + JSON.stringify(value));
+  for (let i = 0; i < expected.length; i++) if (value[i] != expected[i]) fail(label + " mismatch: " + JSON.stringify(value));
 }
-
 function contains(values, needle) {
-    for (let value in values || [])
-        if (value == needle)
-            return true;
-    return false;
+  for (let value of values || []) if (value == needle) return true;
+  return false;
 }
-
-let config = json(fs.readfile(ARGV[0]));
-let cache = json(fs.readfile(ARGV[1]));
+let config = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+let cache = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 let main = outbound_by_tag(config, "proxy-priority-pg_main-out");
 let backup = outbound_by_tag(config, "proxy-priority-pg_backup-out");
 let selector = outbound_by_tag(config, "proxy-out");
-
-if (!main || !backup)
-    fail("expected one selector per priority group");
-if (main.type != "selector" || backup.type != "selector")
-    fail("priority groups must be sing-box selectors");
-if (main.interrupt_exist_connections !== true)
-    fail("main priority interrupt flag should default to true");
-if (backup.interrupt_exist_connections !== false)
-    fail("backup priority interrupt flag should be false");
-assert_array(main.outbounds, [ "proxy-2-out", "proxy-3-out" ], "main priority outbounds");
-assert_array(backup.outbounds, [ "proxy-3-out" ], "backup priority outbounds");
-if (main.default != "proxy-2-out")
-    fail("main priority selector should default to the first upper-level outbound");
-if (!selector || selector.default != "proxy-priority-pg_main-out")
-    fail("section selector should default to the first priority group when URLTest is absent");
-if (!contains(selector.outbounds, "proxy-2-out") || !contains(selector.outbounds, "proxy-3-out"))
-    fail("section selector should keep individual priority members by default");
-if (selector.outbounds[length(selector.outbounds || []) - 2] != "proxy-priority-pg_main-out" ||
-    selector.outbounds[length(selector.outbounds || []) - 1] != "proxy-priority-pg_backup-out")
-    fail("section selector should include priority groups in order");
-
+if (!main || !backup) fail("expected one selector per priority group");
+if (main.type != "selector" || backup.type != "selector") fail("priority groups must be sing-box selectors");
+if (main.interrupt_exist_connections !== true) fail("main priority interrupt flag should default to true");
+if (backup.interrupt_exist_connections !== false) fail("backup priority interrupt flag should be false");
+assert_array(main.outbounds, ["proxy-2-out", "proxy-3-out"], "main priority outbounds");
+assert_array(backup.outbounds, ["proxy-3-out"], "backup priority outbounds");
+if (main.default != "proxy-2-out") fail("main priority selector should default to the first upper-level outbound");
+if (!selector || selector.default != "proxy-priority-pg_main-out") fail("section selector should default to the first priority group when URLTest is absent");
+if (!contains(selector.outbounds, "proxy-2-out") || !contains(selector.outbounds, "proxy-3-out")) fail("section selector should keep individual priority members by default");
+if (selector.outbounds[(selector.outbounds || []).length - 2] != "proxy-priority-pg_main-out" || selector.outbounds[(selector.outbounds || []).length - 1] != "proxy-priority-pg_backup-out") fail("section selector should include priority groups in order");
 let groups = cache.priorityGroups || {};
 let cached = groups["proxy-priority-pg_main-out"];
-if (!cached)
-    fail("main priority group was not cached");
-if (cached.displayName != "Main priority" || cached.health_url != "https://health.example/generate_204")
-    fail("priority group display metadata was not cached");
-if (cached.check_timeout != "2s" || cached.fastest_check_interval != "3m")
-    fail("priority group timing metadata was not cached");
-if (cached.pick_fastest !== true || cached.switch_to_faster_same_priority !== true)
-    fail("priority boolean metadata was not cached");
-if (cached.interrupt_exist_connections !== true || cached.pin_dashboard !== true)
-    fail("priority dashboard/default metadata was not cached");
-assert_array(cached.outbounds, [ "proxy-2-out", "proxy-3-out" ], "cached priority outbounds");
-if (length(cached.levels || []) != 2 || cached.levels[0].id != "pl_upper" || cached.levels[1].id != "pl_lower")
-    fail("priority levels should be sorted by order in cache");
-if (cached.levels[0].detect_server_country != "country_is" || cached.levels[1].detect_server_country != "flag_emoji")
-    fail("priority level country detection metadata was not cached");
-assert_array(cached.levels[0].outbounds, [ "proxy-2-out" ], "upper level outbounds");
-assert_array(cached.levels[1].outbounds, [ "proxy-3-out" ], "lower level outbounds");
-' "$output" "$output.section-cache/proxy.json" || fail "priority selector generation"
+if (!cached) fail("main priority group was not cached");
+if (cached.displayName != "Main priority" || cached.health_url != "https://health.example/generate_204") fail("priority group display metadata was not cached");
+if (cached.check_timeout != "2s" || cached.fastest_check_interval != "3m") fail("priority group timing metadata was not cached");
+if (cached.pick_fastest !== true || cached.switch_to_faster_same_priority !== true) fail("priority boolean metadata was not cached");
+if (cached.interrupt_exist_connections !== true || cached.pin_dashboard !== true) fail("priority dashboard/default metadata was not cached");
+assert_array(cached.outbounds, ["proxy-2-out", "proxy-3-out"], "cached priority outbounds");
+if ((cached.levels || []).length != 2 || cached.levels[0].id != "pl_upper" || cached.levels[1].id != "pl_lower") fail("priority levels should be sorted by order in cache");
+if (cached.levels[0].detect_server_country != "country_is" || cached.levels[1].detect_server_country != "flag_emoji") fail("priority level country detection metadata was not cached");
+assert_array(cached.levels[0].outbounds, ["proxy-2-out"], "upper level outbounds");
+assert_array(cached.levels[1].outbounds, ["proxy-3-out"], "lower level outbounds");
+' -- "$output" "$output.section-cache/proxy.json" || fail "priority selector generation"
 
 cat >"$WORK_DIR/group-no-levels.json" <<'JSON'
 {
@@ -332,7 +303,7 @@ JSON
 cat >"$WORK_DIR/select-first-live-latency.json" <<'JSON'
 { "a": -1, "b": 200, "c": 50 }
 JSON
-first_live="$(ucode -L "$PROKOP_LIB" "$PRIORITY_UC" select-fixture \
+first_live="$("$PROKOP_RUST_CORE" router-v1 "$PRIORITY_MODULE" "$PROKOP_LIB" select-fixture \
   "$WORK_DIR/select-first-live-group.json" "$WORK_DIR/select-first-live-latency.json" 0 1)"
 printf '%s\n' "$first_live" | grep -Fq '"tag": "b"' ||
   fail "priority selection should choose the first live outbound when pick_fastest=0"
@@ -349,7 +320,7 @@ JSON
 cat >"$WORK_DIR/select-fastest-latency.json" <<'JSON'
 { "a": 80, "b": 20, "c": 50 }
 JSON
-fastest="$(ucode -L "$PROKOP_LIB" "$PRIORITY_UC" select-fixture \
+fastest="$("$PROKOP_RUST_CORE" router-v1 "$PRIORITY_MODULE" "$PROKOP_LIB" select-fixture \
   "$WORK_DIR/select-fastest-group.json" "$WORK_DIR/select-fastest-latency.json" 0 0)"
 printf '%s\n' "$fastest" | grep -Fq '"tag": "b"' ||
   fail "priority selection should choose the fastest live outbound when pick_fastest=1"
@@ -425,35 +396,30 @@ JSON
 validate_fixture "$WORK_DIR/filter-modes.json"
 filter_modes_output="$WORK_DIR/filter-modes-config.json"
 generate_config "$WORK_DIR/filter-modes.json" "$filter_modes_output"
-ucode -e '
+node -e '
 let fs = require("fs");
-function fail(message) { die(message + "\n"); }
-function assert_array(value, expected, label) {
-    value = value || [];
-    if (length(value) != length(expected))
-        fail(label + " length mismatch: " + sprintf("%J", value));
-    for (let i = 0; i < length(expected); i++)
-        if (value[i] != expected[i])
-            fail(label + " mismatch: " + sprintf("%J", value));
+function fail(message) {
+  throw new Error(message + "\n");
 }
-let config = json(fs.readfile(ARGV[0]));
-let cache = json(fs.readfile(ARGV[1]));
+function assert_array(value, expected, label) {
+  value = value || [];
+  if (value.length != expected.length) fail(label + " length mismatch: " + JSON.stringify(value));
+  for (let i = 0; i < expected.length; i++) if (value[i] != expected[i]) fail(label + " mismatch: " + JSON.stringify(value));
+}
+let config = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+let cache = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 let selector = null;
-for (let outbound in config.outbounds || [])
-    if (outbound && outbound.tag == "proxy-priority-pg_modes-out")
-        selector = outbound;
-if (!selector)
-    fail("filter-mode priority selector is missing");
-assert_array(selector.outbounds, [ "proxy-2-out", "proxy-1-out", "direct-out", "proxy-3-out", "proxy-4-out" ], "filter-mode selector");
+for (let outbound of config.outbounds || []) if (outbound && outbound.tag == "proxy-priority-pg_modes-out") selector = outbound;
+if (!selector) fail("filter-mode priority selector is missing");
+assert_array(selector.outbounds, ["proxy-2-out", "proxy-1-out", "direct-out", "proxy-3-out", "proxy-4-out"], "filter-mode selector");
 let levels = ((cache.priorityGroups || {})["proxy-priority-pg_modes-out"] || {}).levels || [];
-if (length(levels) != 5 || levels[2].direct !== true || levels[4].filter_mode != "disabled")
-    fail("priority level filter/direct metadata is missing");
-assert_array(levels[0].outbounds, [ "proxy-2-out" ], "include level");
-assert_array(levels[1].outbounds, [ "proxy-1-out" ], "mixed level");
-assert_array(levels[2].outbounds, [ "direct-out" ], "direct level");
-assert_array(levels[3].outbounds, [ "proxy-3-out" ], "exclude level");
-assert_array(levels[4].outbounds, [ "proxy-4-out" ], "remaining level");
-' "$filter_modes_output" "$filter_modes_output.section-cache/proxy.json" ||
+if (levels.length != 5 || levels[2].direct !== true || levels[4].filter_mode != "disabled") fail("priority level filter/direct metadata is missing");
+assert_array(levels[0].outbounds, ["proxy-2-out"], "include level");
+assert_array(levels[1].outbounds, ["proxy-1-out"], "mixed level");
+assert_array(levels[2].outbounds, ["direct-out"], "direct level");
+assert_array(levels[3].outbounds, ["proxy-3-out"], "exclude level");
+assert_array(levels[4].outbounds, ["proxy-4-out"], "remaining level");
+' -- "$filter_modes_output" "$filter_modes_output.section-cache/proxy.json" ||
   fail "priority filter modes and direct level"
 
 cat >"$WORK_DIR/country-filter.json" <<'JSON'
@@ -505,16 +471,13 @@ cat >"$country_output.section-cache/proxy.json" <<'JSON'
 }
 JSON
 generate_config "$WORK_DIR/country-filter.json" "$country_output"
-ucode -e '
+node -e '
 let fs = require("fs");
-let config = json(fs.readfile(ARGV[0]));
+let config = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
 let selector = null;
-for (let outbound in config.outbounds || [])
-    if (outbound && outbound.tag == "proxy-priority-pg_country-out")
-        selector = outbound;
-if (!selector || length(selector.outbounds || []) != 1 || selector.outbounds[0] != "proxy-1-out")
-    die("cached country.is metadata was not applied to Priority filtering\n");
-' "$country_output" || fail "Priority country.is cached filtering"
+for (let outbound of config.outbounds || []) if (outbound && outbound.tag == "proxy-priority-pg_country-out") selector = outbound;
+if (!selector || (selector.outbounds || []).length != 1 || selector.outbounds[0] != "proxy-1-out") throw new Error("cached country.is metadata was not applied to Priority filtering\n");
+' -- "$country_output" || fail "Priority country.is cached filtering"
 
 write_refresh_fixture() {
   local path="$1"
@@ -564,28 +527,23 @@ assert_refresh_membership() {
   local config_path="$1"
   local expected="$2"
 
-  ucode -e '
+  node -e '
 let fs = require("fs");
-let config = json(fs.readfile(ARGV[0]));
-let expected = ARGV[1] == "present";
+let config = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+let expected = process.argv[2] == "present";
 let urltest = null;
 let priority = null;
-for (let outbound in config.outbounds || []) {
-    if (outbound && outbound.tag == "proxy-urltest-ut_dynamic-out")
-        urltest = outbound;
-    if (outbound && outbound.tag == "proxy-priority-pg_dynamic-out")
-        priority = outbound;
+for (let outbound of config.outbounds || []) {
+  if (outbound && outbound.tag == "proxy-urltest-ut_dynamic-out") urltest = outbound;
+  if (outbound && outbound.tag == "proxy-priority-pg_dynamic-out") priority = outbound;
 }
 if (expected) {
-    if (!urltest || !priority || length(urltest.outbounds || []) != 1 || length(priority.outbounds || []) != 1)
-        die("newly matching URLTest/Priority outbound was not added\n");
-    if (urltest.outbounds[0] != "proxy-2-out" || priority.outbounds[0] != "proxy-2-out")
-        die("URLTest/Priority selected the wrong refreshed outbound\n");
+  if (!urltest || !priority || (urltest.outbounds || []).length != 1 || (priority.outbounds || []).length != 1) throw new Error("newly matching URLTest/Priority outbound was not added\n");
+  if (urltest.outbounds[0] != "proxy-2-out" || priority.outbounds[0] != "proxy-2-out") throw new Error("URLTest/Priority selected the wrong refreshed outbound\n");
+} else if (urltest || priority) {
+  throw new Error("empty URLTest/Priority group remained in sing-box config after membership refresh\n");
 }
-else if (urltest || priority) {
-    die("empty URLTest/Priority group remained in sing-box config after membership refresh\n");
-}
-' "$config_path" "$expected"
+' -- "$config_path" "$expected"
 }
 
 refresh_fixture="$WORK_DIR/refresh-fixture.json"
@@ -617,7 +575,7 @@ cat >"$WORK_DIR/bad-filter-mode.json" <<'JSON'
 JSON
 assert_rejects "priority level bad filter mode" "$WORK_DIR/bad-filter-mode.json" "Invalid Priority filter mode"
 
-skip_dead="$(ucode -L "$PROKOP_LIB" "$PRIORITY_UC" select-fixture \
+skip_dead="$("$PROKOP_RUST_CORE" router-v1 "$PRIORITY_MODULE" "$PROKOP_LIB" select-fixture \
   "$WORK_DIR/select-first-live-group.json" "$WORK_DIR/select-fastest-latency.json" 0 1 a)"
 printf '%s\n' "$skip_dead" | grep -Fq '"tag": "b"' ||
   fail "replacement selection should skip the just-failed active outbound"
@@ -625,7 +583,7 @@ printf '%s\n' "$skip_dead" | grep -Fq '"tag": "b"' ||
 cat >"$WORK_DIR/select-faster-current-latency.json" <<'JSON'
 { "a": 100, "b": 50, "c": 80 }
 JSON
-same_level="$(ucode -L "$PROKOP_LIB" "$PRIORITY_UC" select-faster-fixture \
+same_level="$("$PROKOP_RUST_CORE" router-v1 "$PRIORITY_MODULE" "$PROKOP_LIB" select-faster-fixture \
   "$WORK_DIR/select-fastest-group.json" "$WORK_DIR/select-faster-current-latency.json" 0 a)"
 printf '%s\n' "$same_level" | grep -Fq '"tag": "b"' ||
   fail "same-level switching should compare candidates with the active delay from the same pass"

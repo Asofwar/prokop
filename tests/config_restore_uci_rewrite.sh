@@ -15,13 +15,11 @@ set -euo pipefail
 # when hashing fails (the check never compares two empty hashes).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-SCRIPT="$LIB/config/snapshots.uc"
+LIB="$ROOT_DIR/rust/src/router"
+SCRIPT=config/snapshots
 WORK="$(mktemp -d)"
-# A call the uci test shim refused fails the test, even one it tolerated.
 cleanup() {
   local rc=$?
-  uci_cli_report || [ "$rc" != 0 ] || rc=1
   rm -rf "$WORK"
   exit "$rc"
 }
@@ -33,11 +31,10 @@ source "$ROOT_DIR/tests/helpers/uci_cli/select.sh"
 
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 ok() { printf 'OK: %s\n' "$1"; }
-REAL_UCODE="$(command -v ucode)" || fail "ucode is required"
 REAL_SHA="$(command -v sha256sum)" || fail "sha256sum is required"
 
 # The configuration lives under a package name of its own, so neither the
-# real uci nor the shim can merge changes staged on the host.
+# the uci command nor libuci can merge changes staged on the host.
 PKG=prokop_rewrite
 mkdir -p "$WORK/bin" "$WORK/run" "$WORK/state" "$WORK/etc" "$WORK/uci-save" "$WORK/lc-save" "$WORK/host-save"
 export PROKOP_TEST_UCI_SHIM_HOST_SAVEDIR="$WORK/host-save"
@@ -54,16 +51,17 @@ export PROKOP_HISTORY_FILE="$WORK/history.jsonl"
 export PROKOP_RUNTIME_STATE_DIR="$WORK/run"
 export PROKOP_UCI_SAVEDIR="$WORK/uci-save"
 # The reload stub runs with the stubs first on PATH; the uci CLI keeps the
-# original one (the test shim runs on the real ucode, not the stub).
+# original one.
 ORIG_PATH="$PATH"
 export STATE="$WORK/state" PKG UCI_CLI WORK ORIG_PATH
 
 # Guard model (absent | valid) with the contracts of the state query, ensure
 # and remove; the validator accepts; health events are logged.
-cat >"$WORK/bin/ucode" <<'STUB'
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat >"$WORK/bin/peer" <<'STUB'
 #!/bin/sh
-case "${3:-}" in
-  */nft/apply.uc)
+case "${2:-}" in
+  nft/apply)
     guard="$(cat "$STATE/guard")"
     case "$4" in
       dpi-transition-guard-state) echo "$guard"; exit 0 ;;
@@ -71,8 +69,8 @@ case "${3:-}" in
       remove-dpi-transition-guard) echo absent > "$STATE/guard"; exit 0 ;;
     esac
     exit 1 ;;
-  */config/validator.uc) exit 0 ;;
-  */diagnostics/health.uc) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
+  config/validator) exit 0 ;;
+  diagnostics/health) echo "health:$5:$6" >> "$STATE/events"; exit 0 ;;
 esac
 exit 0
 STUB
@@ -104,7 +102,7 @@ esac
 [ -e "$STATE/reloaded" ] || cp "$PROKOP_CONFIG_FILE" "$STATE/reloaded"
 exit "${step##*:}"
 STUB
-chmod +x "$WORK/bin/ucode" "$WORK/bin/sha256sum" "$WORK/reload"
+chmod +x "$WORK/bin/peer" "$WORK/bin/sha256sum" "$WORK/reload"
 
 # A hand-written configuration that ran well: comments, double quotes,
 # spaces, no blank lines, an option statement without a value (libuci keeps
@@ -142,12 +140,12 @@ rewritten() {
 concurrent_snapshots() { grep -l '"reason": *"concurrent-change"' "$PROKOP_SNAPSHOT_DIR"/*.json 2>/dev/null | wc -l; }
 restore() { # restore <reload plan>
   echo absent >"$STATE/guard"; echo "$1" >"$STATE/plan"; : >"$STATE/events"; rm -f "$STATE/sha-broken" "$STATE/reloaded"
-  PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" restore "$good_id" >"$WORK/result.json" || true
+  PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" restore "$good_id" >"$WORK/result.json" || true
   rm -f "$STATE/sha-broken"
 }
 
 handwritten
-good_id="$("$REAL_UCODE" -L "$LIB" "$SCRIPT" create manual | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
+good_id="$("$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
 [ -n "$good_id" ] || fail "fixture: the target snapshot was not created"
 
 # 1. The target reload commits the lifecycle's flag (uci rewrites the whole

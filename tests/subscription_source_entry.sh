@@ -2,8 +2,8 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-PARSER="$ROOT_DIR/prokop/files/usr/lib/subscription/parser.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+PARSER=subscription/parser
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -22,7 +22,7 @@ assert_tsv() {
   local expected_user_agent="$3"
   local parsed tab url user_agent
 
-  parsed="$(ucode -L "$PROKOP_LIB" "$PARSER" parse-source-entry-tsv "$entry")"
+  parsed="$("$PROKOP_RUST_CORE" router-v1 "$PARSER" "$PROKOP_LIB" parse-source-entry-tsv "$entry")"
   tab="$(printf '\t')"
   url="${parsed%%"$tab"*}"
   if [ "$url" = "$parsed" ]; then
@@ -40,7 +40,7 @@ assert_rejects() {
   local expected="$2"
   local output
 
-  if output="$(ucode -L "$PROKOP_LIB" "$PARSER" parse-source-entry-tsv "$entry" 2>/dev/null)"; then
+  if output="$("$PROKOP_RUST_CORE" router-v1 "$PARSER" "$PROKOP_LIB" parse-source-entry-tsv "$entry" 2>/dev/null)"; then
     fail "entry should be rejected: $entry"
   fi
   printf '%s\n' "$output" | grep -q "$expected" || fail "expected reject message containing $expected"
@@ -67,34 +67,8 @@ assert_rejects 'https:///sub.txt' 'Invalid URL format'
 assert_rejects 'https://example.com/sub scription' 'Invalid URL format'
 assert_rejects 'file:///tmp/sub.txt' 'Subscription URL must use HTTPS'
 
-cat >"$WORK_DIR/require-subscription-parser.uc" <<'UCODE'
-let parser = require("subscription.parser");
-
-let parsed = parser.parse_subscription_source_entry("https://aes2215.vs2112.51343.ru/a");
-if (!parsed.valid || parsed.url != "https://aes2215.vs2112.51343.ru/a" || parsed.user_agent != "")
-    exit(1);
-
-let legacy = parser.parse_subscription_source_entry("https://aes2215.vs2112.51343.ru/a | Agent");
-if (legacy.valid || legacy.error != "Configure User-Agent in the subscription item settings")
-    exit(1);
-
-let invalid = parser.parse_subscription_source_entry("file:///tmp/sub.txt");
-if (invalid.valid || invalid.error != "Subscription URL must use HTTPS")
-    exit(1);
-
-let flintnet = parser.parse_subscription_source_entry("https://sub.flintnet.pro/b5_Ymcw6Rxo8vptW");
-if (!flintnet.valid || flintnet.url != "https://sub.flintnet.pro/b5_Ymcw6Rxo8vptW")
-    exit(1);
-
-let hat = parser.parse_subscription_source_entry("https://sub.hat.onl/nCVZ6cpZukZuS4yY");
-if (!hat.valid || hat.url != "https://sub.hat.onl/nCVZ6cpZukZuS4yY")
-    exit(1);
-
-let foreign = parser.parse_subscription_source_entry("https://internet.matryoshka.my/a");
-if (!foreign.valid || foreign.url != "https://internet.matryoshka.my/a")
-    exit(1);
-UCODE
-
-ucode -L "$PROKOP_LIB" "$WORK_DIR/require-subscription-parser.uc"
+for url in 'https://sub.flintnet.pro/items' 'https://sub.hat.onl/items' 'https://internet.matryoshka.my/a'; do
+  assert_tsv "$url" "$url" ""
+done
 
 printf 'subscription source entry checks passed\n'

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # The LuCI pages read a rule's enabled flag the way the backend does
-# (core/common.uc section_enabled, UC-105/UC-172): unset is on; 1, true, yes
+# (core/common section_enabled, UC-105/UC-172): unset is on; 1, true, yes
 # or on in any letter case is on; anything else is off. A hand-edited 'On'
 # rule is enabled in sing-box and nft, so the Rules grid shows it checked and
 # an untouched save keeps it; an 'Off'/'false' rule is disabled there, so the

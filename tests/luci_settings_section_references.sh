@@ -139,7 +139,7 @@ const references = [
         'Download lists through a section'],
       components: [{ download_components_via_proxy: '1', download_components_via_proxy_section: 'vpn' },
         'Download components through a section'],
-      // validator.uc downloads components through the lists section when
+      // validator downloads components through the lists section when
       // none is selected for them.
       'components through the lists section': [{ download_components_via_proxy: '1',
         download_lists_via_proxy_section: 'vpn' }, 'Download components through a section'],
@@ -208,7 +208,7 @@ const references = [
         await nextSave(env, config);
       });
 
-      // An action that cannot carry DNS or downloads (validator.uc
+      // An action that cannot carry DNS or downloads (validator
       // download_section_action_available) makes the rule as unusable for
       // Settings as removing it. The action is edited only in the rule modal.
       for (const action of ['block', 'bypass', 'dns'])

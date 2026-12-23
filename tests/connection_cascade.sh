@@ -2,8 +2,8 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-GENERATOR="$PROKOP_LIB/singbox/generator.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+GENERATOR=singbox/generator
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -100,25 +100,19 @@ cat >"$WORK_DIR/fixture.json" <<'JSON'
 JSON
 
 TMP_SUBSCRIPTION_FOLDER="$WORK_DIR/subscriptions" \
-  ucode -L "$PROKOP_LIB" "$GENERATOR" generate-config-fixture \
+  "$PROKOP_RUST_CORE" router-v1 "$GENERATOR" "$PROKOP_LIB" generate-config-fixture \
     "$WORK_DIR/fixture.json" "$WORK_DIR/output.json" "127.0.0.1"
 
-ucode -e '
+node -e '
 let fs = require("fs");
-let config = json(fs.readfile(ARGV[0]));
-
+let config = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
 function outbound(tag) {
-    for (let item in config.outbounds || [])
-        if (item && item.tag == tag)
-            return item;
-    return null;
+  for (let item of config.outbounds || []) if (item && item.tag == tag) return item;
+  return null;
 }
-
 function assert(condition, message) {
-    if (!condition)
-        die(message + "\n");
+  if (!condition) throw new Error(message + "\n");
 }
-
 assert(outbound("source-1-out").detour == "hop-out", "manual URL did not receive the section detour");
 assert(outbound("nested-entry").detour == "nested-relay", "subscription detour was overwritten");
 assert(outbound("nested-relay").detour == "hop-out", "section detour was not appended to the subscription chain");
@@ -129,6 +123,6 @@ assert(outbound("source-interface-1-out").detour == null, "network interface mus
 assert(outbound("JSON plain").detour == null, "plain JSON outbound must be excluded from section cascade");
 assert(outbound("JSON explicit").detour == "direct-out", "explicit JSON detour was not preserved");
 assert(outbound("source-out").detour == null, "section selector must not receive its own detour");
-' "$WORK_DIR/output.json" || fail "section cascade generation"
+' -- "$WORK_DIR/output.json" || fail "section cascade generation"
 
 printf 'connection cascade checks passed\n'

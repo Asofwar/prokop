@@ -8,7 +8,7 @@
 //   - every Zapret and Zapret2 route mark (base + rule index) stays in its
 //     provider's range, shares no bit with the role marks or the Tailscale
 //     fwmark mask, and sing-box uses the same bases as nft;
-//   - the DPI transition guard nft/apply.uc really installs drops every
+//   - the DPI transition guard nft/apply really installs drops every
 //     route mark of its provider and none of the FakeIP, outbound, desync,
 //     post-NAT or reinjected probe marks;
 //   - production queue ranges do not overlap, and autotune isolation refuses
@@ -19,7 +19,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync, spawnSync } = require("node:child_process");
-const { Rng, seedFrom, casesFrom, ucodeBatch, forAll, exercised } = require("./scaffold");
+const { Rng, seedFrom, casesFrom, nativeBatch, forAll, exercised } = require("./scaffold");
 
 const [lib, work] = process.argv.slice(2);
 const seed = seedFrom(1560003);
@@ -28,14 +28,7 @@ const env = { ...process.env, PROKOP_LIB: lib };
 const hex = (n) => "0x" + (n >>> 0).toString(16).padStart(8, "0");
 const TAILSCALE_FWMARK_MASK = 0x00ff0000;
 
-const [c] = ucodeBatch(lib, `
-let core = require("core.constants");
-let sb = require("singbox.constants");
-function evaluate(input) {
-    return { core, sb: { OUTBOUND_MARK: sb.OUTBOUND_MARK, ZAPRET_ROUTE_MARK_BASE: sb.ZAPRET_ROUTE_MARK_BASE,
-        ZAPRET2_ROUTE_MARK_BASE: sb.ZAPRET2_ROUTE_MARK_BASE } };
-}
-`, [{}]);
+const [c] = nativeBatch(lib, "marks", [{}]);
 const num = (name) => {
   const v = c.core[name];
   assert(v !== undefined && v !== null && v !== "", `core.constants ${name} is set`);
@@ -56,7 +49,7 @@ const providers = {
 const routeMarks = (p) => Array.from({ length: p.size }, (_, i) => (p.base + i + 1) >>> 0);
 
 // Isolation model: the probe mark and what nfqws reinjects.
-const model = JSON.parse(execFileSync("ucode", ["-L", lib, path.join(lib, "autotune/isolation.uc"), "model", "142.250.1.1"], { env }).toString());
+const model = JSON.parse(execFileSync(process.env.PROKOP_RUST_CORE, ["router-v1", "autotune/isolation", lib, "model", "142.250.1.1"], { env }).toString());
 const reinjected = model.chains.flatMap((chain) => chain.rules).filter((r) => r.comment === "reinjected").map((r) => r.mark);
 assert.equal(reinjected.length, 1, "the isolation model has one reinjected-packet rule");
 
@@ -70,7 +63,7 @@ case "$1" in
 esac
 exit 0
 `, { mode: 0o755 });
-execFileSync("ucode", ["-L", lib, path.join(lib, "nft/apply.uc"), "install-dpi-transition-guard", "ProkopTable"],
+execFileSync(process.env.PROKOP_RUST_CORE, ["router-v1", "nft/apply", lib, "install-dpi-transition-guard", "ProkopTable"],
   { env: { ...env, PATH: `${path.join(work, "bin")}:${process.env.PATH}` } });
 const guardRules = [...fs.readFileSync(capture, "utf8").matchAll(/meta mark & (0x[0-9a-f]+) == (0x[0-9a-f]+) drop/g)]
   .map((m) => ({ mask: Number(m[1]), value: Number(m[2]) }));
@@ -137,7 +130,7 @@ const range = (p) => [p.queue, p.queue + p.size - 1];
 const overlaps = ([a0, a1], [b0, b1]) => a0 <= b1 && b0 <= a1;
 assert(!overlaps(range(providers.zapret), range(providers.zapret2)), "Zapret and Zapret2 queue ranges overlap");
 function isolation(queue) {
-  const r = spawnSync("ucode", ["-L", lib, path.join(lib, "autotune/isolation.uc"), "none"], {
+  const r = spawnSync(process.env.PROKOP_RUST_CORE, ["router-v1", "autotune/isolation", lib, "none"], {
     env: { ...env, PROKOP_AUTOTUNE_QUEUE: String(queue), PROKOP_AUTOTUNE_STATE_DIR: path.join(work, "autotune") },
     encoding: "utf8",
   });

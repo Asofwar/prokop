@@ -2,14 +2,14 @@
 set -eu
 
 # Prokop never runs the `base64` program: subscriptions, share links and
-# certificate pins are decoded and encoded in ucode (b64dec/b64enc in
-# subscription/parser.uc and subscription/share_link.uc). The requirements
+# certificate pins are decoded and encoded in Rust (b64dec/b64enc in
+# subscription/parser and subscription/share_link). The requirements
 # check still asked `base64 --version` on every start and aborted the start
 # when coreutils-base64 was missing, and the packages depended on it. The
 # check is gone and nothing requires the package; one that is already
 # installed is left alone.
 ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
+LIB="$ROOT/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK:?}"' EXIT HUP INT TERM
 fail() {
@@ -44,7 +44,7 @@ chmod 0755 "$WORK/bin/base64" "$WORK/bin/sing-box" "$WORK/bin/logger" "$WORK/bin
 PATH="$WORK/bin:$PATH" BASE64_LOG="$WORK/base64.log" LOGGER_LOG="$WORK/logger.log" \
   PROKOP_UCI_STATE_FILE="$WORK/uci.state" PROKOP_UCI_LOG_FILE="$WORK/uci.log" \
   PROKOP_RUNTIME_STATE_DIR="$WORK/run" TMPDIR="$WORK/tmp" \
-  ucode -L "$LIB" "$LIB/config/validator.uc" check-requirements > "$WORK/out" 2>&1 || true
+  "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" check-requirements > "$WORK/out" 2>&1 || true
 grep -Fq 'Checking required packages' "$WORK/logger.log" ||
   fail "the requirements check did not run: $(cat "$WORK/out" "$WORK/logger.log")"
 [ ! -s "$WORK/base64.log" ] || fail "the requirements check ran base64: $(cat "$WORK/base64.log")"
@@ -61,11 +61,15 @@ hits="$(grep -RInE "(^|[;&|(\`\"'[:space:]])base64([[:space:]]+-|[[:space:]]*(\\
   "$ROOT/install.sh" "$ROOT/build.sh" "$ROOT/prokop/Makefile" "$ROOT/luci-app-prokop/Makefile" 2>/dev/null |
   grep -v '/main\.js:' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|#|\*)' || true)"
 [ -z "$hits" ] || fail "something runs the base64 program: $hits"
+if grep -REn '(command|Command::new|quiet|output|execute)\("base64"' "$ROOT/rust/src"; then
+  fail "the Rust core executes an external base64 utility"
+fi
 ok "no backend, LuCI, installer or build code runs base64"
 
 # 3. Neither package nor the installer requires coreutils-base64.
 for file in "$ROOT/prokop/Makefile" "$ROOT/build.sh" "$ROOT/install.sh" \
-  "$ROOT/prokop/files/usr/lib/core/constants.uc"; do
+  "$ROOT/rust/src/router/schema/defaults.rs" "$ROOT/rust/src/router/validation/requirements.rs"; do
+  [ -f "$file" ] || fail "missing dependency source: $file"
   ! grep -Eq 'coreutils-base64|COREUTILS_BASE64' "$file" ||
     fail "$(basename "$file") still requires coreutils-base64"
 done

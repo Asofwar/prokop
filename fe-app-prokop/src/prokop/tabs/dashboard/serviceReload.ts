@@ -1,7 +1,7 @@
 import { failureFromError, failureReason } from '../../helpers/actionReason';
 import { Prokop } from '../../types';
 
-// What a finished UI reload job did (service/ui.uc, UC-061): it ran, init.d
+// What a finished UI reload job did (service/ui, UC-061): it ran, init.d
 // only queued it behind another operation (a list or subscription update, a
 // start), it skipped it because Prokop is stopped, or it failed. A reload
 // refused because another service action runs is "busy"; one not confirmed

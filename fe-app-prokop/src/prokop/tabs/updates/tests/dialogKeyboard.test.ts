@@ -109,7 +109,7 @@ describe('Full removal dialog', () => {
 describe('Prokop version selector', () => {
   it('can be cancelled with Escape while versions load (UC-134)', () => {
     shell.execute.mockReturnValue(new Promise(() => undefined));
-    void showReleaseSelector('1.0.0', vi.fn());
+    void showReleaseSelector('3.0.0-dev.5', vi.fn());
 
     const cancel = escapeTarget(modals[0].content)!;
     expect(text(cancel)).toBe('Cancel');
@@ -119,21 +119,74 @@ describe('Prokop version selector', () => {
 
   it('keeps Close reachable by Escape after a load error (UC-134)', async () => {
     shell.execute.mockResolvedValue({ stdout: '{}', stderr: '', code: 1 });
-    await showReleaseSelector('1.0.0', vi.fn());
+    await showReleaseSelector('3.0.0-dev.5', vi.fn());
 
     expect(text(escapeTarget(modals[0].content))).toBe('Close');
+  });
+
+  it('accepts a 3.x preview and passes only the confirmed tag', async () => {
+    const install = vi.fn();
+    shell.execute.mockResolvedValue({
+      stdout: JSON.stringify({
+        success: true,
+        releases: [
+          { version: '2.37.0' },
+          { version: '3.0.0-dev.6' },
+          { version: '3.0.0-dev.5' },
+          { version: '3.0.0; false' },
+        ],
+      }),
+      code: 0,
+    });
+    await showReleaseSelector('3.0.0-dev.5', install);
+    const options = find(modals[0].content, (n) => n.tag === 'option');
+    expect(options.map((n) => n.attrs.value)).toEqual([
+      '3.0.0-dev.6',
+      '3.0.0-dev.5',
+    ]);
+    const [choose] = find(
+      modals[0].content,
+      (n) => n.tag === 'button' && text(n) === 'Install selected version',
+    );
+    (choose.attrs.click as () => void)();
+    expect(install).not.toHaveBeenCalled();
+    const [confirm] = find(
+      modals[1].content,
+      (n) => n.tag === 'button' && text(n) === 'Install',
+    );
+    (confirm.attrs.click as () => void)();
+    expect(install).toHaveBeenCalledWith('3.0.0-dev.6');
+    expect(install).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the installed release disabled and rejects a legacy-only list', async () => {
+    const install = vi.fn();
+    for (const version of ['3.0.0-dev.5', '2.37.0']) {
+      shell.execute.mockResolvedValue({
+        stdout: JSON.stringify({ success: true, releases: [{ version }] }),
+        code: 0,
+      });
+      await showReleaseSelector('3.0.0-dev.5', install);
+    }
+    const [current] = find(
+      modals[0].content,
+      (n) => n.tag === 'button' && text(n) === 'Install selected version',
+    );
+    expect(current).toHaveProperty('disabled', true);
+    expect(text(escapeTarget(modals[1].content))).toBe('Close');
+    expect(install).not.toHaveBeenCalled();
   });
 
   it('focuses Cancel in the version-change confirmation (UC-133)', async () => {
     shell.execute.mockResolvedValue({
       stdout: JSON.stringify({
         success: true,
-        releases: [{ version: '2.0.0', channel: 'stable' }],
+        releases: [{ version: '3.0.0-dev.10', channel: 'dev' }],
       }),
       stderr: '',
       code: 0,
     });
-    await showReleaseSelector('1.0.0', vi.fn());
+    await showReleaseSelector('3.0.0-dev.5', vi.fn());
     const [install] = find(
       modals[0].content,
       (n) => n.tag === 'button' && text(n) === 'Install selected version',

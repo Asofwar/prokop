@@ -2,8 +2,8 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-PACKAGE_UC="$PROKOP_LIB/service/package.uc"
+export PROKOP_LIB="$ROOT_DIR/rust/src/router"
+PACKAGE_MODULE=service/package
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
@@ -18,7 +18,7 @@ fail() {
 # an ordinary package upgrade.
 
 # init.d under procd accepts the start at once; its detached worker reports
-# the outcome to the waiting postinst (service/initd.uc start-and-wait).
+# the outcome to the waiting postinst (service/initd start-and-wait).
 cat >"$WORK_DIR/init" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$1" >>"${PROKOP_TEST_INIT_LOG:?}"
@@ -53,7 +53,6 @@ run_postinst() {
   : >"$WORK_DIR/init.log"
   printf '1\n' >"$WORK_DIR/was-running"
   PROKOP_INIT="$WORK_DIR/init" \
-  PROKOP_LIB="$PROKOP_LIB" \
   PROKOP_BIN="$WORK_DIR/prokop" \
   PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/run" \
   PROKOP_HISTORY_FILE="$WORK_DIR/history.jsonl" \
@@ -67,7 +66,7 @@ run_postinst() {
   PROKOP_RC_D_DIR="$WORK_DIR/rc.d" \
   PROKOP_TORRSERVER_DIRECT_INIT="$WORK_DIR/missing-torrserver-direct-init" \
   PROKOP_UPGRADE_SING_BOX_WAIT_SECONDS="${1:-15}" \
-    ucode -L "$PROKOP_LIB" "$PACKAGE_UC" postinst
+    "$PROKOP_RUST_CORE" router-v1 "$PACKAGE_MODULE" "$PROKOP_LIB" postinst
 }
 
 # 1. No sing-box left: the restore proceeds immediately.

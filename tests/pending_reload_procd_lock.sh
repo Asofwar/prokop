@@ -10,7 +10,7 @@ set -euo pipefail
 # behind them (observed on OpenWrt 25.12: reload, status and enabled all hung).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 
@@ -65,14 +65,14 @@ handoff() { # name command...
     [ ! -e "$PROKOP_PENDING_RELOAD_FILE" ] || fail "$name: the applied request was retained"
 }
 
-handoff "initd reload-finish" ucode -L "$LIB" "$LIB/service/initd.uc" reload-finish list-content "" 0 "$$"
-handoff "state run-pending-reload" ucode -L "$LIB" "$LIB/service/state.uc" \
+handoff "initd reload-finish" "$PROKOP_RUST_CORE" router-v1 service/initd "$LIB" reload-finish list-content "" 0 "$$"
+handoff "state run-pending-reload" "$PROKOP_RUST_CORE" router-v1 service/state "$LIB" \
     run-pending-reload-if-requested "$PROKOP_PENDING_RELOAD_FILE" "$WORK/init"
 
 # Without an inherited lock the nested init.d takes and releases it itself.
 : >"$WORK/calls"
 printf 'pending\n' >"$PROKOP_PENDING_RELOAD_FILE"
-timeout 20 ucode -L "$LIB" "$LIB/service/state.uc" run-pending-reload-if-requested \
+timeout 20 "$PROKOP_RUST_CORE" router-v1 service/state "$LIB" run-pending-reload-if-requested \
     "$PROKOP_PENDING_RELOAD_FILE" "$WORK/init" >/dev/null 2>&1 || fail "handoff without the service lock failed"
 [ "$(cat "$WORK/calls")" = "own: reload pending" ] || fail "handoff without the service lock: got '$(cat "$WORK/calls")'"
 flock -n "$LOCK" true || fail "the nested init.d left the service lock held"

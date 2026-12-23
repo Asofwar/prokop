@@ -4,7 +4,7 @@ import { parseQueryString } from '../helpers/parseQueryString';
 import { certificatePinsError } from './validateCertificatePins';
 
 // R4: tuic://uuid:password@host:port?... and anytls://password@host:port?...
-// (subscription/parser.uc process_tuic, process_anytls).
+// (subscription/parser process_tuic, process_anytls).
 export function validateTuicAnytlsUrl(url: string): ValidationResult {
   const isTuic = url.startsWith('tuic://');
   const isAnyTls = url.startsWith('anytls://');

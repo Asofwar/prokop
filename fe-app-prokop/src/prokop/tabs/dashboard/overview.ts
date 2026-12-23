@@ -112,7 +112,7 @@ function lastEvent(health: Prokop.HealthStatus | null) {
 // (cron_refresh) is no failed change, also when it is the last event because
 // its start or reload gave way to a stop; a configuration migration by a
 // package upgrade (config_migration) changes nothing in the runtime
-// (diagnostics/health.uc).
+// (diagnostics/health).
 function lastChangeEvent(health: Prokop.HealthStatus | null) {
   const events = (health?.recent_activity || []).filter(
     (event) =>
@@ -122,7 +122,7 @@ function lastChangeEvent(health: Prokop.HealthStatus | null) {
 }
 
 // What the DPI guard that is left means, by what ends it
-// (diagnostics/health.uc recovery.action): it does not go on its own unless
+// (diagnostics/health recovery.action): it does not go on its own unless
 // a change still holds it (UC-019, UC-066).
 function guardWarningText(action: Prokop.HealthStatus['recovery']['action']) {
   switch (action) {
@@ -178,7 +178,7 @@ export function overviewWarning(
     };
   }
   // A kernel-wide setting Prokop changes while it runs; stop puts back
-  // what it changed (diagnostics/health.uc bridge_netfilter; D-19, UC-109).
+  // what it changed (diagnostics/health bridge_netfilter; D-19, UC-109).
   // disabled_by_prokop: a hook still holds the 0 that Prokop wrote.
   if (health.bridge_netfilter?.loaded) {
     return {
@@ -424,7 +424,7 @@ export function overviewRecovery(input: OverviewInput): OverviewRecovery {
 
 // Whatever is left is never "No recovery needed" (UC-021): a DPI guard,
 // named by what ends it (UC-019, UC-066), an unfinished package recovery,
-// or a failed last change (health.uc recovery.pending without a guard: the
+// or a failed last change (health recovery.pending without a guard: the
 // previous configuration was kept, nothing is in progress).
 function recoveryState(health: Prokop.HealthStatus): OverviewRecovery {
   if (health.guard?.active) {

@@ -1,0 +1,33 @@
+[package]
+name = "prokop-core"
+version = "3.0.0"
+edition = "2021"
+publish = false
+
+[features]
+# Native test adapters are omitted from router packages.
+test-fixtures = []
+
+[workspace]
+members = ["libuci", "process"]
+
+[target.'cfg(unix)'.dependencies]
+prokop-process = { path = "process" }
+prokop-uci = { path = "libuci" }
+
+[dependencies]
+base64 = "0.22"
+flate2 = "1"
+regex-lite = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+signal-hook = { version = "0.4", default-features = false }

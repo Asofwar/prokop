@@ -8,7 +8,7 @@ set -euo pipefail
 # as before.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK:?}"' EXIT HUP INT TERM
 
@@ -40,7 +40,7 @@ JSON
 validate() {
   : >"$WORK/logger.log"
   PATH="$WORK/bin:$PATH" LOGGER_LOG="$WORK/logger.log" PROKOP_LIB="$LIB" \
-    ucode -L "$LIB" "$LIB/config/validator.uc" validate-runtime-fixture "$WORK/$1.json" '{}' >"$WORK/$1.out" 2>&1
+    "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" validate-runtime-fixture "$WORK/$1.json" '{}' >"$WORK/$1.out" 2>&1
 }
 
 for key in source_ip_cidr excluded_source_ip_cidr fully_routed_ips; do
@@ -81,7 +81,7 @@ requirements() {
   PATH="$WORK/bin:$PATH" LOGGER_LOG="$WORK/logger.log" STUB_SING_BOX_VERSION="$2" \
     PROKOP_UCI_STATE_FILE="$WORK/$1.state" PROKOP_UCI_LOG_FILE="$WORK/uci.log" \
     PROKOP_RUNTIME_STATE_DIR="$WORK/run" TMPDIR="$WORK/tmp" \
-    ucode -L "$LIB" "$LIB/config/validator.uc" check-requirements >/dev/null 2>&1 || true
+    "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" check-requirements >/dev/null 2>&1 || true
 }
 MESSAGE="Rule 'tv' selects devices by MAC address, which needs sing-box 1.14 or later (installed: 1.13.5)"
 requirements mac 1.13.5

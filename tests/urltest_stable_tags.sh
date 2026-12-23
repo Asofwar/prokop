@@ -11,9 +11,9 @@ set -eo pipefail
 # tag then no longer depends on the position of the section.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-MIGRATION="$PROKOP_LIB/config/migration.uc"
-GENERATOR="$PROKOP_LIB/singbox/generator.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+MIGRATION=config/migration
+GENERATOR=singbox/generator
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
@@ -23,7 +23,7 @@ fail() {
 }
 
 migrate_fixture() {
-  PROKOP_CONFIG_NAME=prokop ucode -L "$PROKOP_LIB" "$MIGRATION" migrate-fixture "$1" >"$2"
+  PROKOP_CONFIG_NAME=prokop "$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate-fixture "$1" >"$2"
 }
 
 # 1. The fixture migration names anonymous groups and moves their overrides.
@@ -133,7 +133,7 @@ TMP_SUBSCRIPTION_FOLDER="$WORK_DIR/tmp-subscriptions" \
 PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/runtime" \
 PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK_DIR/persistent-cache" \
 PROKOP_INTERNAL_CONFIG_TRIGGER_GUARD="$WORK_DIR/internal-config-change" \
-  ucode -L "$PROKOP_LIB" "$MIGRATION" migrate
+  "$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate
 grep -q 'cfg022898' "$WORK_DIR/runtime.state" && {
   cat "$WORK_DIR/runtime.state" >&2
   fail "the runtime migration must rename the anonymous URLTest section"
@@ -168,7 +168,7 @@ TMP_SUBSCRIPTION_FOLDER="$WORK_DIR/tmp-subscriptions" \
 PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/runtime" \
 PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK_DIR/persistent-cache" \
 PROKOP_INTERNAL_CONFIG_TRIGGER_GUARD="$WORK_DIR/internal-config-change" \
-  ucode -L "$PROKOP_LIB" "$MIGRATION" migrate
+  "$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate
 if ! grep -Fxq 'prokop.ut_022898_2=urltest' "$WORK_DIR/taken.state" ||
   ! grep -Fxq 'prokop.ut_022898=priority_group' "$WORK_DIR/taken.state" ||
   ! grep -Fxq 'prokop.cfg032898.tag=main-urltest-ut_022898_2-out' "$WORK_DIR/taken.state"; then
@@ -191,7 +191,7 @@ TMP_SUBSCRIPTION_FOLDER="$WORK_DIR/tmp-subscriptions" \
 PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/runtime" \
 PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK_DIR/persistent-cache" \
 PROKOP_INTERNAL_CONFIG_TRIGGER_GUARD="$WORK_DIR/internal-config-change" \
-  ucode -L "$PROKOP_LIB" "$MIGRATION" migrate-podkop
+  "$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate-podkop
 if ! grep -Fxq 'prokop.ut_000001=urltest' "$WORK_DIR/podkop.state" ||
   ! grep -Fxq 'prokop.ut_000001.section=legacy' "$WORK_DIR/podkop.state" ||
   grep -Eq '^prokop\.cfg[0-9a-f]+=urltest$' "$WORK_DIR/podkop.state"; then
@@ -248,7 +248,7 @@ JSON
 urltest_tags() {
   local output="$WORK_DIR/$2.config.json"
   mkdir -p "$output.section-cache"
-  ucode -L "$PROKOP_LIB" "$GENERATOR" generate-config-fixture "$1" "$output" "127.0.0.1"
+  "$PROKOP_RUST_CORE" router-v1 "$GENERATOR" "$PROKOP_LIB" generate-config-fixture "$1" "$output" "127.0.0.1"
   node -e '
 const cfg = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
 const selector = cfg.outbounds.find((outbound) => outbound.tag === "proxy-out");

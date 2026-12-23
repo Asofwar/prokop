@@ -7,7 +7,9 @@
 # stays while dnsmasq still reads it; .pre-forkop-mirror handling is unchanged.
 set -eu
 REPO="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
-SCRIPT="$REPO/prokop/files/usr/lib/full-uninstall.sh"
+CORE=$(realpath "${PROKOP_RUST_CORE:-$REPO/rust/target/release/prokop-core}")
+# shellcheck source=tests/helpers/wait.sh
+. "$REPO/tests/helpers/wait.sh"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -31,8 +33,7 @@ fixture() {
         "$ROOT/www/luci-static/resources/view/forkop" "$ROOT/usr/share/luci/menu.d" "$ROOT/usr/share/rpcd/acl.d" \
         "$ROOT/etc/uci-defaults" "$ROOT/usr/lib/lua/luci/i18n" "$ROOT/usr/share/nftables.d/ruleset-post" \
         "$ROOT/lib/upgrade/keep.d" "$ROOT/tmp/forkop-killswitch" "$ROOT/var/run/forkop" "$ROOT/etc/crontabs" \
-        "$ROOT/etc/iproute2" "$ROOT/tables" "$ROOT/var/run/prokop/full-uninstall.lock" \
-        "$ROOT/var/run/prokop/component-action.lock"
+        "$ROOT/etc/iproute2" "$ROOT/tables" "$ROOT/var/run/prokop"
     printf 'original vendor repositories\n' >"$ROOT/etc/opkg/distfeeds.conf.pre-forkop-mirror"
     printf 'https://mirror.51343.ru/openwrt/releases/test\n' >"$ROOT/etc/opkg/distfeeds.conf"
     printf 'unrelated backup\n' >"$ROOT/etc/config/firewall.pre-forkop-mirror"
@@ -61,7 +62,7 @@ SH
     ln -s ../init.d/other "$ROOT/etc/rc.d/S10myforkop"
     : >"$ROOT/etc/config/forkop"; : >"$ROOT/etc/config/forkop-opkg"; : >"$ROOT/etc/config/forkop.apk-new"
     : >"$ROOT/etc/config/forkopx"
-    : >"$ROOT/usr/libexec/forkop-ro"; : >"$ROOT/usr/lib/forkop/core/constants.uc"
+    : >"$ROOT/usr/libexec/forkop-ro"; : >"$ROOT/usr/lib/forkop/core/stale-backend"
     : >"$ROOT/usr/share/luci/menu.d/luci-app-forkop.json"; : >"$ROOT/usr/share/rpcd/acl.d/luci-app-forkop.json"
     : >"$ROOT/etc/uci-defaults/50_luci-forkop"; : >"$ROOT/usr/lib/lua/luci/i18n/forkop.ru.lmo"
     : >"$ROOT/usr/lib/lua/luci/i18n/other.ru.lmo"
@@ -76,7 +77,7 @@ SH
         '0 4 * * * /usr/bin/backup' '0 3 * * * /usr/bin/forkop autotune_if_due # forkop-autotune' >"$ROOT/etc/crontabs/root"
     printf '%s\n' '100 main' '105 forkop' '200 custom' >"$ROOT/etc/iproute2/rt_tables"
     for table in ForkopTable ForkopKillswitch ForkopTorrServerDirect; do : >"$ROOT/tables/$table"; done
-    printf '/etc/forkop/killswitch/dnsmasq.servers\n' >"$ROOT/serversfile"
+    printf "config dnsmasq\n\toption serversfile '/etc/forkop/killswitch/dnsmasq.servers'\n" >"$ROOT/etc/config/dhcp"
     cat >"$ROOT/bin/opkg" <<'SH'
 #!/bin/sh
 case "$1" in
@@ -98,29 +99,21 @@ case "$1 $2 $3" in
 esac
 exit 0
 SH
-    cat >"$ROOT/bin/uci" <<'SH'
-#!/bin/sh
-printf 'uci %s\n' "$*" >>"$PROKOP_UNINSTALL_ROOT/calls"
-[ "$1" != -q ] || shift
-case "$1 $2" in
- "get dhcp.@dnsmasq[0].serversfile") [ -s "$PROKOP_UNINSTALL_ROOT/serversfile" ] && cat "$PROKOP_UNINSTALL_ROOT/serversfile";;
- "delete dhcp.@dnsmasq[0].serversfile") [ -z "${FAIL_UCI_DELETE:-}" ] || exit 1; : >"$PROKOP_UNINSTALL_ROOT/serversfile";;
- "get prokop.settings.mirror_base_url") exit 1;;
-esac
-exit 0
-SH
     printf '#!/bin/sh\nprintf "ubus %%s\\n" "$*" >>"$PROKOP_UNINSTALL_ROOT/calls"\n' >"$ROOT/bin/ubus"
     # The delayed status cleanup must not outlive the test.
     printf '#!/bin/sh\nexit 1\n' >"$ROOT/bin/sleep"
     chmod +x "$ROOT/bin/"*
 }
 
+settled() {
+    grep -Eq '"state":"(complete|failed)"' "$ROOT"/www/prokop-uninstall.*.json
+}
 run_worker() {
-    mkdir -p "$ROOT/job"
     PROKOP_UNINSTALL_ROOT="$ROOT" PROKOP_UNINSTALL_LIVE=1 PROKOP_MIRROR_BASE_URL=https://mirror.51343.ru \
-        PATH="$ROOT/bin:$PATH" sh "$SCRIPT" worker "$ROOT/job" "$ROOT/www/state.json" >"$ROOT/output" 2>&1 ||
-        fail "removal failed"
-    grep -Fq '"state":"complete"' "$ROOT/www/state.json" || fail "removal did not complete"
+        PATH="$ROOT/bin:$PATH" "$CORE" cli full_uninstall >"$ROOT/response"
+    wait_until 15 settled || fail "worker timed out"
+    cat "$ROOT"/tmp/prokop-uninstall.*/output.log >"$ROOT/output"
+    grep -Fq "\"state\":\"${1:-complete}\"" "$ROOT"/www/prokop-uninstall.*.json || fail "unexpected removal status"
 }
 
 line_of() {
@@ -147,7 +140,7 @@ done
 for service in forkop forkop-killswitch forkop-torrserver-direct; do
     grep -Fq "ubus call service delete {\"name\":\"$service\"}" "$ROOT/calls" || fail "procd service $service must be deleted"
 done
-grep -Fqx 'uci -q delete dhcp.@dnsmasq[0].serversfile' "$ROOT/calls" || fail "dnsmasq must leave the old servers file"
+! grep -Fq serversfile "$ROOT/etc/config/dhcp" || fail "dnsmasq reference survived"
 grep -Fqx 'dnsmasq restart' "$ROOT/calls" || fail "dnsmasq must be restarted"
 grep -Fqx 'cron reload' "$ROOT/calls" || fail "cron must reload the cleaned crontab"
 # Paths, by explicit names only.
@@ -173,14 +166,12 @@ done
 # dnsmasq keeps reading the old servers file (its UCI change failed): the old
 # kill-switch state directory stays, everything else of the old product goes.
 fixture kept
-FAIL_UCI_DELETE=1
-export FAIL_UCI_DELETE
-run_worker
-unset FAIL_UCI_DELETE
+printf "config dnsmasq\noption broken 'unclosed\n" >"$ROOT/etc/config/dhcp"
+run_worker failed
 grep -Fqx 'server=/example.com/' "$ROOT/etc/forkop/killswitch/dnsmasq.servers" ||
     fail "the servers file dnsmasq still reads must stay"
 [ ! -e "$ROOT/etc/forkop/subscription-cache" ] || fail "the rest of the old state directory must go"
 grep -Fq 'dnsmasq still uses /etc/forkop/killswitch/dnsmasq.servers' "$ROOT/output" || fail "the kept directory must be reported"
 
-grep -Fq '# Legacy Forkop names' "$SCRIPT" || fail "the legacy names must be one marked block"
+
 printf 'prokop_from_forkop_runtime_uninstall: PASS\n'

@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# nft/apply.uc caches the prepared elements of a rule-set subnet import in
+# nft/apply caches the prepared elements of a rule-set subnet import in
 # tmpfs, keyed by the rule set's content and the rule's port filter: a second
 # import of the same rule set (a reload, the final apply of a list update)
 # adds the same elements without preparing them again. A changed rule set or
 # port filter is prepared anew, and a damaged cache entry is never used.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -35,7 +35,7 @@ cat >"$WORK/rules.json" <<'JSON'
 JSON
 import() { # section json log
   NFT_LOG="$3"; : >"$NFT_LOG"
-  ucode -L "$LIB" "$LIB/nft/apply.uc" nft-add-json-ruleset-subnets-for-section-fixture "$WORK/fixture.json" "$1" "$2" \
+  "$PROKOP_RUST_CORE" router-v1 nft/apply "$LIB" nft-add-json-ruleset-subnets-for-section-fixture "$WORK/fixture.json" "$1" "$2" \
     "Rule set test" T s4 p4 "$WORK/u" "$WORK/s" 5000 s6 p6
 }
 entries() { find "$WORK/cache" -name '*.json' 2>/dev/null | wc -l; }

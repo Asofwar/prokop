@@ -5,6 +5,8 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - 'rust/**'
+      - 'RELEASE_VERSION'
       - 'prokop/files/**'
       - 'prokop/Makefile'
       - 'build.sh'
@@ -20,6 +22,8 @@ on:
     branches:
       - main
     paths:
+      - 'rust/**'
+      - 'RELEASE_VERSION'
       - 'prokop/files/**'
       - 'prokop/Makefile'
       - 'build.sh'
@@ -44,27 +48,59 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  ucode:
-    name: ucode syntax
+  core:
+    name: Rust core and native CLI
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-
+    timeout-minutes: 45
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v5.0.0
-
-      - name: Set up ucode
-        uses: ./.github/actions/setup-ucode
+      - uses: actions/checkout@v5.0.0
+      - uses: actions/setup-node@v5.0.0
         with:
-          save-cache: 'true'
-
-      - name: Check ucode syntax
-        shell: bash
+          node-version: '22'
+      - name: Check the Rust workspace
+        working-directory: rust
         run: |
-          find prokop/files/usr/lib -name '*.uc' -print0 | xargs -0 -n1 ucode -c -o /dev/null
-          find prokop/files/usr/lib -name '*.uc' -print0 | xargs -0 -n1 ucode -S -c -o /dev/null
+          bash prepare-uci.sh --host-only
+          cargo fmt --all --check
+          cargo clippy --workspace --locked --all-features --all-targets -- -D warnings
+          cargo test --workspace --locked --all-features --all-targets
+          cargo test --workspace --locked --all-targets
+          shellcheck -x -P .. cross.sh package.sh versions.sh prepare-uci.sh tests/*.sh tests/openwrt/*.sh tests/openwrt/rc.local benchmarks/*.sh
+          shellcheck -s sh openwrt/{pre-deinstall,pre-upgrade,postinst,prerm}
+      - name: Build production binaries and separate test tools
+        working-directory: rust
+        run: |
+          bash cross.sh --install-targets
+          cargo build --locked --features test-fixtures
+          mkdir -p target/test-tools
+          cp target/debug/prokop-core target/libuci/bin/uci target/test-tools/
+      - name: Exercise the production CLI and test failure paths
+        run: |
+          export PATH="$PWD/rust/target/libuci/bin:$PATH"
+          native="$PWD/rust/target/x86_64-unknown-linux-musl/release/prokop-core"
+          command -v strace >/dev/null || (sudo apt-get update && sudo apt-get install -y strace)
+          for file in rust/tests/*.sh; do
+            case "$file" in
+              */benchmark.sh|*/bootstrap.sh) continue ;;
+              */router_autotune.sh|*/router_diagnostics.sh) bash "$file" "$PWD/rust/target/test-tools/prokop-core" ;;
+              *) bash "$file" "$native" ;;
+            esac
+          done
+      - uses: actions/upload-artifact@v4.6.2
+        with:
+          name: prokop-test-tools
+          path: rust/target/test-tools/*
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4.6.2
+        with:
+          name: prokop-core-linux-musl
+          path: rust/target/*-unknown-linux-musl*/release/prokop-core
+          if-no-files-found: error
+          retention-days: 5
 
   tests:
+    needs: core
     # Shards are split by expected duration (.github/scripts); the matrix
     # length is the shard count, so growing it needs no other change.
     name: Backend tests ${{ matrix.shard }}/${{ strategy.job-total }}
@@ -81,14 +117,17 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up ucode
-        uses: ./.github/actions/setup-ucode
-
       # Several tests evaluate LuCI views in node and need its navigator global (Node >= 21).
       - name: Setup Node.js
         uses: actions/setup-node@v5.0.0
         with:
           node-version: '22'
+
+      - name: Download the test worker
+        uses: actions/download-artifact@v8.0.1
+        with:
+          name: prokop-test-tools
+          path: ${{ runner.temp }}/prokop-test-tools
 
       - name: Run backend tests
         shell: bash
@@ -96,7 +135,20 @@ jobs:
           SHARD_INDEX: ${{ strategy.job-index }}
           SHARD_TOTAL: ${{ strategy.job-total }}
         run: |
+          tools="$RUNNER_TEMP/prokop-test-tools"
+          chmod +x "$tools/uci" "$tools/prokop-core"
+          export PATH="$tools:$PATH" PROKOP_RUST_CORE="$tools/prokop-core"
+          if ! command -v uv >/dev/null; then
+            python3 -m pip install --only-binary=:all: --target "$tools/python" 'uv==0.12.18'
+            export PATH="$tools/python/bin:$PATH"
+          fi
+          if ! command -v rg >/dev/null || ! python3 -c 'import yaml'; then
+            sudo apt-get update
+            sudo apt-get install -y ripgrep python3-yaml
+          fi
           node --version
+          uv --version
+          "$PROKOP_RUST_CORE" plain-v1 domains 1 /dev/null
           mapfile -t tests < <(python3 .github/scripts/backend_test_shards.py plan \
             --total "$SHARD_TOTAL" --index "$SHARD_INDEX")
           (( ${#tests[@]} > 0 )) || { echo "::error::Shard $SHARD_INDEX has no tests"; exit 1; }
@@ -107,7 +159,7 @@ jobs:
           failed=0
           for test_file in "${tests[@]}"; do
             started="$EPOCHREALTIME"
-            if output="$(bash "$test_file" 2>&1)"; then
+            if output="$(timeout -k 10 900 bash "$test_file" 2>&1)"; then
               status=pass
             else
               status=fail
@@ -144,13 +196,13 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
 
-  # The one check branch rules need: it passes only when the syntax check and
+  # The one check branch rules need: it passes only when the native build and
   # every shard passed and the shards together ran each tests/*.sh once.
   backend-checks:
     name: Backend Runtime Checks
     if: always()
     needs:
-      - ucode
+      - core
       - tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -175,12 +227,12 @@ jobs:
         shell: bash
         run: python3 .github/scripts/backend_test_shards.py verify "$RUNNER_TEMP/backend-test-results"
 
-      - name: Require the syntax check and all shards
+      - name: Require the native build and all shards
         if: always()
         shell: bash
         env:
-          UCODE_RESULT: ${{ needs.ucode.result }}
+          CORE_RESULT: ${{ needs.core.result }}
           TESTS_RESULT: ${{ needs.tests.result }}
         run: |
-          printf 'ucode syntax: %s\nbackend tests: %s\n' "$UCODE_RESULT" "$TESTS_RESULT"
-          [[ "$UCODE_RESULT" == success && "$TESTS_RESULT" == success ]]
+          printf 'Rust workspace: %s\nbackend tests: %s\n' "$CORE_RESULT" "$TESTS_RESULT"
+          [[ "$CORE_RESULT" == success && "$TESTS_RESULT" == success ]]

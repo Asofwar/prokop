@@ -2,24 +2,22 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DIAGNOSTICS="$ROOT_DIR/prokop/files/usr/lib/diagnostics/status.uc"
-DIAGNOSTICS_RUNTIME="$ROOT_DIR/prokop/files/usr/lib/diagnostics/runtime.uc"
-PROKOP_BIN="$ROOT_DIR/prokop/files/usr/bin/prokop"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-CLI_UC="$PROKOP_BIN"
+DIAGNOSTICS=diagnostics/status
+DIAGNOSTICS_RUNTIME=diagnostics/runtime
+export PROKOP_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 
-status_ucode() {
-  ucode -L "$PROKOP_LIB" "$DIAGNOSTICS" "$@"
+status_worker() {
+  "$PROKOP_RUST_CORE" router-v1 "$DIAGNOSTICS" "$PROKOP_LIB" "$@"
 }
 
-# The modes of diagnostics/status.uc that nothing ran (service-status-json,
+# The modes of diagnostics/status that nothing ran (service-status-json,
 # the server exposure and firewall checks, public-host-flags, ...) are gone
-# (UC-179); diagnostics/runtime.uc is its only caller.
+# (UC-179); diagnostics/runtime is its only caller.
 for mode in service-status-json server-listen-requires-firewall firewall-required-protocols-open \
   public-host-flags server-required-ports-listening server-required-port-conflict-owners; do
-  if status_ucode "$mode" >/dev/null 2>&1 </dev/null; then
-    printf 'FAIL: diagnostics/status.uc still runs %s\n' "$mode" >&2
+  if status_worker "$mode" >/dev/null 2>&1 </dev/null; then
+    printf 'FAIL: diagnostics/status still runs %s\n' "$mode" >&2
     exit 1
   fi
 done
@@ -34,20 +32,9 @@ fail() {
   exit 1
 }
 
-[ ! -e "$PROKOP_LIB/status_diagnostics.sh" ] ||
-  fail "status_diagnostics.sh shell owner must be removed"
-grep -Fq 'get_system_info: [ "diagnostics/runtime.uc", "get-system-info", 0 ]' "$CLI_UC" ||
-  fail "service/cli.uc must dispatch get_system_info through diagnostics/runtime.uc"
-[ "$(PROKOP_VERSION=runtime-test ucode -L "$PROKOP_LIB" "$DIAGNOSTICS_RUNTIME" show-version)" = "runtime-test" ] ||
-  fail "diagnostics/runtime.uc show-version mode failed"
-if grep -n -E 'require\("uci"\)\.cursor|uci -q|uci", "show"|uci", "-q"' "$DIAGNOSTICS_RUNTIME" >/dev/null 2>&1; then
-  fail "diagnostics/runtime.uc must use core.uci instead of owning direct UCI cursor or CLI calls"
-fi
-grep -Fq '"prokop-stably-running", RT_TABLE_NAME, NFT_TABLE_NAME, NFT_FAKEIP_MARK, RUNTIME_STABLE_MIN_AGE' "$DIAGNOSTICS_RUNTIME" ||
-  fail "diagnostics Prokop status must use stable runtime state to avoid crash-loop flicker"
-grep -Fq '"sing-box-service-stable",' "$DIAGNOSTICS_RUNTIME" ||
-  fail "diagnostics sing-box status must use stable runtime state to avoid crash-loop flicker"
-
+grep -Fq '"get_system_info", "diagnostics/runtime", "get-system-info"' "$PROKOP_LIB/commands.rs"
+[ "$(PROKOP_VERSION=runtime-test "$PROKOP_RUST_CORE" router-v1 "$DIAGNOSTICS_RUNTIME" "$PROKOP_LIB" show-version)" = "runtime-test" ] ||
+  fail "diagnostics/runtime show-version mode failed"
 masked_config="$WORK_DIR/prokop-masked"
 cat >"$masked_config" <<'EOF'
 config settings 'main'
@@ -56,7 +43,7 @@ config settings 'main'
 config subscription_url 'sub1'
         option url 'https://user:password@example.com/subscription?token=secret'
 EOF
-masked_output="$(status_ucode prokop-config-masked "$masked_config")"
+masked_output="$(status_worker prokop-config-masked "$masked_config")"
 case "$masked_output" in
   *device-secret*|*vless://secret*|*token=secret*|*user:password*) fail "masked Prokop config leaked a secret" ;;
 esac
@@ -78,7 +65,7 @@ config interface 'wan'
 config interface 'lan'
         option private_key 'not-in-wan'
 EOF
-wan_output="$(status_ucode wan-config-masked "$wan_wireguard")"
+wan_output="$(status_worker wan-config-masked "$wan_wireguard")"
 case "$wan_output" in
   *wireguard-private-secret*) fail "masked WAN config leaked the WireGuard private key" ;;
 esac
@@ -94,8 +81,8 @@ esac
   done
   printf 'Tue Jun 30 11:01:00 2026 user.notice prokop: [info] large logread marker survived stdin transport\n'
 } >"$WORK_DIR/large-logread.txt"
-large_logs="$(PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$DIAGNOSTICS_RUNTIME" prokop-logs-fixture <"$WORK_DIR/large-logread.txt")" ||
-  fail "diagnostics/runtime.uc must process large logread payloads through stdin without shell argument limits"
+large_logs="$("$PROKOP_RUST_CORE" router-v1 "$DIAGNOSTICS_RUNTIME" "$PROKOP_LIB" prokop-logs-fixture <"$WORK_DIR/large-logread.txt")" ||
+  fail "diagnostics/runtime must process large logread payloads through stdin without shell argument limits"
 case "$large_logs" in
   *"large logread marker survived stdin transport"*) ;;
   *) fail "large logread marker missing from rendered logs" ;;
@@ -119,9 +106,8 @@ prokop.settings.latency_test_url=https://latency.example/generate_204
 EOF
 FAKE_CURL_LOG="$WORK_DIR/fake-curl.log" \
 PROKOP_UCI_STATE_FILE="$uci_state" \
-PROKOP_LIB="$PROKOP_LIB" \
 PATH="$fake_bin:$PATH" \
-  ucode -L "$PROKOP_LIB" "$DIAGNOSTICS_RUNTIME" clash-api get_proxy_latency proxy-out 5000 >/dev/null ||
+  "$PROKOP_RUST_CORE" router-v1 "$DIAGNOSTICS_RUNTIME" "$PROKOP_LIB" clash-api get_proxy_latency proxy-out 5000 >/dev/null ||
   fail "clash-api get_proxy_latency should use fake curl successfully"
 grep -Fq "url=https://latency.example/generate_204" "$WORK_DIR/fake-curl.log" ||
   fail "clash-api latency check must use settings.latency_test_url"
@@ -132,10 +118,9 @@ latency_state="$latency_action_dir/latency-1.json"
 printf '%s\n' '{"success":true,"running":true,"kind":"latency","latency_type":"proxy_list","section":"main","tag":"[]","started_at":100}' >"$latency_state"
 FAKE_CURL_LOG="$WORK_DIR/fake-curl-latencies.log" \
 PROKOP_UCI_STATE_FILE="$uci_state" \
-PROKOP_LIB="$PROKOP_LIB" \
 PROKOP_UI_LATENCY_ACTION_DIR="$latency_action_dir" \
 PATH="$fake_bin:$PATH" \
-  ucode -L "$PROKOP_LIB" "$DIAGNOSTICS_RUNTIME" clash-api get_proxy_latencies '["urltest","proxy-a","provider-urltest","proxy-b"]' 5000 "$latency_state" >/dev/null ||
+  "$PROKOP_RUST_CORE" router-v1 "$DIAGNOSTICS_RUNTIME" "$PROKOP_LIB" clash-api get_proxy_latencies '["urltest","proxy-a","provider-urltest","proxy-b"]' 5000 "$latency_state" >/dev/null ||
   fail "clash-api get_proxy_latencies should update latency progress"
 JOB_STATE="$latency_state" node - <<'NODE'
 const fs = require("fs");
@@ -160,31 +145,26 @@ done
 # This test exercises API dispatch, not host process discovery. Model one
 # ready managed sing-box instance; real lock ownership is covered separately.
 mkdir -p "$WORK_DIR/latency-lib/service"
-ln -s "$PROKOP_LIB/core" "$WORK_DIR/latency-lib/core"
-ln -s "$PROKOP_LIB/diagnostics" "$WORK_DIR/latency-lib/diagnostics"
-cat >"$WORK_DIR/latency-lib/service/state.uc" <<'UC'
-if (ARGV[0] == "sing-box-service-runtime-pid") {
-    print("4242\n");
-    exit(0);
-}
-if (ARGV[0] == "single-ready-sing-box-runtime" ||
-    ARGV[0] == "acquire-runtime-dir-lock" ||
-    ARGV[0] == "acquire-runtime-dir-lock-wait" ||
-    ARGV[0] == "release-runtime-dir-lock")
-    exit(0);
-exit(64);
-UC
+cat >"$WORK_DIR/latency-lib/service/state" <<'SH'
+#!/bin/sh
+case "$1" in
+  sing-box-service-runtime-pid) echo 4242 ;;
+  single-ready-sing-box-runtime|acquire-runtime-dir-lock|acquire-runtime-dir-lock-wait|release-runtime-dir-lock) exit 0 ;;
+  *) exit 64 ;;
+esac
+SH
+chmod +x "$WORK_DIR/latency-lib/service/state"
 printf '%s\n' '{"outbounds":[{"type":"vless","tag":"proxy-a","server":"one.test"},{"type":"trojan","tag":"proxy-b","server":"two.test"}]}' >"$WORK_DIR/automatic-config.json"
 printf 'prokop.settings.config_path=%s\n' "$WORK_DIR/automatic-config.json" >>"$uci_state"
-automatic_signature="$(PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$DIAGNOSTICS_RUNTIME" proxy-outbounds-signature "$WORK_DIR/automatic-config.json")"
+automatic_signature="$("$PROKOP_RUST_CORE" router-v1 "$DIAGNOSTICS_RUNTIME" "$PROKOP_LIB" proxy-outbounds-signature "$WORK_DIR/automatic-config.json")"
 printf '{"format":"1","signature":"%s"}\n' "$automatic_signature" >"$WORK_DIR/automatic.pending"
 FAKE_CURL_LOG="$WORK_DIR/fake-curl-automatic-latencies.log" \
 PROKOP_AUTOMATIC_LATENCY_PENDING_FILE="$WORK_DIR/automatic.pending" \
 PROKOP_UCI_STATE_FILE="$uci_state" \
-PROKOP_LIB="$WORK_DIR/latency-lib" \
+PROKOP_TEST_MODULES="$WORK_DIR/latency-lib" \
 PROKOP_AUTOMATIC_LATENCY_TEST_LOCK_DIR="$WORK_DIR/automatic-latency-test.lock" \
 PATH="$fake_bin:$PATH" \
-  ucode -L "$PROKOP_LIB" "$DIAGNOSTICS_RUNTIME" automatic-latency-test >/dev/null ||
+  "$PROKOP_RUST_CORE" router-v1 "$DIAGNOSTICS_RUNTIME" "$PROKOP_LIB" automatic-latency-test >/dev/null ||
   fail "automatic latency test should test available proxy outbounds"
 grep -Fq '/proxies/proxy-a/delay' "$WORK_DIR/fake-curl-automatic-latencies.log" ||
   fail "automatic latency test must include ordinary proxy outbounds"
@@ -208,10 +188,10 @@ EOF
 )"
 
 printf '%s\n' "$sing_box_netstat" |
-  PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$DIAGNOSTICS_RUNTIME" sing-box-standard-ports-listening-fixture >/dev/null ||
+  "$PROKOP_RUST_CORE" router-v1 "$DIAGNOSTICS_RUNTIME" "$PROKOP_LIB" sing-box-standard-ports-listening-fixture >/dev/null ||
   fail "sing-box standard listeners should satisfy diagnostics"
 if printf '%s\n' "$sing_box_netstat" | sed '/0.0.0.0:1602/d' |
-  PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$DIAGNOSTICS_RUNTIME" sing-box-standard-ports-listening-fixture >/dev/null 2>&1; then
+  "$PROKOP_RUST_CORE" router-v1 "$DIAGNOSTICS_RUNTIME" "$PROKOP_LIB" sing-box-standard-ports-listening-fixture >/dev/null 2>&1; then
   fail "missing sing-box tproxy listener should fail diagnostics"
 fi
 

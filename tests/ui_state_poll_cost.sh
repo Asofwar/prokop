@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The UI state poll (service/ui.uc get-ui-state, every second while a Prokop
-# page is open) and the Clash API requests (diagnostics/runtime.uc
+# The UI state poll (service/ui get-ui-state, every second while a Prokop
+# page is open) and the Clash API requests (diagnostics/runtime
 # clash-api, every few seconds from the Priority worker and the dashboard)
 # keep their answers byte for byte, at a bounded cost (UC-146..UC-149):
 #
@@ -16,13 +16,13 @@ set -euo pipefail
 # - the read-only listen-address query does not write to syslog, even with
 #   service_listen_address set (UC-149).
 #
-# ui.uc, state.uc, diagnostics/runtime.uc and singbox/runtime.uc are real; a
+# ui, state, diagnostics/runtime and singbox/runtime are real; a
 # copied sleep plays the procd-owned sing-box, and ubus, nft, ip, netstat,
-# curl, apk, opkg and logger are stubs that log their calls. ucode, readlink
+# curl, apk, opkg and logger are stubs that log their calls. Rust, readlink
 # and mktemp are logged and run for real.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 
 # The scan counts every sing-box executable in /proc, and other tests run
 # sing-box doubles of their own: run in a private PID namespace where one is
@@ -37,7 +37,6 @@ fi
 
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
-UCODE_BIN="$(command -v ucode)"
 READLINK_BIN="$(command -v readlink)"
 MKTEMP_BIN="$(command -v mktemp)"
 WORK_DIR="$("$MKTEMP_BIN" -d)"
@@ -69,7 +68,8 @@ logged_stub() { # logged_stub <name> <body>
   printf '#!/bin/sh\nprintf "%%s\\n" "%s $*" >>"%s"\n%s\n' "$1" "$CALLS" "$2" >"$BIN/$1"
   chmod +x "$BIN/$1"
 }
-logged_stub ucode "exec '$UCODE_BIN' \"\$@\""
+logged_stub peer "exec '$PROKOP_RUST_CORE' \"\$@\""
+export PROKOP_TEST_DRIVER="$BIN/peer"
 logged_stub readlink "exec '$READLINK_BIN' \"\$@\""
 logged_stub mktemp "exec '$MKTEMP_BIN' \"\$@\""
 logged_stub ubus '[ "$1 $2 $3" = "call service list" ] || exit 1
@@ -147,7 +147,7 @@ calls() { # calls <tool>: how many times the tool ran since the log was cleared
 # to be a number and left out of the comparison.
 ui_state() {
   : >"$CALLS"
-  "$UCODE_BIN" -L "$LIB" "$LIB/service/ui.uc" get-ui-state >"$WORK_DIR/ui-state.out"
+  "$PROKOP_RUST_CORE" router-v1 "service/ui" "$LIB" get-ui-state >"$WORK_DIR/ui-state.out"
   grep -Eq ', "now": [0-9]+ }$' "$WORK_DIR/ui-state.out" || {
     printf 'FAIL: get-ui-state does not carry the router clock: %s\n' "$(cat "$WORK_DIR/ui-state.out")" >&2
     return 1
@@ -155,12 +155,10 @@ ui_state() {
   sed -E 's/, "now": [0-9]+ }$/ }/' "$WORK_DIR/ui-state.out"
 }
 
-# The runtime counts as stably running once sing-box is 2 seconds old.
-for _ in $(seq 1 50); do
-  age="$(ps -o etimes= -p "$SING_BOX_PID" 2>/dev/null | tr -d ' ')"
-  [ "${age:-0}" -ge 3 ] && break
-  sleep 0.2
-done
+# A virtualized ps can report an underflowed age for a newborn process.
+# Wait for the same bounded readiness check as start before counting calls.
+"$PROKOP_RUST_CORE" router-v1 service/state "$LIB" wait-prokop-stable-start \
+  prokop ProkopTable "$NFT_FAKEIP_MARK" 2 8 || fail "sing-box did not become ready"
 
 # 1. The UI state of a running Prokop, byte for byte.
 expected='{ "service": { "prokop": { "running": 1, "enabled": 0, "status": "running but disabled", "dns_configured": 0, "dns_complete": 0, "dhcp_user_managed": 0, "stopped_by_user": 0, "not_started": 0, "restart_blocked": 0, "stop_available": 1 }, "sing_box": { "running": 1, "enabled": 0, "status": "running but disabled" } }, "capabilities": { "sing_box_extended": 1, "sing_box_tiny": 0, "sing_box_compressed": 0, "sing_box_tailscale": 1, "sing_box_package": "sing-box-extended", "zapret_installed": 0, "zapret2_installed": 0, "byedpi_installed": 0, "ujail_available": 0, "sing_box_user": "off", "sing_box_user_reason": "" }, "actions": { "service": [ ], "latency": [ ], "component": [ ], "subscription": [ ] } }'
@@ -175,11 +173,11 @@ cp "$CALLS" "$WORK_DIR/first-calls.log"
 # 1b. The answer is kept for the health poll (optimization 2).
 [ "$(sed -E 's/, "now": [0-9]+ }$/ }/' "$WORK_DIR/ui/current.json")" = "$first" ] || fail "get-ui-state did not keep its answer for the health poll"
 
-# 1a. One state.uc process and one procd query answer every runtime question
+# 1a. One state process and one procd query answer every runtime question
 #     of a poll (optimization 1 of the 2026-10-04 audit).
 [ "$(calls ubus)" = 1 ] || fail "the UI state poll asked procd more than once: $(grep '^ubus ' "$CALLS")"
-[ "$(grep -c '/service/state\.uc ' "$CALLS" || true)" = 1 ] ||
-  fail "the UI state poll started state.uc more than once: $(grep '/service/state\.uc ' "$CALLS")"
+[ "$(grep -c ' service/state ' "$CALLS" || true)" = 1 ] ||
+  fail "the UI state poll started state more than once: $(grep ' service/state ' "$CALLS")"
 
 # 2. No readlink process per /proc entry (UC-146), and the nft table checks
 #    leave the set contents out (UC-147).
@@ -209,24 +207,24 @@ esac
 #    the configuration generation tells about service_listen_address.
 [ "$(calls logger)" = 0 ] || fail "the UI state poll wrote to syslog: $(grep '^logger ' "$CALLS")"
 : >"$CALLS"
-[ "$("$UCODE_BIN" -L "$LIB" "$LIB/singbox/runtime.uc" service-listen-address)" = 192.168.7.1 ] ||
+[ "$("$PROKOP_RUST_CORE" router-v1 "singbox/runtime" "$LIB" service-listen-address)" = 192.168.7.1 ] ||
   fail "service-listen-address does not answer the configured address"
 [ "$(calls logger)" = 0 ] || fail "service-listen-address wrote to syslog: $(grep '^logger ' "$CALLS")"
 
-# 5. A Clash API request starts no further ucode interpreter (UC-148) and
+# 5. A Clash API request starts no child worker (UC-148) and
 #    answers as before.
 clash() {
   : >"$CALLS"
-  "$UCODE_BIN" -L "$LIB" "$LIB/diagnostics/runtime.uc" clash-api "$@"
+  "$PROKOP_RUST_CORE" router-v1 "diagnostics/runtime" "$LIB" clash-api "$@"
 }
 answer="$(clash get_proxy_latency 'main out/ü' 2000 http://cp.example/generate_204)"
 [ "$answer" = '{ "delay": 42 }' ] || fail "get_proxy_latency answer: $answer"
 grep -q '^curl .* -G 192\.168\.7\.1:9090/proxies/main%20out%2F%C3%BC/delay ' "$CALLS" ||
   fail "get_proxy_latency did not request the encoded tag: $(grep '^curl ' "$CALLS")"
-[ "$(calls ucode)" = 0 ] || fail "get_proxy_latency started ucode: $(grep '^ucode ' "$CALLS")"
+[ "$(calls peer)" = 0 ] || fail "get_proxy_latency started a subprocess: $(grep '^peer ' "$CALLS")"
 [ "$(calls logger)" = 0 ] || fail "get_proxy_latency wrote to syslog: $(grep '^logger ' "$CALLS")"
 answer="$(clash get_connections)"
 [ "$answer" = '{ "downloadTotal": 1, "uploadTotal": 2, "connections": [ ] }' ] || fail "get_connections answer: $answer"
-[ "$(calls ucode)" = 0 ] || fail "get_connections started ucode: $(grep '^ucode ' "$CALLS")"
+[ "$(calls peer)" = 0 ] || fail "get_connections started a subprocess: $(grep '^peer ' "$CALLS")"
 
 printf 'UI state poll cost checks passed\n'

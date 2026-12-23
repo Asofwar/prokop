@@ -9,7 +9,7 @@ set -euo pipefail
 # port. The LuCI field refuses the same ports when the value is entered.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -31,7 +31,7 @@ check() {
   printf '{ "settings": { ".name": "settings", ".type": "settings", "dns_server": ["77.88.8.8"], "bootstrap_dns_server": ["77.88.8.8"], "yacd_secret_key": "test-clash-secret"%s }, "section": [ %s ] }\n' \
     "${settings:+, $settings}" "$rules" >"$WORK/$name.json"
   PATH="$WORK/bin:$PATH" PROKOP_LIB="$LIB" \
-    ucode -L "$LIB" "$LIB/config/validator.uc" validate-runtime-fixture "$WORK/$name.json" '{}' >"$WORK/$name.out" 2>&1
+    "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" validate-runtime-fixture "$WORK/$name.json" '{}' >"$WORK/$name.out" 2>&1
 }
 accepted() { check "$@" || fail "$1 was refused: $(cat "$WORK/$1.out")"; }
 refused() {

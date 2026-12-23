@@ -5,10 +5,7 @@ set -euo pipefail
 # decompile took about twice the peak memory on a large list and was the
 # first thing to run a 256 MB router out of memory on a list update. A
 # damaged list still fails, and the update keeps the previous one.
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-UPDATES_UC="$LIB/components/updates.uc"
-STUB="$ROOT_DIR/tests/helpers/sing_box_rule_set_stub.uc"
+LIB=/usr/lib/prokop
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -16,13 +13,13 @@ fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 mkdir -p "$WORK/bin" "$WORK/lists"
 cat >"$WORK/bin/sing-box" <<SH
 #!/bin/sh
-exec ucode -- "$STUB" "\$@"
+exec "$PROKOP_RUST_CORE" router-v1 tests/fixtures /usr/lib/prokop sing-box "\$@"
 SH
 chmod +x "$WORK/bin/sing-box"
 export RULESET_STUB_CALLS="$WORK/calls"
 
 validate() {
-  PATH="$WORK/bin:$PATH" ucode -L "$LIB" "$UPDATES_UC" validate-list-download "$1" "$2"
+  PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 components/updates "$LIB" validate-list-download "$1" "$2"
 }
 
 # The stand-in's binary format: "SRS\n" followed by the source JSON.
@@ -64,7 +61,7 @@ head -c 20 "$WORK/real/list.srs" >"$WORK/real/truncated.srs"
 cp "$WORK/real/list.srs" "$WORK/real/corrupt.srs"
 printf '\377\377\377' | dd of="$WORK/real/corrupt.srs" bs=1 seek=10 conv=notrunc 2>/dev/null
 real_validate() {
-  PATH="$WORK/real:$PATH" ucode -L "$LIB" "$UPDATES_UC" validate-list-download "$1" srs
+  PATH="$WORK/real:$PATH" "$PROKOP_RUST_CORE" router-v1 components/updates "$LIB" validate-list-download "$1" srs
 }
 real_validate "$WORK/real/list.srs" || fail "real sing-box: a compiled list was refused"
 if real_validate "$WORK/real/truncated.srs"; then fail "real sing-box: a truncated list was accepted"; fi

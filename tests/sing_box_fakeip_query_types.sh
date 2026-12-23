@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-GENERATOR="$PROKOP_LIB/singbox/generator.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+GENERATOR=singbox/generator
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
@@ -76,7 +76,7 @@ generate() {
   local version="$1"
   local output="$WORK_DIR/config-$version.json"
   mkdir -p "$output.section-cache" "$output.rulesets"
-  ucode -L "$PROKOP_LIB" "$GENERATOR" generate-config-fixture \
+  "$PROKOP_RUST_CORE" router-v1 "$GENERATOR" "$PROKOP_LIB" generate-config-fixture \
     "$WORK_DIR/fixture.json" "$output" "127.0.0.1" "0" "1" "" "$version" >/dev/null
 }
 
@@ -84,50 +84,56 @@ for version in 1.12.25 1.13.18 1.14.0; do
   generate "$version"
 done
 
-FAKEIP_WORK_DIR="$WORK_DIR" ucode -e '
+FAKEIP_WORK_DIR="$WORK_DIR" node -e '
 let fs = require("fs");
-
-function config(version) { return json(fs.readfile(getenv("FAKEIP_WORK_DIR") + "/config-" + version + ".json")); }
-function assert(ok, message) { if (!ok) { warn(message, "\n"); exit(1); } }
+function config(version) {
+  return JSON.parse(fs.readFileSync(process.env["FAKEIP_WORK_DIR"] + "/config-" + version + ".json", "utf8"));
+}
+function assert(ok, message) {
+  if (!ok) {
+    process.stderr.write([message, "\n"].join(""));
+    process.exit(1);
+  }
+}
 function only_address_types(value) {
-    if (type(value) != "array" || length(value) == 0) return false;
-    for (let item in value) if (item != "A" && item != "AAAA") return false;
-    return true;
+  if (!Array.isArray(value) || value.length == 0) return false;
+  for (let item of value) if (item != "A" && item != "AAAA") return false;
+  return true;
 }
 // The rule itself, or a child of an "and" rule, must carry the restriction.
 function limited_to_addresses(rule) {
-    if (only_address_types(rule.query_type)) return true;
-    if (rule.type == "logical" && rule.mode == "and")
-        for (let child in rule.rules || []) if (only_address_types(child.query_type)) return true;
-    return false;
+  if (only_address_types(rule.query_type)) return true;
+  if (rule.type == "logical" && rule.mode == "and") for (let child of rule.rules || []) if (only_address_types(child.query_type)) return true;
+  return false;
 }
 function matches_response(rule) {
-    if (rule.match_response === true) return true;
-    for (let child in rule.rules || []) if (matches_response(child)) return true;
-    return false;
+  if (rule.match_response === true) return true;
+  for (let child of rule.rules || []) if (matches_response(child)) return true;
+  return false;
 }
-for (let version in [ "1.12.25", "1.13.18", "1.14.0" ]) {
-    let rules = config(version).dns.rules || [];
-    let fakeip = 0;
-    for (let rule in rules) {
-        if (rule.server != "fakeip-server") continue;
-        fakeip++;
-        assert(limited_to_addresses(rule),
-            version + ": a rule routes to FakeIP without query_type A/AAAA: " + sprintf("%J", rule));
-    }
-    assert(fakeip >= 6, version + ": expected the FakeIP rules of every section, got " + fakeip);
-    let https = null;
-    for (let rule in rules) if (rule.action == "reject" && rule.query_type == "HTTPS") { https = rule; break; }
-    assert(https != null, version + ": HTTPS queries must still be rejected");
+for (let version of ["1.12.25", "1.13.18", "1.14.0"]) {
+  let rules = config(version).dns.rules || [];
+  let fakeip = 0;
+  for (let rule of rules) {
+    if (rule.server != "fakeip-server") continue;
+    fakeip++;
+    assert(limited_to_addresses(rule), version + ": a rule routes to FakeIP without query_type A/AAAA: " + JSON.stringify(rule));
+  }
+  assert(fakeip >= 6, version + ": expected the FakeIP rules of every section, got " + fakeip);
+  let https = null;
+  for (let rule of rules) if (rule.action == "reject" && rule.query_type == "HTTPS") {
+    https = rule;
+    break;
+  }
+  assert(https != null, version + ": HTTPS queries must still be rejected");
 }
 
 // The 1.14 response rules (evaluate, then route on match_response) are
 // covered too: the route half is the one that reaches FakeIP.
 let response_rules = 0;
-for (let rule in config("1.14.0").dns.rules || [])
-    if (rule.server == "fakeip-server" && matches_response(rule)) response_rules++;
+for (let rule of config("1.14.0").dns.rules || []) if (rule.server == "fakeip-server" && matches_response(rule)) response_rules++;
 assert(response_rules >= 2, "1.14: expected FakeIP response rules for the mixed lists, got " + response_rules);
-' || fail "every DNS rule that reaches FakeIP must be limited to A/AAAA"
+' -- || fail "every DNS rule that reaches FakeIP must be limited to A/AAAA"
 
 SING_BOX="${PROKOP_TEST_SING_BOX:-}"
 if [ -n "$SING_BOX" ] && [ -x "$SING_BOX" ]; then

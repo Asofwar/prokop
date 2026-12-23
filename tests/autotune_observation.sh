@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The observation after an automatic apply (autotune/manager.uc
+# The observation after an automatic apply (autotune/manager
 # observation_tick): once per scheduler tick the applied candidate is checked
-# in production (autotune/apply.uc observe). policy.observation_checks passed
+# in production (autotune/apply observe). policy.observation_checks passed
 # checks end it; two failed checks in a row roll the apply back through the
-# Stage 5 rollback (apply.uc rollback observation <id>) and pause the
+# Stage 5 rollback (apply rollback observation <id>) and pause the
 # candidate; inconclusive checks change nothing; an apply that is no longer
 # the configuration, a mode other than auto, the operator's rollback or the
 # deadline end it without any change. Stand-ins: tests/helpers/autotune_scheduler.
@@ -229,7 +229,7 @@ observe_new
 check_is '{"status":"ended","reason":"apply_rolled_back","phase":"rolled_back","apply_reason":"observation_failed"}'; tick died
 [ "$(json_get "$WORK/died.json" observation.result)" = '"rolled_back"' ] || fail "recorded rollback: $(cat "$WORK/died.json")"
 [ "$(st groups.youtube.cooldowns.fake)" != null ] || fail "the candidate pauses"
-# AT-15: a rollback by anything else (the operator through apply.uc) is no
+# AT-15: a rollback by anything else (the operator through apply) is no
 # failed observation: it ends it, nothing is paused.
 observe_new
 check_is '{"status":"ended","reason":"apply_rolled_back","phase":"rolled_back","apply_reason":"operator_rollback"}'; tick foreign

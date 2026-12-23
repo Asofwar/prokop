@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# sing-box without root (singbox/unprivileged.uc), opt-in.
+# sing-box without root (singbox/unprivileged), opt-in.
 #
 # 1. Off (the default): no decision, sing-box runs as root as before.
 # 2. On, every precondition that does not hold leaves sing-box on root and
@@ -12,20 +12,20 @@ set -euo pipefail
 #    in every set, config.json and the cache file become the user's and
 #    stay 0600, the working directory too, Prokop's cached rule sets are
 #    given to the user's group (g+r) and their directory g+x.
-# 4. Every publish of config.json decides again (singbox/runtime.uc).
+# 4. Every publish of config.json decides again (singbox/runtime).
 # 5. The managed service script passes user, group, capabilities and
 #    no_new_privs to procd only with Prokop's decision, the user and the
 #    capabilities file in place.
 # 6. procd reports ujail as the instance when it hands capabilities over
 #    through it: every check of the runtime is made on its one sing-box
-#    child (service/state.uc jailed_sing_box_child); a ujail with two
+#    child (service/state jailed_sing_box_child); a ujail with two
 #    sing-box children is no sing-box.
-# 7. The UI shows the state and the reason (service/ui.uc).
+# 7. The UI shows the state and the reason (service/ui).
 #
 # Hardware NOT TESTED: procd and ujail are stand-ins here.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
 W="$(mktemp -d)"
@@ -51,7 +51,7 @@ group_add() { printf '%s:x:%s:\n' "\$1" "\$2" >>"$W/etc/group"; }
 user_add() { printf '%s:x:%s:%s:%s:%s:%s\n' "\$1" "\$2" "\$3" "\$4" "\$5" "\$6" >>"$W/etc/passwd"; }
 SH
 : >"$W/ujail"; chmod +x "$W/ujail"
-ucode -L "$LIB" -e 'print(require("singbox.managed_service").text())' >"$W/sing-box.init"
+sed 's/@MARKER@/Prokop managed sing-box service for binary variants/g' "$LIB/schema/sing-box.init" >"$W/sing-box.init"
 printf '#!/bin/sh /etc/rc.common\n# a package script\n' >"$W/package.init"
 
 uci() {
@@ -60,6 +60,7 @@ prokop.settings=settings
 prokop.settings.config_path=$W/etc/config.json
 prokop.settings.sing_box_unprivileged=$1
 sing-box.main=sing-box
+sing-box.main.enabled=1
 sing-box.main.workdir=$W/work/sing-box
 UCI
 }
@@ -71,8 +72,11 @@ E() {
     PROKOP_RULESET_CACHE_DIR="$W/rscache" PROKOP_SING_BOX_USER_TEST_CHOWN_LOG="$W/chown.log" \
     TMP_SING_BOX_FOLDER="$W/tmp" TMPDIR="$W/tmp" "$@"
 }
-prepare() { E ucode -L "$LIB" -e 'exit(require("singbox.unprivileged").prepare(ARGV[0]) ? 0 : 1)' -- "$W/etc/config.json"; }
-status() { ucode -e 'let s = json(require("fs").readfile(ARGV[0])); print(s.requested, " ", s.active, " ", s.reason)' -- "$W/run/sing-box-user.json"; }
+prepare() { E "$PROKOP_RUST_CORE" router-v1 singbox/runtime "$LIB" sing-box-prepare-user "$W/etc/config.json"; }
+status() { node -e '
+let s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+process.stdout.write([s.requested, " ", s.active, " ", s.reason].join(""));
+' -- "$W/run/sing-box-user.json"; }
 mode() { printf '%o' "$(( $(stat -c '0%a' "$1") ))"; }
 
 write_config() {
@@ -121,22 +125,22 @@ prepare || fail "sing-box was not given its user: $(status)"
 [ "$(cat "$W/run/sing-box-user")" = prokop-sb ] || fail "the decision does not name prokop-sb"
 grep -q '^prokop-sb:x:65536:65536:' "$W/etc/passwd" || fail "the user was not created with a free id: $(cat "$W/etc/passwd")"
 grep -q '^prokop-sb:x:65536:' "$W/etc/group" || fail "the group was not created"
-ucode -e '
-  let c = json(require("fs").readfile(ARGV[0]));
-  let want = [ "CAP_NET_ADMIN", "CAP_NET_BIND_SERVICE", "CAP_NET_RAW" ];
-  for (let set in [ "bounding", "effective", "ambient", "permitted", "inheritable" ])
-    if (sprintf("%J", sort(c[set] || [])) != sprintf("%J", want)) die(set + "\n");
-  if (length(keys(c)) != 5) die("sets\n");' -- "$W/etc/capabilities/prokop-sing-box.json" ||
+node -e '
+let c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+let want = ["CAP_NET_ADMIN", "CAP_NET_BIND_SERVICE", "CAP_NET_RAW"];
+for (let set of ["bounding", "effective", "ambient", "permitted", "inheritable"]) if (JSON.stringify((c[set] || []).sort()) != JSON.stringify(want)) throw new Error(set + "\n");
+if (Object.keys(c).length != 5) throw new Error("sets\n");
+' -- "$W/etc/capabilities/prokop-sing-box.json" ||
   fail "the capabilities file is wrong: $(cat "$W/etc/capabilities/prokop-sing-box.json")"
 grep -qx "$W/etc/config.json 65536:65536" "$W/chown.log" || fail "config.json was not handed to the user"
 [ "$(mode "$W/etc/config.json")" = 600 ] || fail "config.json is not private"
 grep -qx "$W/tmp/cache.db 65536:65536" "$W/chown.log" || fail "the cache file was not handed to the user"
-[ -f "$W/tmp/cache.db" ] && [ "$(mode "$W/tmp/cache.db")" = 600 ] || fail "the cache file is missing or not private"
+[[ -f "$W/tmp/cache.db" && "$(mode "$W/tmp/cache.db")" = 600 ]] || fail "the cache file is missing or not private"
 grep -qx "$W/work/sing-box 65536:65536" "$W/chown.log" || fail "the working directory was not handed to the user"
 # The owner stays whoever wrote the file (root on a router, the CI user here).
 grep -qx "$W/rscache/sub/a.srs $(id -u):65536" "$W/chown.log" || fail "the cached rule set was not given to the user's group"
 [ "$(mode "$W/rscache/sub/a.srs")" = 640 ] || fail "the cached rule set is not group-readable: $(mode "$W/rscache/sub/a.srs")"
-[ "$(mode "$W/rscache")" = 710 ] && [ "$(mode "$W/rscache/sub")" = 710 ] ||
+[[ "$(mode "$W/rscache")" = 710 && "$(mode "$W/rscache/sub")" = 710 ]] ||
   fail "the rule set directories are not searchable for the group only: $(mode "$W/rscache") $(mode "$W/rscache/sub")"
 grep -q 'sing-box runs as the user prokop-sb' "$W/logger.log" || fail "the change to the user was not logged"
 # A second decision creates no second user.
@@ -147,22 +151,18 @@ prepare || fail "the second decision failed"
 #    generation puts sing-box back on root.
 mkdir -p "$W/tmp/stage"
 printf '{ "inbounds": [ { "type": "tun", "tag": "tun-in" } ] }\n' >"$W/tmp/stage/next.json"
-E ucode -L "$LIB" "$LIB/singbox/runtime.uc" commit-config-stage "$W/tmp/stage/next.json" "$W/tmp/backup.json" ||
+E "$PROKOP_RUST_CORE" router-v1 singbox/runtime "$LIB" commit-config-stage "$W/tmp/stage/next.json" "$W/tmp/backup.json" ||
   fail "the next generation was not committed"
 [ "$(status)" = "true false unsupported_config" ] || fail "the publish did not decide again: $(status)"
 [ ! -e "$W/run/sing-box-user" ] || fail "the publish kept the user for a configuration that needs root"
-E ucode -L "$LIB" "$LIB/singbox/runtime.uc" restore-config-stage "$W/tmp/backup.json" || fail "the rollback failed"
+E "$PROKOP_RUST_CORE" router-v1 singbox/runtime "$LIB" restore-config-stage "$W/tmp/backup.json" || fail "the rollback failed"
 [ "$(status)" = "true true " ] || fail "the rollback did not decide again: $(status)"
 
 # 5. The managed service script.
 run_script() {
-  sed -e "s#/var/run/prokop/sing-box-user#$W/run/sing-box-user#g" \
-      -e "s#/etc/capabilities/prokop-sing-box.json#$W/etc/capabilities/prokop-sing-box.json#g" \
-      -e "s#/etc/passwd#$W/etc/passwd#g" -e "s#/sbin/ujail#$W/ujail#g" "$W/sing-box.init" >"$W/script.sh"
-  sh -c '
-    config_load() { :; }
-    config_get() { eval "$1=\$4"; }
-    config_get_bool() { eval "$1=1"; }
+  sed -e "s#/usr/libexec/prokop-core#$PROKOP_RUST_CORE#g" -e "s#/etc/capabilities/prokop-sing-box.json#$W/etc/capabilities/prokop-sing-box.json#g" "$W/sing-box.init" >"$W/script.sh"
+# shellcheck disable=SC2016 # Arguments are expanded by the child shell.
+  E sh -c '
     procd_open_instance() { :; }
     procd_close_instance() { :; }
     procd_set_param() { echo "$*"; }
@@ -171,6 +171,7 @@ run_script() {
 }
 sh -n "$W/sing-box.init" || fail "the managed service script does not parse"
 out="$(run_script)"
+printf '%s\n' "$out" | grep -Fxq "command /usr/bin/sing-box run -c /etc/sing-box/config.json -D $W/work/sing-box" || fail "the script did not pass the UCI working directory: $out"
 printf '%s\n' "$out" | grep -qx 'user prokop-sb' || fail "the script does not pass the user: $out"
 printf '%s\n' "$out" | grep -qx 'group prokop-sb' || fail "the script does not pass the group"
 printf '%s\n' "$out" | grep -qx "capabilities $W/etc/capabilities/prokop-sing-box.json" || fail "the script does not pass the capabilities"
@@ -186,9 +187,14 @@ printf 'root\n' >"$W/run/sing-box-user"
 out="$(run_script)"
 ! printf '%s\n' "$out" | grep -q '^user ' || fail "the script passed root as the user"
 
+printf 'prokop-sb\n' >"$W/run/sing-box-user"
+printf 'sing-box.main.enabled=0\n' >>"$W/uci.state"
+[ -z "$(run_script)" ] || fail "disabled sing-box ran"
+uci 1
 # 6. ujail between procd and sing-box.
 cp "$(command -v bash)" "$W/bin/ujail"
 cp "$(command -v sleep)" "$W/bin/sing-box"
+# shellcheck disable=SC2016 # Arguments are expanded by the child shell.
 "$W/bin/ujail" -c '"$1" 300 & wait' -- "$W/bin/sing-box" run -c "$W/etc/config.json" &
 JAIL=$!; PIDS+=("$JAIL"); disown "$JAIL"
 for _ in $(seq 100); do CHILD="$(pgrep -P "$JAIL" -x sing-box || true)"; [ -n "$CHILD" ] && break; sleep 0.05; done
@@ -196,10 +202,11 @@ for _ in $(seq 100); do CHILD="$(pgrep -P "$JAIL" -x sing-box || true)"; [ -n "$
 PIDS+=("$CHILD")
 printf '#!/bin/sh\necho %s\n' "'{\"sing-box\":{\"instances\":{\"sing-box\":{\"running\":true,\"pid\":$JAIL}}}}'" >"$W/bin/ubus"
 chmod +x "$W/bin/ubus"
-state() { E ucode -L "$LIB" "$LIB/service/state.uc" "$@"; }
+state() { E "$PROKOP_RUST_CORE" router-v1 service/state "$LIB" "$@"; }
 [ "$(state sing-box-service-runtime-pid)" = "$CHILD" ] || fail "the jailed sing-box was not found behind ujail: $(state sing-box-service-runtime-pid)"
 state sing-box-service-running || fail "the jailed sing-box is not seen running"
 # A second sing-box child: no single sing-box, fail closed.
+# shellcheck disable=SC2016 # Arguments are expanded by the child shell.
 "$W/bin/ujail" -c '"$1" 300 & "$1" 300 & wait' -- "$W/bin/sing-box" run -c "$W/etc/config.json" &
 JAIL2=$!; PIDS+=("$JAIL2"); disown "$JAIL2"
 for _ in $(seq 100); do [ "$(pgrep -P "$JAIL2" -x sing-box | wc -l)" = 2 ] && break; sleep 0.05; done
@@ -209,7 +216,7 @@ printf '#!/bin/sh\necho %s\n' "'{\"sing-box\":{\"instances\":{\"sing-box\":{\"ru
 ! state sing-box-service-running || fail "a ujail with two sing-box children was taken for sing-box"
 
 # 7. The UI.
-ui_caps() { E PROKOP_SING_BOX_USER_STATUS_FILE="$W/run/sing-box-user.json" ucode -L "$LIB" "$LIB/service/ui.uc" get-ui-capabilities; }
+ui_caps() { E PROKOP_SING_BOX_USER_STATUS_FILE="$W/run/sing-box-user.json" "$PROKOP_RUST_CORE" router-v1 service/ui "$LIB" get-ui-capabilities; }
 ui_caps | grep -q '"sing_box_user": "active"' || fail "the UI does not show the user: $(ui_caps)"
 write_config ', { "type": "tun", "tag": "tun-in" }' ""
 prepare || true

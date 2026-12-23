@@ -909,7 +909,7 @@ function confirmComponentRemoval(button: ComponentActionButton) {
   });
 }
 
-// The values match recommended_settings() in torrserver/manager.uc, which
+// The values match recommended_settings() in torrserver/manager, which
 // also sizes the cache for this router (torrserver_recommended_cache_mib).
 function confirmTorrServerSettings() {
   const cacheMib = Number(

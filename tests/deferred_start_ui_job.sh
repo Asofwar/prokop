@@ -6,19 +6,18 @@ set -euo pipefail
 # applied by that job's waiter once the start has finished (UC-010).
 #
 # Before UC-010 the job carried the pid of the rc.common shell, which exits
-# right after start_service returns: service/ui.uc marked the job "Service
+# right after start_service returns: service/ui marked the job "Service
 # action worker exited unexpectedly" once ACTION_STALE_GRACE_SECONDS had
 # passed, while `prokop start` was still running.
 #
 # rc.common is emulated as in OpenWrt (fd 1000 open and flocked when the real
-# init script's handler runs). service/initd.uc, service/ui.uc and
-# service/state.uc are real; `prokop start` blocks until the test releases
+# init script's handler runs). service/initd, service/ui and
+# service/state are real; `prokop start` blocks until the test releases
 # it, and the runtime counts as stably running.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 REAL_INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
-REAL_UCODE="$(command -v ucode)"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -28,7 +27,7 @@ WORK_DIR="$(mktemp -d)"
 actors=()
 cleanup() {
   owned_kill KILL "${actors[@]}" || true
-  # Waiters and job workers that service/ui.uc detached.
+  # Waiters and job workers that service/ui detached.
   pkill -KILL -f "$WORK_DIR" 2>/dev/null || true
   rm -rf "$WORK_DIR"
 }
@@ -50,7 +49,7 @@ printf 'prokop.settings=settings\n' >"$WORK_DIR/uci.state"
 
 export TMPDIR="$WORK_DIR/tmp"
 export PATH="$WORK_DIR/bin:$PATH"
-export TEST_WORK="$WORK_DIR" EVENTS REAL_INITD REAL_UCODE
+export TEST_WORK="$WORK_DIR" EVENTS REAL_INITD PROKOP_RUST_CORE
 export TEST_LIB="$LIB"
 export LOCK="$WORK_DIR/run/prokop.reload.lock"
 export RC_PROCD_LOCK="$WORK_DIR/procd_prokop.lock"
@@ -78,7 +77,7 @@ unset PROKOP_UI_ACTION_TRACKED
 # Nothing here may reach the host's syslog, nftables or init scripts.
 printf '#!/bin/sh\nexit 0\n' >"$WORK_DIR/bin/logger"
 printf '#!/bin/sh\nexit 1\n' >"$WORK_DIR/bin/nft"
-# /etc/init.d/prokop: records who applies a queued reload (a service/ui.uc
+# /etc/init.d/prokop: records who applies a queued reload (a service/ui
 # job worker runs it with PROKOP_UI_ACTION_TRACKED=1).
 cat >"$WORK_DIR/bin/init" <<'SH'
 #!/bin/sh
@@ -88,15 +87,16 @@ SH
 
 # The runtime counts as stably running; DNS failsafe, nft guards, validation
 # and health are outside this contract.
-cat >"$WORK_DIR/bin/ucode" <<'SH'
+export PROKOP_TEST_DRIVER="$WORK_DIR/bin/peer"
+cat >"$WORK_DIR/bin/peer" <<'SH'
 #!/bin/sh
-case "${3:-}" in
-  */service/state.uc)
+case "${2:-}" in
+  service/state)
     [ "${4:-}" != prokop-stably-running ] || exit 0
     ;;
-  */dns/apply.uc | */nft/apply.uc | */config/validator.uc | */diagnostics/health.uc) exit 0 ;;
+  dns/apply | nft/apply | config/validator | diagnostics/health) exit 0 ;;
 esac
-exec "$REAL_UCODE" "$@"
+exec "$PROKOP_RUST_CORE" "$@"
 SH
 
 # `prokop start` runs until start.gate exists; a reload records whether it
@@ -139,17 +139,17 @@ initscript="$REAL_INITD"
 # shellcheck disable=SC1090
 . "$REAL_INITD"
 PROKOP_LIB="$TEST_LIB"
-PROKOP_INITD_UC="$TEST_LIB/service/initd.uc"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 case "$action" in
   start) start_service "$@" ;;
   reload) reload_service "$@" ;;
   *) exit 64 ;;
 esac
 SH
-chmod +x "$WORK_DIR/bin/ucode" "$WORK_DIR/bin/prokop" "$WORK_DIR/bin/logger" \
+chmod +x "$WORK_DIR/bin/peer" "$WORK_DIR/bin/prokop" "$WORK_DIR/bin/logger" \
   "$WORK_DIR/bin/nft" "$WORK_DIR/bin/init" "$WORK_DIR/rc"
 
-ui() { "$REAL_UCODE" -L "$LIB" "$LIB/service/ui.uc" "$@"; }
+ui() { "$PROKOP_RUST_CORE" router-v1 "service/ui" "$LIB" "$@"; }
 has_event() { grep -q "$1" "$EVENTS" 2>/dev/null; }
 job_file() {
   local path
@@ -176,7 +176,7 @@ wait "$caller" || status=$?
 [ "$status" = 0 ] || fail "init.d start returned $status: $(cat "$WORK_DIR/rc-start.out")"
 wait_until 10 file_nonempty "$WORK_DIR/start.running" || fail "detached start did not reach its backend"
 START_JOB="$(job_file start)" || fail "the start registered no UI job"
-owner="$("$REAL_UCODE" -L "$LIB" "$LIB/service/state.uc" runtime-dir-lock-owner "$LOCK")" ||
+owner="$("$PROKOP_RUST_CORE" router-v1 "service/state" "$LIB" runtime-dir-lock-owner "$LOCK")" ||
   fail "the detached start does not hold reload.lock"
 [ "$(job_field "$START_JOB" pid)" = "$owner" ] ||
   fail "the UI start job is tracked under pid '$(job_field "$START_JOB" pid)', not the reload.lock owner $owner"
@@ -209,7 +209,7 @@ grep -q 'exited unexpectedly' "$START_JOB" && fail "the start job was marked sta
 has_event '^reload during start$' && fail "a reload ran next to the start"
 [ "$(grep -c '^reload after start$' "$EVENTS")" = 1 ] || fail "the queued reload did not run exactly once"
 [ "$(grep -c '^init ' "$EVENTS")" = 1 ] || fail "the queued reload was applied more than once"
-# service/initd.uc's own drain would run `init.d reload pending` untracked.
+# service/initd's own drain would run `init.d reload pending` untracked.
 has_event '^init reload .*tracked=1$' || fail "the queued reload was not applied by the start job's waiter"
 [ ! -e "$PROKOP_PENDING_RELOAD_FILE" ] || fail "the queued reload is still pending"
 

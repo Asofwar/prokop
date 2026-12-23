@@ -2,13 +2,12 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-RUNTIME_MIGRATION="$PROKOP_LIB/config/migration.uc"
+export PROKOP_LIB="$ROOT_DIR/rust/src/router"
+RUNTIME_MIGRATION=config/migration
 INSTALLER="$ROOT_DIR/install.sh"
 WORK_DIR="$(mktemp -d)"
 MIGRATION="$RUNTIME_MIGRATION"
-MIGRATIONS_DIR="$PROKOP_LIB/config/migrations"
-# No Forkop package on this "router" (core/legacy_forkop.uc).
+# No Forkop package on this "router" (core/legacy_forkop).
 export PROKOP_LEGACY_FORKOP_ROOT="$WORK_DIR/no-forkop"
 
 cleanup() {
@@ -24,26 +23,7 @@ fail() {
 if grep -n -E 'PROKOP_CONFIG_MIGRATION_EOF|installer_config_migration_path' "$INSTALLER" >/dev/null 2>&1; then
   fail "install.sh must not embed configuration migration logic"
 fi
-[ -s "$MIGRATION" ] || fail "runtime configuration migration module is missing"
-[ ! -e "$MIGRATIONS_DIR" ] || fail "configuration migrations must stay in one migration.uc file"
-
-if grep -n -E 'require\("uci"\)\.cursor|uci -q|uci", "-q"' "$MIGRATION" >/dev/null 2>&1; then
-  fail "installer config migration must use core.uci instead of direct UCI cursor or CLI access"
-fi
-grep -Fq 'require("core.uci")' "$MIGRATION" ||
-  fail "installer config migration must import core.uci"
-grep -Fq '{ id: "interface_sections", run: migrate_interface_sections }' "$MIGRATION" ||
-  fail "interface section migration must have a stable named marker"
-grep -Fq '{ id: "enable_component_checks", run: migrate_enable_component_checks }' "$MIGRATION" ||
-  fail "component check migration must have a stable named marker"
-grep -Fq '{ id: "http_connection_urls", run: migrate_http_connection_urls }' "$MIGRATION" ||
-  fail "HTTP connection URL migration must have a stable named marker"
-grep -Fq 'release_at_most(ctx, "1.0.1")' "$MIGRATION" ||
-  fail "release-specific migrations must use the source release only as a condition"
-grep -Fq 'release_at_most(ctx, "1.0.4")' "$MIGRATION" ||
-  fail "HTTP connection URLs must only migrate from Prokop 1.0.4 and below"
-
-eval "$(ucode -L "$PROKOP_LIB" "$PROKOP_LIB/core/constants.uc" shell-env)"
+eval "$("$PROKOP_RUST_CORE" router-v1 core/constants "$PROKOP_LIB" shell-env)"
 export ZAPRET_LEGACY_DEFAULT_NFQWS_OPT ZAPRET_DEFAULT_NFQWS_OPT
 
 node >"$WORK_DIR/fixture.json" <<'NODE'
@@ -161,7 +141,7 @@ const fixture = {
 process.stdout.write(`${JSON.stringify(fixture, null, 2)}\n`);
 NODE
 
-PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$MIGRATION" migrate-fixture "$WORK_DIR/fixture.json" podkop >"$WORK_DIR/output.json"
+"$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate-fixture "$WORK_DIR/fixture.json" podkop >"$WORK_DIR/output.json"
 
 node - "$WORK_DIR/output.json" <<'NODE'
 const fs = require('fs');
@@ -381,7 +361,7 @@ cat >"$WORK_DIR/prokop-1.0.1.json" <<'JSON'
 }
 JSON
 
-PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$MIGRATION" migrate-fixture "$WORK_DIR/prokop-1.0.1.json" >"$WORK_DIR/prokop-1.0.2.json"
+"$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate-fixture "$WORK_DIR/prokop-1.0.1.json" >"$WORK_DIR/prokop-1.0.2.json"
 
 node - "$WORK_DIR/prokop-1.0.2.json" <<'NODE'
 const fs = require('fs');
@@ -422,7 +402,7 @@ cat >"$WORK_DIR/prokop-1.0.2-disabled.json" <<'JSON'
 }
 JSON
 
-PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$MIGRATION" migrate-fixture "$WORK_DIR/prokop-1.0.2-disabled.json" >"$WORK_DIR/prokop-1.0.2-disabled-output.json"
+"$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate-fixture "$WORK_DIR/prokop-1.0.2-disabled.json" >"$WORK_DIR/prokop-1.0.2-disabled-output.json"
 
 node - "$WORK_DIR/prokop-1.0.2-disabled-output.json" <<'NODE'
 const fs = require('fs');
@@ -466,7 +446,7 @@ cat >"$WORK_DIR/prokop-1.0.4-http.json" <<'JSON'
 }
 JSON
 
-PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$MIGRATION" migrate-fixture "$WORK_DIR/prokop-1.0.4-http.json" >"$WORK_DIR/prokop-1.0.4-http-output.json"
+"$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate-fixture "$WORK_DIR/prokop-1.0.4-http.json" >"$WORK_DIR/prokop-1.0.4-http-output.json"
 
 node - "$WORK_DIR/prokop-1.0.4-http-output.json" <<'NODE'
 const fs = require('fs');
@@ -524,7 +504,7 @@ cat >"$WORK_DIR/prokop-1.0.5-http.json" <<'JSON'
 }
 JSON
 
-PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$MIGRATION" migrate-fixture "$WORK_DIR/prokop-1.0.5-http.json" >"$WORK_DIR/prokop-1.0.5-http-output.json"
+"$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate-fixture "$WORK_DIR/prokop-1.0.5-http.json" >"$WORK_DIR/prokop-1.0.5-http-output.json"
 
 node - "$WORK_DIR/prokop-1.0.5-http-output.json" <<'NODE'
 const fs = require('fs');
@@ -564,7 +544,7 @@ cat >"$WORK_DIR/flintnet-urltest.json" <<'JSON'
 }
 JSON
 
-PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$MIGRATION" migrate-fixture "$WORK_DIR/flintnet-urltest.json" >"$WORK_DIR/flintnet-urltest-output.json"
+"$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate-fixture "$WORK_DIR/flintnet-urltest.json" >"$WORK_DIR/flintnet-urltest-output.json"
 
 node - "$WORK_DIR/flintnet-urltest-output.json" <<'NODE'
 const fs = require('fs');
@@ -608,7 +588,7 @@ TMP_SUBSCRIPTION_FOLDER="$WORK_DIR/tmp-subscriptions" \
 PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/runtime" \
 PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK_DIR/persistent-cache" \
 PROKOP_INTERNAL_CONFIG_TRIGGER_GUARD="$WORK_DIR/internal-config-change" \
-ucode -L "$PROKOP_LIB" "$MIGRATION" migrate-podkop
+"$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate-podkop
 
 grep -Fxq 'prokop.legacy=section' "$WORK_DIR/runtime-migrate.state" ||
   fail "runtime migration must convert legacy rule type through core.uci"
@@ -658,7 +638,7 @@ TMP_SUBSCRIPTION_FOLDER="$WORK_DIR/runtime-subscriptions" \
 PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/runtime-state" \
 PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK_DIR/subscription-cache" \
 PROKOP_INTERNAL_CONFIG_TRIGGER_GUARD="$WORK_DIR/internal-config-change" \
-ucode -L "$PROKOP_LIB" "$MIGRATION" migrate
+"$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate
 
 grep -Fxq 'prokop.settings.config_version=1.0.5' "$WORK_DIR/runtime-version.state" ||
   fail "runtime version migration must advance config_version"
@@ -685,7 +665,7 @@ TMP_SUBSCRIPTION_FOLDER="$WORK_DIR/runtime-subscriptions" \
 PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/runtime-state" \
 PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK_DIR/subscription-cache" \
 PROKOP_INTERNAL_CONFIG_TRIGGER_GUARD="$WORK_DIR/internal-config-change" \
-ucode -L "$PROKOP_LIB" "$MIGRATION" migrate
+"$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate
 if grep -Fq 'commit prokop' "$WORK_DIR/runtime-version.log"; then
   fail "completed named migrations must be idempotent"
 fi
@@ -721,7 +701,7 @@ TMP_SUBSCRIPTION_FOLDER="$WORK_DIR/cache-migration/tmp-subscriptions" \
 PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/cache-migration/runtime" \
 PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK_DIR/cache-migration/persistent" \
 PROKOP_INTERNAL_CONFIG_TRIGGER_GUARD="$WORK_DIR/internal-config-change" \
-ucode -L "$PROKOP_LIB" "$MIGRATION" migrate
+"$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate
 
 [ "$(sed -n '1p' "$WORK_DIR/cache-migration/runtime/cache-format")" = "11" ] ||
   fail "package migration must advance the runtime cache format"
@@ -767,7 +747,7 @@ TMP_SUBSCRIPTION_FOLDER="$WORK_DIR/forkop-cache/tmp-subscriptions" \
 PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/forkop-cache/runtime" \
 PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK_DIR/forkop-cache/persistent" \
 PROKOP_INTERNAL_CONFIG_TRIGGER_GUARD="$WORK_DIR/internal-config-change" \
-ucode -L "$PROKOP_LIB" "$MIGRATION" migrate
+"$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate
 [ ! -e "$WORK_DIR/forkop-cache/persistent/proxy-subscription-1.json" ] ||
   fail "a subscription cache Forkop wrote must be discarded"
 [ ! -e "$WORK_DIR/forkop-cache/tmp-subscriptions/proxy-subscription-1.json" ] ||
@@ -784,14 +764,14 @@ TMP_SUBSCRIPTION_FOLDER="$WORK_DIR/runtime-subscriptions" \
 PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/runtime-state" \
 PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK_DIR/subscription-cache" \
 PROKOP_INTERNAL_CONFIG_TRIGGER_GUARD="$WORK_DIR/internal-config-change" \
-ucode -L "$PROKOP_LIB" "$MIGRATION" commit
+"$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" commit
 
 grep -Fxq 'commit prokop' "$WORK_DIR/uci-commit.log" ||
   fail "commit mode must commit prokop through core.uci"
 
 cp "$ROOT_DIR/tests/fixtures/retired-secondary-rulesets.json" "$WORK_DIR/retired-secondary-rulesets.json"
 
-PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$MIGRATION" migrate-fixture "$WORK_DIR/retired-secondary-rulesets.json" >"$WORK_DIR/retired-secondary-rulesets-output.json"
+"$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$PROKOP_LIB" migrate-fixture "$WORK_DIR/retired-secondary-rulesets.json" >"$WORK_DIR/retired-secondary-rulesets-output.json"
 
 node - "$WORK_DIR/retired-secondary-rulesets-output.json" <<'NODE'
 const fs = require('fs');

@@ -3,7 +3,7 @@
 // Properties of autotune hysteresis, autonomous-apply gating and candidate
 // selection over generated inputs (UC-156, safety invariant 11: Prokop never
 // applies an unconfirmed or different recommendation).
-// Hysteresis (autotune/hysteresis.uc) over random observation streams:
+// Hysteresis (autotune/hysteresis) over random observation streams:
 //   - the count equals the confident recommendations of the pending candidate
 //     since it was (re)started, capped at the requirement; ready means the
 //     count reached the requirement;
@@ -12,7 +12,7 @@
 //     active" leave nothing pending;
 //   - autoapply.decide() applies only a ready, high-confidence
 //     recommendation of the pending candidate, never "direct".
-// Selection (autotune/select.uc evaluate) over random measurement sets:
+// Selection (autotune/select evaluate) over random measurement sets:
 //   - the result does not depend on the order of candidates or probes;
 //   - adding a candidate that failed every probe never changes the choice;
 //   - one more successful probe never makes a candidate rank below one it
@@ -20,7 +20,7 @@
 // Usage: autotune.js <prokop lib>
 
 const assert = require("node:assert/strict");
-const { Rng, seedFrom, casesFrom, ucodeBatch, forAll, exercised } = require("./scaffold");
+const { Rng, seedFrom, casesFrom, nativeBatch, forAll, exercised } = require("./scaffold");
 
 const [lib] = process.argv.slice(2);
 const seed = seedFrom(1560002);
@@ -46,27 +46,9 @@ const streams = Array.from({ length: CASES }, () => ({
   observations: rng.array(1, 14, observation),
 }));
 
-const HYSTERESIS = `
-let h = require("autotune.hysteresis");
-let autoapply = require("autotune.autoapply");
-function evaluate(input) {
-    let group = null, steps = [];
-    for (let i = 0; i < length(input.observations); i++) {
-        let obs = input.observations[i], now = 1000 + i;
-        let observed = h.observe(group, obs, input.policy, now, "schedule");
-        group = observed.group;
-        let decision = autoapply.decide({ policy: input.policy, trigger: "schedule",
-            group: { ...observed.group, ready: observed.ready, ready_auto: observed.ready_auto }, result: obs, custom: false,
-            applies: [], now, cooldown_until: null, recovered_at: null });
-        push(steps, { pending: group.pending, ready: observed.ready, required: observed.required,
-            events: map(observed.events, (e) => e.event), apply: decision.apply });
-    }
-    return steps;
-}
-`;
 const RANK = { low: 0, medium: 1, high: 2 };
 const confident = (obs, policy) => (RANK[obs.confidence] ?? -1) >= RANK[policy.min_confidence];
-const hysteresis = ucodeBatch(lib, HYSTERESIS, streams);
+const hysteresis = nativeBatch(lib, "observe", streams).map(run => run.steps);
 
 let readySteps = 0, applySteps = 0, fingerprintResets = 0, inconclusiveResets = 0;
 forAll("hysteresis counts confident repeats of one candidate", seed, streams, (stream, n) => {
@@ -146,11 +128,8 @@ const selectionCases = sets.map((measured) => {
   if (c.withFailed) selectionInputs.push(c.withFailed);
   return c;
 });
-const SELECT = `
-let select = require("autotune.select");
-function evaluate(measured) { return select.evaluate(measured); }
-`;
-const selected = ucodeBatch(lib, SELECT, selectionInputs);
+const evaluateSelections = inputs => nativeBatch(lib, "select", inputs);
+const selected = evaluateSelections(selectionInputs);
 let k = 0;
 for (const c of selectionCases) {
   c.result = selected[k++];
@@ -173,7 +152,7 @@ for (const c of selectionCases) {
     return { ...m, probes };
   }) });
 }
-const improvedResults = ucodeBatch(lib, SELECT, improved.map((c) => c.input));
+const improvedResults = evaluateSelections(improved.map((c) => c.input));
 
 forAll("selection does not depend on input order", seed, selectionCases, (c) => {
   assert.deepEqual(c.shuffledResult, c.result);

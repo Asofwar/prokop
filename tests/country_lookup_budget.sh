@@ -2,7 +2,7 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -58,16 +58,16 @@ chmod +x "$WORK_DIR/bin/"*
 
 detect() {
   local count="$1"
+  node - "$count" >"$WORK_DIR/nodes.json" <<'NODE'
+const servers = {};
+for(let i=1;i<=Number(process.argv[2]);i++)
+  servers["tag-"+i] = "node"+i+".example";
+servers.literal="45.0.0.1";
+servers.private="192.168.1.10";
+console.log(JSON.stringify(servers));
+NODE
   PATH="$WORK_DIR/bin:$PATH" DIG_LOG="$WORK_DIR/dig.log" \
-    ucode -L "$PROKOP_LIB" -e '
-let country = require("singbox.country");
-let servers = {};
-for (let i = 1; i <= int(ARGV[0]); i++)
-  servers["tag-" + i] = "node" + i + ".example";
-servers["literal"] = "45.0.0.1";
-servers["private"] = "192.168.1.10";
-printf("%J\n", country.detect(servers, {}, ""));
-' "$count"
+    "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$PROKOP_LIB" country "$WORK_DIR/nodes.json" /dev/null ""
 }
 
 # 40 servers, each answer 1 s late: resolved in parallel batches, not 40 s.

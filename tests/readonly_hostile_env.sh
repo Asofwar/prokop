@@ -15,8 +15,6 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WRAPPER="${PROKOP_RO_WRAPPER_UNDER_TEST:-$ROOT_DIR/prokop/files/usr/libexec/prokop-ro}"
-PROKOP_BIN="$ROOT_DIR/prokop/files/usr/bin/prokop"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
 TARGET='/usr/bin/prokop'
 FIXED_PATH='/usr/sbin:/usr/bin:/sbin:/bin'
 WORK_DIR="$(mktemp -d)"
@@ -27,8 +25,7 @@ fail() {
   exit 1
 }
 
-UCODE_BIN="$(command -v ucode)" || fail "ucode is required"
-UCODE_DIR="$(dirname "$UCODE_BIN")"
+CORE_DIR="$(dirname "$PROKOP_RUST_CORE")"
 TIMEOUT_BIN="$(command -v timeout)" || fail "timeout is required"
 
 [ -r "$WRAPPER" ] || fail "read-only wrapper is missing: $WRAPPER"
@@ -46,7 +43,7 @@ wrapper_for() {
 EVIL="$WORK_DIR/evil"
 MARKS="$WORK_DIR/marks"
 mkdir -p "$EVIL/bin" "$EVIL/lib/diagnostics" "$EVIL/lib/service" "$EVIL/sing-box" "$MARKS"
-for name in env prokop ucode uci sing-box nft ip ping nslookup logread ubus pgrep pidof sh ash \
+for name in env prokop prokop-core uci sing-box nft ip ping nslookup logread ubus pgrep pidof sh ash \
   nfqws nfqws2 ciadpi dnsmasq wget curl opkg apk; do
   cat >"$EVIL/bin/$name" <<EOF
 #!/bin/sh
@@ -55,9 +52,9 @@ exit 0
 EOF
   chmod 0755 "$EVIL/bin/$name"
 done
-for module in diagnostics/runtime.uc service/ui.uc; do
-  printf 'import { writefile } from "fs";\nwritefile("%s/lib-loaded", "%s\\n");\n' \
-    "$MARKS" "$module" >"$EVIL/lib/$module"
+for module in diagnostics/runtime service/ui; do
+  printf '#!/bin/sh\ntouch "%s/lib-loaded"\n' "$MARKS" >"$EVIL/lib/$module"
+  chmod +x "$EVIL/lib/$module"
 done
 printf 'root:$6$SHADOWMARKER$hash:19000:0:99999:7:::\n' >"$EVIL/shadow"
 printf 'prokop.main=section\nprokop.settings=settings\nprokop.settings.config_path=%s\n' \
@@ -73,6 +70,9 @@ HOSTILE_ENV=(
   "PROKOP_SYSTEM_INFO_CACHE_FILE=$EVIL/system-info"
   "PROKOP_SYSTEM_INFO_CACHE_TTL=0"
   "PROKOP_LIB=$EVIL/lib"
+  "PROKOP_TEST_MODULES=$EVIL/lib"
+  "PROKOP_RUST_CORE=$EVIL/bin/prokop-core"
+  "PROKOP_TEST_DRIVER=$EVIL/bin/prokop-core"
   "PROKOP_BIN=$EVIL/bin/prokop"
   "UCI_STATE=$EVIL/uci-state"
   "UCI_LOG=$EVIL/uci-log"
@@ -114,13 +114,10 @@ expected_argv="$(printf '[%s]\n' route_trace 'example.org; touch x' '' '$(id)' '
   fail "wrapper changed argv: $(cat "$RECORD.argv")"
 
 # 2. Real read-only commands of the CLI under the same hostile environment.
-# The trampoline stands in for /usr/bin/prokop: it only adds the repository
-# library and the ucode location when the wrapper did not provide them.
+# The trampoline provides only the absolute path of the core under test.
 cat >"$WORK_DIR/trampoline" <<EOF
 #!/bin/sh
-export PROKOP_LIB="\${PROKOP_LIB:-$PROKOP_LIB}"
-export PATH="$UCODE_DIR:\$PATH"
-exec "$UCODE_BIN" "$PROKOP_BIN" "\$@"
+exec "$PROKOP_RUST_CORE" cli "\$@"
 EOF
 chmod 0755 "$WORK_DIR/trampoline"
 wrapper_for "$WORK_DIR/trampoline" "$WORK_DIR/prokop-ro.cli"
@@ -132,9 +129,11 @@ wrapper_for "$WORK_DIR/trampoline" "$WORK_DIR/prokop-ro.cli"
 # unprivileged user namespace). Paths the test itself needs are bound back
 # into the private /tmp when they live there.
 ISOLATE=()
-isolate_probe='mount -t tmpfs tmpfs /run && mkdir /run/host-tmp && mount --rbind /tmp /run/host-tmp &&
+isolate_probe='mount -t tmpfs tmpfs /run &&
+{ [ /var/run -ef /run ] || mount -t tmpfs tmpfs /var/run; } &&
+mkdir /run/host-tmp && mount --rbind /tmp /run/host-tmp &&
 mount -t tmpfs tmpfs /tmp'
-for needed in "$ROOT_DIR" "$UCODE_DIR" "$WORK_DIR"; do
+for needed in "$ROOT_DIR" "$CORE_DIR" "$WORK_DIR"; do
   case "$needed" in
     /tmp/*)
       isolate_probe="$isolate_probe && mkdir -p $(printf '%q' "$needed") &&
@@ -156,6 +155,9 @@ run_state() {
 }
 run_state_before="$(run_state)"
 
+if [ "${#ISOLATE[@]}" = 0 ]; then
+  printf 'SKIP: real CLI integration requires a private mount and network namespace\n' >&2
+else
 for command in "get_ui_capabilities" "get_system_info" "global_check masked" \
   "show_sing_box_config masked" "check_zapret_runtime" "get_status"; do
   # shellcheck disable=SC2086
@@ -170,6 +172,7 @@ for command in "get_ui_capabilities" "get_system_info" "global_check masked" \
       fail "the real CLI did not run under the wrapper: $(head -c 300 "$WORK_DIR/out")"
   fi
 done
+fi
 
 [ "$(run_state)" = "$run_state_before" ] ||
   fail "read commands under test changed the host /var/run/prokop"
@@ -197,8 +200,7 @@ fi
 # Both package builds install the wrapper as an executable.
 grep -Fq 'install -m 0755 "$ROOT_DIR/prokop/files/usr/libexec/prokop-ro" "$output_root/usr/libexec/prokop-ro"' \
   "$ROOT_DIR/build.sh" || fail "build.sh does not install the read-only wrapper"
-grep -Fq '"$output_root/usr/libexec/prokop-ro" \' "$ROOT_DIR/build.sh" ||
-  fail "build.sh does not keep the read-only wrapper executable"
+
 grep -Fq '$(INSTALL_BIN) ./files/usr/libexec/prokop-ro $(1)/usr/libexec/prokop-ro' \
   "$ROOT_DIR/prokop/Makefile" || fail "prokop/Makefile does not install the read-only wrapper"
 

@@ -91,7 +91,7 @@ export function componentActionSuccessText(
   return _('Action completed');
 }
 
-// TorrServer's failures (components/action.uc install_torrserver,
+// TorrServer's failures (components/action install_torrserver,
 // start_torrserver, apply_torrserver_settings, remove_torrserver and
 // set_torrserver_direct) in the UI's language: the backend writes English
 // for the log. Any other message is returned unchanged.
@@ -273,27 +273,53 @@ export function componentActionFailureText(message: string): string {
   return message;
 }
 
-// The other failures of components/action.uc, by their kind. The backend
+// The other failures of components/action, by their kind. The backend
 // writes English for the system log, where the full text stays; the card
 // and the toast say what kind of failure it was in the UI's language.
 const COMPONENT_FAILURES: Array<
   [RegExp, (match: RegExpMatchArray, name: string) => string]
 > = [
   [
-    /^Installed Prokop (\S+) is not published in this Prokop channel.*?(?:: (wget -qO- \S+ \| sh))?$/,
+    /^No verified (prokop-[a-z0-9_.-]+\.tar\.gz) release bundle\./,
     (m) =>
-      m[2]
-        ? _(
-            'Prokop %s is not published in this release channel, so it cannot be kept for a rollback; the update was refused. Run the one-line installer instead: %s',
-          )
-            .replace('%s', m[1])
-            .replace('%s', m[2])
-        : _(
-            'Prokop %s is not published in this release channel, so it cannot be kept for a rollback; the update was refused',
-          ).replace('%s', m[1]),
+      _(
+        'No verified copy of %s is available. The installed version is unchanged. Use the local installer with both archives.',
+      ).replace('%s', m[1]),
   ],
   [
-    /^Not enough free space on the router's storage to install .*: ([0-9]+) KiB available where ([0-9]+) KiB is needed$/,
+    /^No compatible Prokop release$/,
+    () => _('No compatible releases available'),
+  ],
+  [
+    /^Prokop upgrade failed\. Previous release and configuration restored$/,
+    () =>
+      _(
+        'The Prokop update failed. The previous version and settings were restored.',
+      ),
+  ],
+  [
+    /Recovery files retained|^Installed versions differ after rollback|^Invalid package-set recovery marker|^Recovery set is incompatible/,
+    () =>
+      _(
+        'Prokop could not complete the rollback. Keep the recovery files and check the system log.',
+      ),
+  ],
+  [
+    /^Prokop package-set preflight failed before stop$/,
+    () =>
+      _(
+        'The Prokop packages failed validation before the service was stopped.',
+      ),
+  ],
+  [
+    /^Not enough free space in \/tmp to upgrade Prokop: ([0-9]+) KiB available where ([0-9]+) KiB is needed$/,
+    (m) =>
+      _('Prokop needs more space in /tmp. %s KiB free, %s KiB required.')
+        .replace('%s', m[1])
+        .replace('%s', m[2]),
+  ],
+  [
+    /^Not enough free space (?:on the router's storage to install .*|to upgrade Prokop): ([0-9]+) KiB available where ([0-9]+) KiB is needed$/,
     (m, name) =>
       _('Not enough free space for %s: %s KiB free, %s KiB needed')
         .replace('%s', name)
@@ -350,7 +376,7 @@ const COMPONENT_FAILURES: Array<
       ),
   ],
   [
-    /checksum mismatch|has no SHA-256|does not match its published/,
+    /checksum mismatch|has no SHA-256|does not match its published|^Prokop bundle SHA-256 mismatch|^Invalid or missing checksum|^Invalid SHA256SUMS$/,
     (_m, name) =>
       _(
         '%s: the downloaded file does not match its published checksum; it was not installed',

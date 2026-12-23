@@ -4,9 +4,9 @@ set -eu
 # generated sing-box config assigns to a connection (calculated, marked
 # "simulated"; the strategy "configured"), says why when the config cannot
 # answer, and never returns secrets or raw strategy options.
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
-TRACE="$LIB/diagnostics/route_trace.uc"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+LIB="$ROOT/rust/src/router"
+TRACE=diagnostics/route_trace
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 
@@ -45,7 +45,7 @@ JSON
 }
 
 trace() {
-  PROKOP_CONFIG="$WORK/prokop" ucode -L "$LIB" "$TRACE" fixture "$1" "$2" TCP 443 "$3" '' || true
+  PROKOP_CONFIG="$WORK/prokop" "$PROKOP_RUST_CORE" router-v1 "$TRACE" "$LIB" fixture "$1" "$2" TCP 443 "$3" '' || true
 }
 
 write_config ',{"action":"route","inbound":"tproxy-in","rule_set":["main-community"],"outbound":"main-urltest-out"}'

@@ -1,0 +1,3 @@
+#!/bin/sh
+[ -n "${IPKG_INSTROOT:-}" ] && exit 0
+exec /usr/libexec/prokop-core router-v1 service/package /usr/lib/prokop install

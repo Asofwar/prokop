@@ -3,7 +3,7 @@
 // Minimal nft evaluator for the autotune isolation regression tests.
 //
 // It follows one locally generated IPv4 packet through the temporary probe
-// chains (the model printed by `autotune/isolation.uc model`) and then through
+// chains (the model printed by `autotune/isolation model`) and then through
 // the production output chains given as `nft -j` listings, and resolves the
 // policy route that applies to it. Routing follows the kernel: a type-route
 // output chain re-routes a packet with its new mark only when the chain ends

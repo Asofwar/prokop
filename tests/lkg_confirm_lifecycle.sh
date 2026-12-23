@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # A successful start or reload confirms the working configuration as
-# last-known-working (config/snapshots.uc confirm-working) only for what that
+# last-known-working (config/snapshots confirm-working) only for what that
 # start or reload proved (UC-019, UC-020):
 #   - the configuration file is still the one it began with (an edit made
 #     meanwhile queued a reload of its own and was never run);
@@ -13,12 +13,11 @@ set -euo pipefail
 # confirm-working itself then refuses while an unresolved autotune apply
 # names the configuration as its candidate (tests/autotune_apply.sh).
 #
-# The real service/lifecycle.uc runs against a library where every module
+# The real service/lifecycle runs against a library where every module
 # the start and the reload call is a double that records its call.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-LIFECYCLE_UC="$LIB/service/lifecycle.uc"
+LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -44,14 +43,12 @@ FAKE_LIB="$WORK_DIR/lib"
 STATE_DIR="$WORK_DIR/run/prokop"
 mkdir -p "$WORK_DIR/bin" "$WORK_DIR/tables" "$STATE_DIR" "$WORK_DIR/tmp" "$FAKE_LIB/service"
 # Copies, not links: the doubles below replace modules inside the library.
-cp -R "$LIB/core" "$FAKE_LIB/core"
-cp "$LIFECYCLE_UC" "$FAKE_LIB/service/lifecycle.uc"
 printf "config settings 'settings'\n\toption dns_server '1.1.1.1'\n" >"$WORK_DIR/prokop.conf"
 
 export TMPDIR="$WORK_DIR/tmp"
 export PATH="$WORK_DIR/bin:$PATH"
 export TEST_WORK="$WORK_DIR" TEST_LIB="$LIB" EVENTS
-export PROKOP_LIB="$FAKE_LIB"
+export PROKOP_TEST_DRIVER="$FAKE_LIB/peer"
 export PROKOP_BIN="$WORK_DIR/bin/prokop"
 export PROKOP_SERVICE_INIT="$WORK_DIR/bin/init"
 export PROKOP_CONFIG_FILE="$WORK_DIR/prokop.conf"
@@ -79,43 +76,9 @@ chmod +x "$WORK_DIR/bin/"*
 
 # Every module records "<module> <arguments>" and succeeds, except the state
 # predicates that decide the paths; runtime-dir locks go to the real
-# service/state.uc. EDIT_DURING=<module mode> edits the configuration when
+# service/state. EDIT_DURING=<module mode> edits the configuration when
 # that step runs, as a user saving in LuCI meanwhile would.
-fake_module() {
-  mkdir -p "$(dirname "$FAKE_LIB/$1")"
-  cat >"$FAKE_LIB/$1" <<UC
-function q(value) { return "'" + replace("" + value, /'/g, "'\\\\''") + "'"; }
-let mode = "" + (ARGV[0] ?? "");
-let name = "$1";
-if (name == "service/state.uc" && index(mode, "runtime-dir-lock") >= 0) {
-    let command = "ucode -L " + q(getenv("TEST_LIB")) + " " + q(getenv("TEST_LIB") + "/service/state.uc");
-    for (let arg in ARGV)
-        command += " " + q(arg);
-    exit(system(command));
-}
-system("printf '%s\\\\n' " + q(name + " " + join(" ", ARGV)) + " >> " + q(getenv("EVENTS")));
-if ((getenv("EDIT_DURING") || "") == name + " " + mode)
-    system("printf '%s\\\\n' \"\toption dns_rewrite_ttl '30'\" >> " + q(getenv("PROKOP_CONFIG_FILE")));
-if (name == "service/state.uc" && mode == "sing-box-process-conflict")
-    exit(1);
-if (name == "service/state.uc" && mode == "prokop-stably-running")
-    exit(1);
-if (name == "service/state.uc" && mode == "prokop-running")
-    exit((getenv("FAKE_RUNNING") || "") == "1" ? 0 : 1);
-if (name == "service/state.uc" && mode == "has-list-update-sources")
-    exit(1);
-if (name == "singbox/ruleset_cache.uc" && mode == "refresh-if-due")
-    exit(1);
-exit(0);
-UC
-}
-for module in service/state.uc subscription/cache.uc config/validator.uc nft/apply.uc singbox/runtime.uc \
-  singbox/priority.uc singbox/dns_failover.uc singbox/ruleset_cache.uc components/updates.uc \
-  autotune/manager.uc providers/byedpi/runtime.uc providers/zapret/runtime.uc providers/zapret2/runtime.uc \
-  dns/apply.uc diagnostics/runtime.uc diagnostics/health.uc config/snapshots.uc core/packages.uc \
-  service/ui.uc service/reload.uc; do
-  fake_module "$module"
-done
+ln -s "$ROOT_DIR/tests/helpers/lifecycle_peer.sh" "$FAKE_LIB/peer"
 
 reset_case() {
   : >"$EVENTS"
@@ -127,10 +90,10 @@ reset_case() {
   unset EDIT_DURING FAKE_RUNNING
 }
 
-confirmed() { grep -q '^config/snapshots.uc confirm-working lifecycle ' "$EVENTS" 2>/dev/null; }
+confirmed() { grep -q '^config/snapshots confirm-working lifecycle ' "$EVENTS" 2>/dev/null; }
 lifecycle() {
   local status=0
-  timeout -s KILL 60 ucode -L "$FAKE_LIB" "$FAKE_LIB/service/lifecycle.uc" "$@" >/dev/null 2>&1 || status=$?
+  timeout -s KILL 60 "$PROKOP_RUST_CORE" router-v1 service/lifecycle "$TEST_LIB" "$@" >/dev/null 2>&1 || status=$?
   printf '%s\n' "$status"
 }
 # A reload of a running runtime whose plan has no work: the path the WAN-up
@@ -139,7 +102,7 @@ reload_ok() {
   : >"$STATE_DIR/start.explicit"
   export FAKE_RUNNING=1
   [ "$(lifecycle reload wan-up)" = 0 ] || fail "$1: the reload failed"
-  grep -q '^service/reload.uc plan-state-files' "$EVENTS" || fail "$1: the reload did not reach its plan"
+  grep -q '^service/reload plan-state-files' "$EVENTS" || fail "$1: the reload did not reach its plan"
 }
 
 # 1. Controls: a clean start and a clean reload confirm the working
@@ -185,9 +148,9 @@ done
 # 3. The configuration was edited while the start ran: the start ran the
 #    configuration it began with, the edit waits for its queued reload.
 reset_case
-export EDIT_DURING="nft/apply.uc nft-rebuild-runtime-from-uci"
+export EDIT_DURING="nft/apply nft-rebuild-runtime-from-uci"
 [ "$(lifecycle start)" = 0 ] || fail "the start with an edit during it failed"
-grep -q '^nft/apply.uc nft-rebuild-runtime-from-uci' "$EVENTS" || fail "fixture: the edit step did not run"
+grep -q '^nft/apply nft-rebuild-runtime-from-uci' "$EVENTS" || fail "fixture: the edit step did not run"
 ! confirmed || fail "the start confirmed a configuration edited while it ran"
 
 echo "lkg_confirm_lifecycle: PASS"

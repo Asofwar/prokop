@@ -9,7 +9,7 @@ set -euo pipefail
 # written stops before it measures, and an autonomous apply is not started
 # while its crash marker cannot be written: the budget and the cooldown of
 # a crashed apply depend on that marker. A write fails here when its flush
-# fails (sync, core/durable.uc) or when the filesystem is full.
+# fails (sync, core/durable) or when the filesystem is full.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=tests/helpers/autotune_scheduler/setup.sh
@@ -18,6 +18,7 @@ source "$ROOT_DIR/tests/helpers/autotune_scheduler/setup.sh"
 # sync fails while a file of $SYNC_FAIL_GLOB exists that holds
 # $SYNC_FAIL_MATCH (any such file when it is not set).
 mkdir -p "$WORK/bin"
+export PROKOP_TEST_FLUSH="$WORK/bin/sync"
 cat >"$WORK/bin/sync" <<'SH'
 #!/bin/sh
 for file in ${SYNC_FAIL_GLOB:-}; do
@@ -37,15 +38,7 @@ applies() { if [ -e "$WORK/tune/apply.log" ]; then grep -c '^apply ' "$WORK/tune
 
 # One recovery write of the state module: what the read before it found, the
 # result of the write and what the next read finds.
-cat >"$WORK/recover.uc" <<'UC'
-let state = require("autotune.state");
-let s = state.read();
-let from = s.recovered_from;
-let written = state.write(s);
-let again = state.read();
-print(sprintf("%J\n", { from, written, again_from: again.recovered_from || null, again_at: again.recovered_at }));
-UC
-recover() { ucode -L "$LIB" "$WORK/recover.uc" >"$WORK/$1.json"; }
+recover() { "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" recover >"$WORK/$1.json"; }
 
 # ---- a recovery whose write fails keeps the damaged file --------------------------
 corrupt_state
@@ -79,10 +72,10 @@ export PROKOP_AUTOTUNE_STATE_FILE="$FULL/autotune/state.json"
 mkdir -p "$FULL/autotune"
 printf '%s' "$CORRUPT" >"$PROKOP_AUTOTUNE_STATE_FILE"
 head -c 1048576 /dev/zero >"$FULL/fill" 2>/dev/null || true
-ucode -L "$LIB" "$WORK/recover.uc" >"$WORK/full.json"
-grep -q '"written": false' "$WORK/full.json" || fail "a recovery write on a full filesystem must fail: $(cat "$WORK/full.json")"
+"$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" recover >"$WORK/full.json"
+jq -e '.written == false' "$WORK/full.json" >/dev/null || fail "a recovery write on a full filesystem must fail: $(cat "$WORK/full.json")"
 [ "$(cat "$PROKOP_AUTOTUNE_STATE_FILE" 2>/dev/null)" = "$CORRUPT" ] || fail "a full filesystem must leave the damaged state.json in place"
-grep -q '"again_from": "corrupt"' "$WORK/full.json" || fail "after a full filesystem the state must still read as recovered: $(cat "$WORK/full.json")"
+jq -e '.again_from == "corrupt"' "$WORK/full.json" >/dev/null || fail "after a full filesystem the state must still read as recovered: $(cat "$WORK/full.json")"
 SH
 export WORK LIB
 if unshare --mount true 2>/dev/null; then

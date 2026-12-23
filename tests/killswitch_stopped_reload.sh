@@ -6,16 +6,16 @@
 # lift the protection; one that keeps a protected section keeps the last
 # applied protection until the next start (UC-208).
 #
-# Driven through service/initd.uc reload-begin, the entry point init.d runs
+# Driven through service/initd reload-begin, the entry point init.d runs
 # for every reload: configuration change triggers, UI reloads and snapshot
-# restores; and through service/lifecycle.uc reload, which checks again under
+# restores; and through service/lifecycle reload, which checks again under
 # the reload.lock init.d holds for it.
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-INITD_UC="$PROKOP_LIB/service/initd.uc"
-LIFECYCLE_UC="$PROKOP_LIB/service/lifecycle.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+INITD_MODULE=service/initd
+LIFECYCLE_MODULE=service/lifecycle
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -97,12 +97,12 @@ EOF
 # What init.d runs for a reload of a runtime that is down.
 reload() {
   local output
-  output="$(ucode -L "$PROKOP_LIB" "$INITD_UC" reload-begin-fixture "$1" 0 0 1 "" 2>&1)" || true
+  output="$("$PROKOP_RUST_CORE" router-v1 "$INITD_MODULE" "$PROKOP_LIB" reload-begin-fixture "$1" 0 0 1 "" 2>&1)" || true
   printf '%s\n' "$output" | grep -Fq "INITD_RELOAD_ACTION='skip'" ||
     fail "a reload of a stopped Prokop must be skipped (D-15): $output"
 }
 
-# init.d holds reload.lock while service/lifecycle.uc reloads, recorded the
+# init.d holds reload.lock while service/lifecycle reloads, recorded the
 # way core/runtime_lock records an owner. The owner is this shell, an
 # ancestor of the lifecycle as init.d is (LC-3).
 hold_reload_lock() {
@@ -163,11 +163,11 @@ grep -Fq 'could not be read' "$KILLSWITCH_STATE_DIR/state.json" ||
   fail "an unreadable configuration must be reported: $(cat "$KILLSWITCH_STATE_DIR/state.json" 2>/dev/null)"
 
 # A stop that lands after init.d let the reload through is caught again by
-# service/lifecycle.uc under the reload.lock init.d holds for it.
+# service/lifecycle under the reload.lock init.d holds for it.
 arm 1
 sed -i 's/kill_switch=1$/kill_switch=0/' "$PROKOP_UCI_STATE_FILE"
 hold_reload_lock
-ucode -L "$PROKOP_LIB" "$LIFECYCLE_UC" reload on_config_change >"$WORK_DIR/lifecycle.out" 2>&1 ||
+"$PROKOP_RUST_CORE" router-v1 "$LIFECYCLE_MODULE" "$PROKOP_LIB" reload on_config_change >"$WORK_DIR/lifecycle.out" 2>&1 ||
   fail "the reload of a stopped Prokop failed: $(cat "$WORK_DIR/lifecycle.out")"
 assert_lifted "the option unchecked on every section, seen by the reload under reload.lock"
 [ -d "$PROKOP_RELOAD_LOCK_DIR" ] || fail "the reload must leave init.d's reload.lock alone"

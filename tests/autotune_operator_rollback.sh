@@ -2,30 +2,30 @@
 set -euo pipefail
 
 # The operator's rollback of the recorded autotune apply (design H.7,
-# UC-020, UC-069): `prokop autotune_rollback` -> autotune/manager.uc rollback
-# -> the Stage 5 rollback (autotune/apply.uc rollback). Only the admin CLI
+# UC-020, UC-069): `prokop autotune_rollback` -> autotune/manager rollback
+# -> the Stage 5 rollback (autotune/apply rollback). Only the admin CLI
 # carries it (the read-only wrapper has no grant for it, tests/acl_boundary).
 # It never runs next to a run or an apply of the worker; a rolled back
 # candidate pauses in its group and the group shows the rollback as its last
 # change. The status of the page names the recorded apply, whether it still
 # needs a decision and whether it can be rolled back, without any of the
 # configuration (hashes, options, target addresses).
-# Stand-ins: tests/helpers/autotune_scheduler (apply.uc answers from files).
+# Stand-ins: tests/helpers/autotune_scheduler (apply answers from files).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=tests/helpers/autotune_scheduler/setup.sh
 source "$ROOT_DIR/tests/helpers/autotune_scheduler/setup.sh"
-CLI="$ROOT_DIR/prokop/files/usr/bin/prokop"
+CLI="$ROOT_DIR/rust/src/router/commands.rs"
 export PROKOP_AUTOTUNE_APPLY_STATE="$WORK/etc/autotune-apply.json"
 mkdir -p "$WORK/etc"
 rollbacks() { grep -c '^rollback$' "$WORK/tune/apply.log" 2>/dev/null || true; }
-status_with() { # status_with <apply status JSON>: the page status while apply.uc reports it
+status_with() { # status_with <apply status JSON>: the page status while apply reports it
   printf '%s\n' "$1" >"$STUB_APPLY_STATUS"
   manager status >"$WORK/status.json"
 }
 
 # 1. The CLI command: the manager's rollback, no arguments.
-grep -Fq 'autotune_rollback: [ "autotune/manager.uc", "rollback", 0 ]' "$CLI" ||
+grep -Fq '("autotune_rollback", "autotune/manager", "rollback", 0, false)' "$CLI" ||
   fail "prokop autotune_rollback must run the manager's rollback without arguments"
 
 # 2. Status: no apply record -> nothing to show.
@@ -167,7 +167,7 @@ rm -f "$WORK/tune/calls.log"
 cat >"$WORK/tune/www.youtube.com.hook" <<SH
 while [ ! -e "$WORK/run.release" ] && [ -d "$WORK" ]; do sleep 0.05; done
 SH
-ucode -L "$LIB" "$LIB/autotune/manager.uc" run youtube >/dev/null &
+"$PROKOP_RUST_CORE" router-v1 autotune/manager "$LIB" run youtube >/dev/null &
 run_pid=$!; BG_PIDS+=("$run_pid")
 for _ in $(seq 100); do [ -s "$WORK/tune/calls.log" ] && break; sleep 0.1; done
 [ -s "$WORK/tune/calls.log" ] || fail "fixture: the run did not start measuring"

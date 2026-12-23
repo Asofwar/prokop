@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
+LIB="$ROOT/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 export PROKOP_LIB="$LIB" WORK
@@ -9,37 +9,20 @@ export PROKOP_RUNTIME_STATE_DIR="$WORK/run"
 export PROKOP_PROFILES_DIR="$WORK/profiles"
 export PROKOP_SMART_DETECT_DIR="$WORK/detect"
 mkdir -p "$PROKOP_RUNTIME_STATE_DIR" "$PROKOP_PROFILES_DIR" "$WORK/bin"
-cat >"$WORK/contracts.uc" <<'UC'
-let fs = require("fs");
-let c = require("experiments.common");
-let alice = require("config.alice");
-let dns = require("singbox.dns");
-function check(ok, message) { if (!ok) { warn(message, "\n"); exit(1); } }
-let active = { ".name": "settings", dns_type: "doq", dns_server: [ "dns.adguard-dns.com" ], bootstrap_dns_server: [ "77.88.8.8" ] };
-let quic = filter(dns.config(active, {}).servers, (server) => server.type == "quic")[0];
-check(quic.type == "quic" && quic.server_port == 853 && quic.server == "dns.adguard-dns.com", "DoQ hostname must produce QUIC with bootstrap");
-check(dns.server_from_options("custom", "doq", "dns.example.com:8853", "").server_port == 8853, "DoQ custom port lost");
-let disabled = alice.config({});
-check(!disabled.enabled, "Device bypass enabled by default");
-check(alice.interface_matches("wg*", "wg12") && !alice.interface_matches("wg*", "br-lan"), "Interface wildcard must stay prefix scoped");
-print("DNS and device contracts passed\n");
-UC
-ucode -L "$LIB" "$WORK/contracts.uc" >"$WORK/contracts.out" 2>"$WORK/contracts.err" || { cat "$WORK/contracts.err" >&2; exit 1; }
-grep -q '^DNS and device contracts passed' "$WORK/contracts.out" || { cat "$WORK/contracts.err" >&2; exit 1; }
 cat >"$WORK/probe-source.json" <<'JSON'
 {"outbounds":[{"type":"selector","tag":"main-out","outbounds":["node"]},{"type":"socks","tag":"node","server":"example.com","server_port":1080,"domain_resolver":"production-dns"},{"type":"direct","tag":"direct-out"},{"type":"socks","tag":"unrelated","server":"unrelated.example","server_port":1080}]}
 JSON
-ucode -L "$LIB" "$LIB/experiments/smart_detect.uc" fixture-config "$WORK/probe-source.json" main-out >"$WORK/probe.json"
+"$PROKOP_RUST_CORE" router-v1 experiments/smart_detect "$LIB" fixture-config "$WORK/probe-source.json" main-out >"$WORK/probe.json"
 for codes in '28 0 candidate' '0 0 direct_works' '6 0 dns_failed' '60 0 inconclusive' '28 7 proxy_failed'; do
   read -r direct proxy verdict <<<"$codes"
-  ucode -L "$LIB" "$LIB/experiments/smart_detect.uc" fixture example.com "$direct" "$proxy" >"$WORK/verdict.json"
+  "$PROKOP_RUST_CORE" router-v1 experiments/smart_detect "$LIB" fixture example.com "$direct" "$proxy" >"$WORK/verdict.json"
   node - "$WORK/verdict.json" "$verdict" <<'NODE'
 const assert = require('node:assert/strict');
 const data = JSON.parse(require('fs').readFileSync(process.argv[2]));
 assert.equal(data.valid, true); assert.equal(data.verdict, process.argv[3]);
 NODE
 done
-ucode -L "$LIB" "$LIB/experiments/smart_detect.uc" fixture router.lan 28 0 >"$WORK/invalid.json"
+"$PROKOP_RUST_CORE" router-v1 experiments/smart_detect "$LIB" fixture router.lan 28 0 >"$WORK/invalid.json"
 node - "$WORK/probe.json" "$WORK/invalid.json" <<'NODE'
 const assert = require('node:assert/strict'); const fs = require('fs');
 const probe = JSON.parse(fs.readFileSync(process.argv[2]));
@@ -51,8 +34,8 @@ assert.deepEqual(probe.dns.servers, [{type:'udp',tag:'probe-dns',server:'77.88.8
 assert.equal(JSON.parse(fs.readFileSync(process.argv[3])).valid, false);
 NODE
 # Stale/missing snapshots and invalid profile names refuse before restore.
-ucode -L "$LIB" "$LIB/experiments/profiles.uc" list >"$WORK/list.json"
-if ucode -L "$LIB" "$LIB/experiments/profiles.uc" activate Missing >"$WORK/missing.json"; then exit 1; fi
+"$PROKOP_RUST_CORE" router-v1 experiments/profiles "$LIB" list >"$WORK/list.json"
+if "$PROKOP_RUST_CORE" router-v1 experiments/profiles "$LIB" activate Missing >"$WORK/missing.json"; then exit 1; fi
 node - "$WORK/list.json" "$WORK/missing.json" <<'NODE'
 const fs = require('fs'); const assert = require('node:assert/strict');
 assert.deepEqual(JSON.parse(fs.readFileSync(process.argv[2])).profiles, []);
@@ -68,9 +51,9 @@ config settings 'settings'
  option dns_server '1.1.1.1'
  option password 'private-fixture'
 UCI
-ucode -L "$LIB" "$LIB/experiments/profiles.uc" save Office >"$WORK/saved.json"
-ucode -L "$LIB" "$LIB/experiments/profiles.uc" list >"$WORK/named.json"
-ucode -L "$LIB" "$LIB/experiments/profiles.uc" remove Office >"$WORK/removed.json"
+"$PROKOP_RUST_CORE" router-v1 experiments/profiles "$LIB" save Office >"$WORK/saved.json"
+"$PROKOP_RUST_CORE" router-v1 experiments/profiles "$LIB" list >"$WORK/named.json"
+"$PROKOP_RUST_CORE" router-v1 experiments/profiles "$LIB" remove Office >"$WORK/removed.json"
 node - "$WORK/saved.json" "$WORK/named.json" "$PROKOP_SNAPSHOT_DIR" <<'NODE'
 const fs=require('fs'),assert=require('node:assert/strict'); const saved=JSON.parse(fs.readFileSync(process.argv[2]));
 assert.equal(saved.success,true);assert.deepEqual(JSON.parse(fs.readFileSync(process.argv[3])).profiles,[{name:'Office',snapshot:saved.snapshot}]);
@@ -83,7 +66,7 @@ PROC="$WORK/proc"
 mkdir -p "$PROC/net" "$PROC/4242/fd"
 ln -s 'socket:[111]' "$PROC/4242/fd/3"; ln -s 'socket:[112]' "$PROC/4242/fd/4"; ln -s /dev/null "$PROC/4242/fd/0"
 TCP_HEAD='  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode'
-ports() { PROKOP_SMART_DETECT_PROC="$PROC" ucode -L "$LIB" "$LIB/experiments/smart_detect.uc" fixture-ports 4242 | tr -d '\n '; }
+ports() { PROKOP_SMART_DETECT_PROC="$PROC" "$PROKOP_RUST_CORE" router-v1 experiments/smart_detect "$LIB" fixture-ports 4242 | tr -d '\n '; }
 expect_ports() { local got; got="$(ports)"; [[ "$got" == "$1" ]] || { printf 'smart detect ports: want %s, got %s (%s)\n' "$1" "$got" "$2" >&2; exit 1; }; }
 printf '%s\n   0: 0100007F:11EE 0100007F:A000 06 00000000:00000000 03:00000123 00000000     0        0 0 3 0000000000000000\n   1: 0100007F:0035 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 99 1 0000000000000000 100 0 0 10 0\n' "$TCP_HEAD" >"$PROC/net/tcp"
 printf '%s\n' "$TCP_HEAD" >"$PROC/net/tcp6"
@@ -97,7 +80,7 @@ expect_ports '{"readable":false,"free":false,"owned":false}' 'an unreadable sock
 # Smart Detect's resolver: the running sing-box's bootstrap DNS, else the
 # active entry of the configured list (several servers, a port).
 export PROKOP_DNS_FAILOVER_STATE_FILE="$WORK/dns-failover.json"
-resolver() { printf '%s' "$1" >"$WORK/rs.json"; printf '%s' "$2" >"$WORK/rset.json"; ucode -L "$LIB" "$LIB/experiments/smart_detect.uc" fixture-resolver "$WORK/rs.json" "$WORK/rset.json" | tr -d '\n '; }
+resolver() { printf '%s' "$1" >"$WORK/rs.json"; printf '%s' "$2" >"$WORK/rset.json"; "$PROKOP_RUST_CORE" router-v1 experiments/smart_detect "$LIB" fixture-resolver "$WORK/rs.json" "$WORK/rset.json" | tr -d '\n '; }
 expect_resolver() { local got; got="$(resolver "$1" "$2")"; [[ "$got" == "$3" ]] || { printf 'smart detect resolver: want %s, got %s (%s)\n' "$3" "$got" "$4" >&2; exit 1; }; }
 expect_resolver '{"dns":{"servers":[{"type":"udp","tag":"bootstrap-dns-server","server":"1.1.1.1","server_port":53}]}}' '{"bootstrap_dns_server":["77.88.8.8","8.8.8.8"]}' '{"resolver":{"server":"1.1.1.1","server_port":53}}' 'running bootstrap DNS wins'
 expect_resolver '{}' '{"bootstrap_dns_server":["77.88.8.8","8.8.8.8"]}' '{"resolver":{"server":"77.88.8.8","server_port":53}}' 'two configured servers are not one address'
@@ -110,8 +93,8 @@ cat >"$WORK/probe-iface.json" <<'JSON'
 {"dns":{"servers":[{"type":"udp","tag":"bootstrap-dns-server","server":"77.88.8.8","server_port":53},{"type":"https","tag":"vpn-1-domain-resolver","server":"dns.example","domain_resolver":"bootstrap-dns-server","detour":"vpn-1-out"},{"type":"fakeip","tag":"fakeip-server"}]},
  "outbounds":[{"type":"direct","tag":"vpn-1-out","bind_interface":"tun0","domain_resolver":"vpn-1-domain-resolver"},{"type":"selector","tag":"vpn-out","outbounds":["vpn-1-out"]},{"type":"direct","tag":"fake-out","domain_resolver":"fakeip-server"}]}
 JSON
-ucode -L "$LIB" "$LIB/experiments/smart_detect.uc" fixture-config "$WORK/probe-iface.json" vpn-out >"$WORK/probe-iface.out"
-ucode -L "$LIB" "$LIB/experiments/smart_detect.uc" fixture-config "$WORK/probe-iface.json" fake-out >"$WORK/probe-fake.out" || true
+"$PROKOP_RUST_CORE" router-v1 experiments/smart_detect "$LIB" fixture-config "$WORK/probe-iface.json" vpn-out >"$WORK/probe-iface.out"
+"$PROKOP_RUST_CORE" router-v1 experiments/smart_detect "$LIB" fixture-config "$WORK/probe-iface.json" fake-out >"$WORK/probe-fake.out" || true
 node - "$WORK/probe-iface.out" "$WORK/probe-fake.out" <<'NODE'
 const assert = require('node:assert/strict'); const fs = require('fs');
 const probe = JSON.parse(fs.readFileSync(process.argv[2]));

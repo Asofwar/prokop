@@ -224,23 +224,29 @@ function extractConfigDefaults(repo, fields) {
 }
 
 function extractBackend(repo, fields) {
+  const migration = path.join(repo, "rust", "src", "router", "schema", "migration.json");
+  if (fs.existsSync(migration)) {
+    const { options, urltest } = JSON.parse(fs.readFileSync(migration, "utf8"));
+    for (const key of [...options, ...urltest]) {
+      addUnique(ensure(fields, key).migrations, rel(repo, migration));
+    }
+  }
   const backendRoot = fs.existsSync(path.join(repo, "prokop")) ? "prokop" : legacyStem;
   const roots = [
-    path.join(repo, backendRoot, "files", "usr", "lib"),
+    // The optional historical 0.7 inventory scans plain shell source only.
+    fs.existsSync(migration) ? path.join(repo, "rust", "src", "router")
+      : path.join(repo, backendRoot, "files", "usr", "lib"),
     path.join(repo, backendRoot, "files", "usr", "bin"),
     path.join(repo, backendRoot, "files", "etc", "init.d"),
   ];
   const files = roots
     .flatMap((root) => walkFiles(root))
-    .filter((file) => /\.(sh|uc)$/.test(file) || ["prokop", legacyStem].includes(path.basename(file)));
+    .filter((file) => /\.(sh|rs|init)$/.test(file) || ["prokop", legacyStem].includes(path.basename(file)));
   const installer = path.join(repo, "install.sh");
   if (fs.existsSync(installer)) files.push(installer);
 
   const shellOptionRe = /\bconfig_(?:get|get_bool|list_foreach)\s+\S+\s+(?:"[^"]+"|'[^']+'|\$[A-Za-z_][A-Za-z0-9_]*|\$\{[^}]+\})\s+["']([A-Za-z0-9_]+)["']/g;
-  const ucodeOptionRe = /\b(?:option|list_option|bool_option|int_option)\(\s*[^,\n]+,\s*["']([A-Za-z0-9_]+)["']/g;
-  const ucodeStaticOptionKeyArrayRe = /^\s*\[\s*["']([A-Za-z0-9_]+)["']\s*,/gm;
   const migrationRe = new RegExp(`\\b(?:prokop|${legacyStem})_uci_(?:set_option|set_option_if_missing|delete_option|add_list_unique)\\s+["'$A-Za-z0-9_{}.-]+\\s+["']([A-Za-z0-9_]+)["']`, "g");
-  const ucodeMigrationRe = /\b(?:set_option|set_option_if_missing|delete_option|add_list_unique)\(\s*[^,\n]+,\s*[^,\n]+,\s*["']([A-Za-z0-9_]+)["']/g;
 
   for (const file of files) {
     const data = readFileIfExists(file);
@@ -248,18 +254,19 @@ function extractBackend(repo, fields) {
     for (const match of backendScanData.matchAll(shellOptionRe)) {
       addUnique(ensure(fields, match[1]).backend, rel(repo, file));
     }
-    for (const match of backendScanData.matchAll(ucodeOptionRe)) {
-      addUnique(ensure(fields, match[1]).backend, rel(repo, file));
-    }
-    if (backendScanData.includes("option(server, field[0]")) {
-      for (const match of backendScanData.matchAll(ucodeStaticOptionKeyArrayRe)) {
-        addUnique(ensure(fields, match[1]).backend, rel(repo, file));
+    if (file.endsWith(".rs")) {
+      // Include typed accessors, indexed fields and lists of option names.
+      // Test fixtures cannot keep a removed production setting alive.
+      const modulePath = rel(repo, file);
+      if (modulePath.includes("/fixtures/") || modulePath.endsWith("/fixtures.rs")) continue;
+      const source = data.split("#[cfg(test)]")[0];
+      const fieldRe = /(?:\.(?:s|on|opt|get|list|text|keys|set|del|remove|has|option|bool|int|contains_key)\((?:\w+,\s*)?|\[\s*|^\s*)"([a-z][a-z0-9_]*)"/gm;
+      const area = modulePath.includes("/migration/") ? "migrations" : "backend";
+      for (const match of source.matchAll(fieldRe)) {
+        addUnique(ensure(fields, match[1])[area], rel(repo, file));
       }
     }
     for (const match of backendScanData.matchAll(migrationRe)) {
-      addUnique(ensure(fields, match[1]).migrations, rel(repo, file));
-    }
-    for (const match of backendScanData.matchAll(ucodeMigrationRe)) {
       addUnique(ensure(fields, match[1]).migrations, rel(repo, file));
     }
   }

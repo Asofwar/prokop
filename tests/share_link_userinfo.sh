@@ -9,10 +9,10 @@ set -euo pipefail
 # The userinfo is percent-decoded only (RFC 3986), once, and ss:// links are
 # written in URL-safe base64 (SIP002).
 #
-# subscription/parser.uc and share_link.uc run for real.
+# subscription/parser and share_link run for real.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 
 fail() {
   printf 'FAIL: %s\n' "$1" >&2
@@ -21,7 +21,7 @@ fail() {
 
 field() { # field <link> <jq filter>
   local out
-  out="$(ucode -L "$LIB" "$LIB/subscription/parser.uc" share-link-outbound "$1" t)" || fail "the link $1 was refused"
+  out="$("$PROKOP_RUST_CORE" router-v1 subscription/parser "$LIB" share-link-outbound "$1" t)" || fail "the link $1 was refused"
   jq -r "$2" <<<"$out"
 }
 expect() { # expect <link> <jq filter> <value>
@@ -42,10 +42,8 @@ expect 'socks5://us%3Aer:p+a%2525ss@example.com:1080' .username 'us:er'
 expect 'socks5://us%3Aer:p+a%2525ss@example.com:1080' .password 'p+a%25ss'
 
 # Prokop's own ss:// link parses back to the same password.
-link="$(ucode -L "$LIB" -e '
-  let sl = require("subscription.share_link");
-  print(sl.serialize_outbound_link({ type: "shadowsocks", tag: "n", server: "example.com", server_port: 443,
-    method: "aes-256-gcm", password: "p>>?~" }));')"
+entry='{"type":"shadowsocks","tag":"n","server":"example.com","server_port":443,"method":"aes-256-gcm","password":"p>>?~"}'
+link="$(printf %s "$entry" | "$PROKOP_RUST_CORE" serialize-v1 "$(printf %s "$entry" | wc -c)" | tail -1 | jq -er '.link')"
 case "$link" in ss://*[+/]*@*) fail "the ss:// link is not URL-safe base64: $link" ;; esac
 expect "$link" .password 'p>>?~'
 

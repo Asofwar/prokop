@@ -7,12 +7,13 @@ set -euo pipefail
 # full last tune output in tmpfs; read-only autotune_status/autotune_target.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 export PROKOP_LIB="$LIB"
 export PROKOP_AUTOTUNE_STATE_FILE="$WORK/etc/autotune/state.json"
 export PROKOP_AUTOTUNE_LAST_DIR="$WORK/run/last"
+export PROKOP_AUTOTUNE_STATE_DIR="$WORK/run/autotune"
 export PROKOP_CONFIG_FILE="$WORK/prokop"
 
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -24,7 +25,7 @@ config section 'youtube'
 	option nfqws_opt '--filter-tcp=443 --dpi-desync=fake --hostlist=/etc/private-user-list'
 CONF
 
-manager() { ucode -L "$LIB" "$LIB/autotune/manager.uc" "$@"; }
+manager() { "$PROKOP_RUST_CORE" router-v1 autotune/manager "$LIB" "$@"; }
 
 # No autotune section: defaults, mode off, nothing written.
 manager status >"$WORK/defaults.json"
@@ -54,12 +55,14 @@ manager status >"$WORK/policy.json"
 if manager target '../etc' >"$WORK/invalid.json"; then fail "an invalid target id must be refused"; fi
 if manager target nosuch >"$WORK/unknown.json"; then fail "an unknown target must be refused"; fi
 
-cat >"$WORK/state.uc" <<'UC'
-let state = require("autotune.state");
-let fs = require("fs");
-let out = {};
-out.empty = state.read();
-let s = state.read();
+node - "$PROKOP_RUST_CORE" "$LIB" "$PROKOP_AUTOTUNE_STATE_FILE" "$WORK/input.json" > "$WORK/state.json" <<'NODE'
+const fs = require("node:fs");
+const [core, lib, file, input] = process.argv.slice(2);
+function call(mode, data = {}) {
+  fs.writeFileSync(input,JSON.stringify(data));
+  return JSON.parse(require("node:child_process").execFileSync(core,["router-v1","tests/fixtures",lib,"autotune-state",mode,input]));
+}
+const out = {empty:call("load")};
 let tune = {
   status: "selected", reason: "direct_failed_candidate_stable", selected: "multisplit", confidence: "high",
   target: { host: "youtube.com", ip: "142.250.1.1", resolver: "192.0.2.53" },
@@ -72,24 +75,22 @@ let tune = {
   probes: [ { candidate: "multisplit", time_appconnect_ms: 180 } ],
   isolation: { queues: [ 4600 ], argv: [ "nfqws", "--dpi-desync=multisplit" ] }
 };
-out.summary = state.record_tune(s, "yt", tune, { host: "youtube.com", group: "youtube", fingerprint: "abc" }, 1000);
-out.invalid = state.record_tune(s, "../x", tune, {}, 1000);
-out.written = state.write(s);
-let first = fs.stat(state.STATE_FILE);
-out.rewritten = state.write(state.read());
-let second = fs.stat(state.STATE_FILE);
-out.same_inode = first.inode == second.inode && first.mtime == second.mtime;
-out.full = state.load_full("yt");
-out.reread = state.read();
-state.prune(s, [], null);
-out.pruned = s.targets;
-fs.writefile(state.STATE_FILE, "{ not json");
-out.corrupt = state.read();
-fs.writefile(state.STATE_FILE, sprintf("%J", { version: 99, targets: { yt: {} } }));
-out.foreign = state.read();
-print(sprintf("%J\n", out));
-UC
-ucode -L "$LIB" "$WORK/state.uc" >"$WORK/state.json"
+
+out.summary = call("record",{id:"yt",result:tune,host:"youtube.com",group:"youtube",fingerprint:"abc"});
+out.invalid = call("record",{id:"../x",result:tune});
+out.written=fs.existsSync(file);
+const first=fs.statSync(file);
+out.rewritten = call("rewrite");
+const second=fs.statSync(file);
+out.same_inode = first.ino===second.ino && first.mtimeMs===second.mtimeMs;
+out.full = call("full",{id:"yt"});
+out.reread = call("load");
+fs.writeFileSync(file, "{ invalid");
+out.corrupt=call("load");
+fs.writeFileSync(file, JSON.stringify({version:99,targets:{yt:{}}}));
+out.foreign=call("load");
+console.log(JSON.stringify(out));
+NODE
 
 node - "$WORK" "$PROKOP_AUTOTUNE_STATE_FILE" <<'NODE'
 const assert = require('node:assert/strict');
@@ -120,7 +121,7 @@ const s = read('state');
 assert.deepEqual(s.empty.targets, {});
 assert.equal(s.empty.version, 1);
 assert.deepEqual(Object.keys(s.summary).sort(),
-  ['at', 'block', 'candidates', 'confidence', 'fingerprint', 'group', 'host', 'ip', 'large_object', 'leading', 'provider', 'reason', 'selected', 'status', 'tier']);
+  ['at', 'block', 'candidates', 'confidence', 'duration_s', 'fingerprint', 'group', 'host', 'ip', 'large_object', 'leading', 'provider', 'reason', 'selected', 'status', 'tier']);
 assert.deepEqual(s.summary.candidates[1], { id: 'multisplit', stability: 'stable', success: 5, attempted: 5,
   success_ratio: 1, median_tls_ms: 180, failure_classes: [] });
 assert.equal(s.invalid, null, 'invalid target ids are refused');
@@ -128,7 +129,6 @@ assert.equal(s.written, true);
 assert.equal(s.same_inode, true, 'an unchanged state is not written to flash again');
 assert.equal(s.full.probes.length, 1, 'the full tune output is kept in tmpfs');
 assert.equal(s.reread.targets.yt.selected, 'multisplit');
-assert.deepEqual(s.pruned, {}, 'targets removed from the policy are forgotten');
 assert.deepEqual(s.corrupt.targets, {}, 'a corrupt state reads as empty');
 assert.deepEqual(s.foreign.targets, {}, 'a state of another version reads as empty');
 

@@ -132,7 +132,7 @@ async function saveModal(action, formValues = {}) {
     assert.deepEqual(pick(await saveModal(action)), saved, `unchanged ${action} keeps hidden settings`);
 
   // Changing the action away from Connection is the deliberate removal path
-  // for the cascade: validator.uc rejects cascade on any other action.
+  // for the cascade: validator rejects cascade on any other action.
   for (const action of ['dns', 'block', 'bypass', 'byedpi', 'zapret']) {
     const rule = await saveModal('connection', { action });
     assert.equal(rule.action, action);

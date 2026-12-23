@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# routing/resolve.uc decides a rule_set matcher by asking sing-box itself
+# routing/resolve decides a rule_set matcher by asking sing-box itself
 # ("sing-box rule-set match") about the local list file the generated config
 # names. A list it cannot ask about (remote, missing file, failing command,
 # a target that is not a plain host/address) stays undecidable: never guessed.
 #
-# The stand-in for sing-box (helpers/sing_box_rule_set_stub.uc) answers the
+# The stand-in for sing-box (the native rule-set fixture) answers the
 # way the real binary does: a hit is printed on stderr ("match rules.[i]:"),
 # stdout stays empty and the exit status is 0 with or without a hit (UC-198).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB=/usr/lib/prokop
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 
@@ -19,17 +19,17 @@ fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 
 cat >"$WORK/sing-box" <<EOF
 #!/bin/sh
-exec ucode -- "$ROOT_DIR/tests/helpers/sing_box_rule_set_stub.uc" "\$@"
+exec "$PROKOP_RUST_CORE" router-v1 tests/fixtures /usr/lib/prokop sing-box "\$@"
 EOF
 chmod +x "$WORK/sing-box"
 export PROKOP_RULESET_MATCH_BIN="$WORK/sing-box"
 export RULESET_STUB_CALLS="$WORK/calls"
 
 # A "binary" list of the stand-in is "SRS" + source JSON, stored the way
-# singbox/ruleset_cache.uc leaves it: with the record of its check and shape.
+# singbox/ruleset_cache leaves it: with the record of its check and shape.
 binary_list() {
     printf 'SRS\n%s\n' "$2" >"$WORK/$1"
-    ucode -L "$LIB" "$ROOT_DIR/tests/helpers/rule_set_record.uc" "$WORK/$1"
+    "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" record "$WORK/$1"
 }
 binary_list youtube.srs '{ "version": 3, "rules": [ { "domain_suffix": [ "youtube.com" ] } ] }'
 binary_list other.srs '{ "version": 3, "rules": [ { "domain": [ "example.org" ] } ] }'
@@ -45,28 +45,17 @@ config section 'main'
 	option action 'connection'
 EOF
 
-cat >"$WORK/resolve.uc" <<'EOF'
-let fs = require("fs"), r = require("routing.resolve");
-let sections = r.parse_config(fs.readfile(ARGV[0]));
-let c = json(fs.readfile(ARGV[1]));
-let t = r.target(c.host, c.ip || "198.18.0.9", { fakeip: c.fakeip != false });
-let config = { route: { final: "direct-out", rule_set: c.rule_set, rules: c.rules },
-    outbounds: [ { type: "direct", tag: "direct-out" }, { type: "vless", tag: "main-out" },
-        { type: "direct", tag: "youtube-out", routing_mark: 16777217 } ] };
-let got = r.resolve(config, sections, t);
-print(sprintf("%J\n", { status: got.status, reason: got.reason, rule: got.route_rule, section: got.section, kind: got.kind }));
-EOF
 
 # case <name> <json> -> prints the compact result
 resolve() {
     printf '%s' "$2" >"$WORK/$1.json"
     : >"$WORK/calls"
-    PROKOP_LIB="$LIB" ucode -L "$LIB" "$WORK/resolve.uc" "$WORK/prokop" "$WORK/$1.json"
+    PROKOP_LIB="$LIB" node "$ROOT_DIR/tests/helpers/route_owner/resolve_ruleset.js" "$WORK/prokop" "$WORK/$1.json"
 }
 expect() { # name json want
     local got
     got="$(resolve "$1" "$2")"
-    [ "$got" = "$3" ] || fail "$1: got $got, want $3"
+    [ "$got" = "$(printf '%s' "$3" | jq -c .)" ] || fail "$1: got $got, want $3"
 }
 
 sets="[ { \"type\": \"local\", \"tag\": \"yt\", \"format\": \"binary\", \"path\": \"$WORK/youtube.srs\" },
@@ -201,7 +190,7 @@ for name in "a';touch\${IFS}PWNED;'.srs" 'b $(touch PWNED) `touch PWNED` ; touch
     hostile="[ { \"type\": \"local\", \"tag\": \"yt\", \"format\": \"binary\", \"path\": \"${path//\\/\\\\}\" } ]"
     got="$(cd "$WORK/hostile" && resolve hostile "{ \"host\": \"youtube.com\", \"rule_set\": $hostile, \"rules\": [ $yt ] }")"
     if [ -e "$WORK/hostile/PWNED" ] || [ -e "$WORK/PWNED" ]; then fail "hostile path $name: a command in the path was run"; fi
-    [ "$got" = "$zapret" ] || fail "hostile path $name: got $got, want $zapret"
+    [ "$got" = "$(printf '%s' "$zapret" | jq -c .)" ] || fail "hostile path $name: got $got, want $zapret"
     grep -qxF "rule-set match -f binary $path youtube.com" "$WORK/calls" || fail "hostile path $name: sing-box was not asked about the file"
 done
 

@@ -1,11 +1,10 @@
 #!/bin/sh
 set -eu
 
-ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+ROOT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
-LIB_DIR="$ROOT_DIR/prokop/files/usr/lib"
-CLI="$ROOT_DIR/tests/fixtures/process_identity_cli.uc"
+LIB_DIR="$ROOT_DIR/rust/src/router"
 STATE_DIR="$(mktemp -d)"
 sleep 300 &
 foreign_pid=$!
@@ -30,16 +29,16 @@ export ZAPRET2_LOG_DIR="$ZAPRET2_STATE_DIR/log"
 mkdir -p "$BYEDPI_PID_DIR" "$BYEDPI_CHILD_PID_DIR" "$BYEDPI_LOG_DIR" "$ZAPRET2_PID_DIR" "$ZAPRET2_CHILD_PID_DIR" "$ZAPRET2_LOG_DIR"
 
 for file in "$PROKOP_DNS_FAILOVER_PID_FILE" "$PROKOP_PRIORITY_PID_FILE" "$BYEDPI_PID_DIR/example.pid" "$BYEDPI_CHILD_PID_DIR/example.pid" "$ZAPRET2_PID_DIR/example.pid" "$ZAPRET2_CHILD_PID_DIR/example.pid"; do
-    ucode -L "$LIB_DIR" "$CLI" record "$file" "$foreign_pid"
+    "$PROKOP_RUST_CORE" router-v1 core/pidfile_cli "$LIB_DIR" record "$foreign_pid" "$file"
 done
 
-ucode -L "$LIB_DIR" "$LIB_DIR/singbox/dns_failover.uc" stop-runtime
+"$PROKOP_RUST_CORE" router-v1 singbox/dns_failover "$LIB_DIR" stop-runtime
 kill -0 "$foreign_pid"
-ucode -L "$LIB_DIR" "$LIB_DIR/singbox/priority.uc" stop-runtime
+"$PROKOP_RUST_CORE" router-v1 singbox/priority "$LIB_DIR" stop-runtime
 kill -0 "$foreign_pid"
-ucode -L "$LIB_DIR" "$LIB_DIR/providers/byedpi/runtime.uc" stop-runtime
+"$PROKOP_RUST_CORE" router-v1 providers/byedpi/runtime "$LIB_DIR" stop-runtime
 kill -0 "$foreign_pid"
-ucode -L "$LIB_DIR" "$LIB_DIR/providers/zapret2/runtime.uc" stop-runtime
+"$PROKOP_RUST_CORE" router-v1 providers/zapret2/runtime "$LIB_DIR" stop-runtime
 kill -0 "$foreign_pid"
 
 printf 'foreign_pid_stop: PASS\n'

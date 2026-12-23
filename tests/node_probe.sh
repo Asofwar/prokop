@@ -7,7 +7,7 @@ set -eo pipefail
 #     holding every node of the rule and a mixed inbound on the loopback
 #     address routed to it; the rule's selector is the same as without it;
 #     without the option nothing is added and the signature is unchanged;
-#   - node_probe.uc points only the probe selector at the node, with the
+#   - node_probe points only the probe selector at the node, with the
 #     "auto" mark, checks the node against the running pool and judges a
 #     request as success, failure or inconclusive; a failure of the check
 #     itself never counts against the node;
@@ -16,9 +16,9 @@ set -eo pipefail
 #     the watchdog ends a lease at its deadline.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-GENERATOR_UC="$LIB/singbox/generator.uc"
-PROBE_UC="$LIB/singbox/node_probe.uc"
+LIB="$ROOT_DIR/rust/src/router"
+GENERATOR_MODULE=singbox/generator
+PROBE_MODULE=singbox/node_probe
 W="$(mktemp -d)"
 
 cleanup() { rm -rf "$W"; }
@@ -55,75 +55,75 @@ JSON
 generate() { # name node_probe_proxy node_probe_other
   fixture "$2" "$3" >"$W/fixture-$1.json"
   mkdir -p "$W/config-$1.json.section-cache"
-  ucode -L "$LIB" "$GENERATOR_UC" generate-config-fixture \
+  "$PROKOP_RUST_CORE" router-v1 "$GENERATOR_MODULE" "$LIB" generate-config-fixture \
     "$W/fixture-$1.json" "$W/config-$1.json" "127.0.0.1" >"$W/generate.log" 2>&1 ||
     fail "generation failed: $(cat "$W/generate.log")"
 }
 
 fixture 1 0 | sed 's/"urltests":/"scenario_group":"proxy-urltest-ut_main-out","urltests":/' >"$W/group.json"
 mkdir -p "$W/group-config.json.section-cache"
-ucode -L "$LIB" "$GENERATOR_UC" generate-config-fixture "$W/group.json" "$W/group-config.json" "127.0.0.1"
+"$PROKOP_RUST_CORE" router-v1 "$GENERATOR_MODULE" "$LIB" generate-config-fixture "$W/group.json" "$W/group-config.json" "127.0.0.1"
 node -e 'const g=require(process.argv[1]).outbounds.find(o=>o.tag==="proxy-out"); if(g.outbounds.length!==1||g.default!=="proxy-urltest-ut_main-out")process.exit(1)' "$W/group-config.json"
 sed 's/proxy-urltest-ut_main-out/missing/' "$W/group.json" >"$W/missing.json"
-if ucode -L "$LIB" "$GENERATOR_UC" generate-config-fixture "$W/missing.json" "$W/group-config.json" "127.0.0.1" >/dev/null 2>&1; then fail "missing group allowed"; fi
+if "$PROKOP_RUST_CORE" router-v1 "$GENERATOR_MODULE" "$LIB" generate-config-fixture "$W/missing.json" "$W/group-config.json" "127.0.0.1" >/dev/null 2>&1; then fail "missing group allowed"; fi
 
 # 1. The probe path of a rule with node_probe.
 generate on 1 0
 generate off 0 0
 generate both 1 1
-ucode -e '
+node -e '
 let fs = require("fs");
-let on = json(fs.readfile(ARGV[0]));
-let off = json(fs.readfile(ARGV[1]));
-let cache = json(fs.readfile(ARGV[2]));
-function fail(message) { die(message + "\n"); }
-function find(list, fn) { for (let item in list || []) if (fn(item)) return item; return null; }
-let main = find(on.outbounds, (o) => o.tag == "proxy-out");
-let probe = find(on.outbounds, (o) => o.tag == "proxy-out-probe");
-if (!probe || probe.type != "selector" || sprintf("%J", probe.outbounds) != sprintf("%J", [ "proxy-1-out", "proxy-2-out" ]))
-    fail("the probe selector must hold every node of the rule: " + sprintf("%J", probe));
-if (index(probe.outbounds, "proxy-urltest-ut_main-out") >= 0)
-    fail("the probe selector must hold nodes only, not the URLTest group");
-if (sprintf("%J", main) != sprintf("%J", find(off.outbounds, (o) => o.tag == "proxy-out")))
-    fail("node_probe changed the rule selector: " + sprintf("%J", main));
-if (find(on.outbounds, (o) => o.tag == "other-out-probe"))
-    fail("a rule without node_probe got a probe selector");
-let inbound = find(on.inbounds, (i) => i.listen_port == 4620);
-if (!inbound || inbound.type != "mixed" || inbound.listen != "127.0.0.1")
-    fail("the probe inbound must be a mixed inbound on 127.0.0.1:4620: " + sprintf("%J", inbound));
-let rule = find(on.route.rules, (r) => r.inbound == inbound.tag);
-if (!rule || rule.outbound != probe.tag || length(keys(rule)) != 3)
-    fail("the probe inbound must route to the probe selector and nothing else: " + sprintf("%J", rule));
+let on = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+let off = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+let cache = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
+function fail(message) {
+  throw new Error(message + "\n");
+}
+function find(list, fn) {
+  for (let item of list || []) if (fn(item)) return item;
+  return null;
+}
+let main = find(on.outbounds, o => o.tag == "proxy-out");
+let probe = find(on.outbounds, o => o.tag == "proxy-out-probe");
+if (!probe || probe.type != "selector" || JSON.stringify(probe.outbounds) != JSON.stringify(["proxy-1-out", "proxy-2-out"])) fail("the probe selector must hold every node of the rule: " + JSON.stringify(probe));
+if (probe.outbounds.indexOf("proxy-urltest-ut_main-out") >= 0) fail("the probe selector must hold nodes only, not the URLTest group");
+if (JSON.stringify(main) != JSON.stringify(find(off.outbounds, o => o.tag == "proxy-out"))) fail("node_probe changed the rule selector: " + JSON.stringify(main));
+if (find(on.outbounds, o => o.tag == "other-out-probe")) fail("a rule without node_probe got a probe selector");
+let inbound = find(on.inbounds, i => i.listen_port == 4620);
+if (!inbound || inbound.type != "mixed" || inbound.listen != "127.0.0.1") fail("the probe inbound must be a mixed inbound on 127.0.0.1:4620: " + JSON.stringify(inbound));
+let rule = find(on.route.rules, r => r.inbound == inbound.tag);
+if (!rule || rule.outbound != probe.tag || Object.keys(rule).length != 3) fail("the probe inbound must route to the probe selector and nothing else: " + JSON.stringify(rule));
 let np = cache.nodeProbe || {};
-if (np.section != "proxy" || np.tag != probe.tag || np.port != 4620 || np.inbound != inbound.tag)
-    fail("the section cache does not name the probe: " + sprintf("%J", np));
-if (match(probe.tag, /-out-probe$/) == null)
-    fail("the stop capture (service/lifecycle.uc) skips only -out-probe selectors: " + probe.tag);
-' "$W/config-on.json" "$W/config-off.json" "$W/config-on.json.section-cache/proxy.json" || fail "probe path generation"
+if (np.section != "proxy" || np.tag != probe.tag || np.port != 4620 || np.inbound != inbound.tag) fail("the section cache does not name the probe: " + JSON.stringify(np));
+if (probe.tag.match(/-out-probe$/) == null) fail("the stop capture (service/lifecycle) skips only -out-probe selectors: " + probe.tag);
+' -- "$W/config-on.json" "$W/config-off.json" "$W/config-on.json.section-cache/proxy.json" || fail "probe path generation"
 
 if grep -q -- '-out-probe' "$W/config-off.json"; then fail "a probe selector was generated without node_probe"; fi
 if grep -q '"listen_port": 462' "$W/config-off.json"; then fail "a probe inbound was generated without node_probe"; fi
-ucode -e '
-let c = json(require("fs").readfile(ARGV[0]));
-let ports = sort(map(filter(c.inbounds, (i) => match(i.tag, /^node-probe-/) != null), (i) => i.listen_port));
-if (sprintf("%J", ports) != "[ 4620, 4621 ]") die("each rule needs a port of its own: " + sprintf("%J", ports) + "\n");
-' "$W/config-both.json" || fail "probe ports"
+node -e '
+let c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+let ports = c.inbounds.filter(i => i.tag.match(/^node-probe-/) != null).map(i => i.listen_port).sort();
+if (JSON.stringify(ports) != JSON.stringify([4620, 4621])) throw new Error("each rule needs a port of its own: " + JSON.stringify(ports) + "\n");
+' -- "$W/config-both.json" || fail "probe ports"
 
 # 1b. A node named like the probe selector gets another tag (SB-12).
-fixture 1 0 | ucode -e '
-let f = json(require("fs").readfile("/dev/stdin"));
-f.section[0].outbound_jsons = [ sprintf("%J", { type: "direct", tag: "proxy-out-probe" }) ];
-print(sprintf("%J\n", f));' >"$W/fixture-clash.json"
+fixture 1 0 | node -e '
+let f = JSON.parse(require("fs").readFileSync(0, "utf8"));
+f.section[0].outbound_jsons = [JSON.stringify({
+  type: "direct",
+  tag: "proxy-out-probe"
+})];
+process.stdout.write([require("node:util").format("%j\n", f)].join(""));
+' -- >"$W/fixture-clash.json"
 mkdir -p "$W/config-clash.json.section-cache"
-ucode -L "$LIB" "$GENERATOR_UC" generate-config-fixture \
+"$PROKOP_RUST_CORE" router-v1 "$GENERATOR_MODULE" "$LIB" generate-config-fixture \
   "$W/fixture-clash.json" "$W/config-clash.json" "127.0.0.1" >"$W/generate.log" 2>&1 ||
   fail "a node named like the probe selector failed the generation: $(cat "$W/generate.log")"
-ucode -e '
-let c = json(require("fs").readfile(ARGV[0]));
-let probe = filter(c.outbounds, (o) => o.tag == "proxy-out-probe");
-if (length(probe) != 1 || probe[0].type != "selector" || index(probe[0].outbounds, "proxy-out-probe-1") < 0)
-    die("the probe selector lost its tag to the node: " + sprintf("%J", probe) + "\n");
-' "$W/config-clash.json" || fail "probe tag reservation"
+node -e '
+let c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+let probe = c.outbounds.filter(o => o.tag == "proxy-out-probe");
+if (probe.length != 1 || probe[0].type != "selector" || probe[0].outbounds.indexOf("proxy-out-probe-1") < 0) throw new Error("the probe selector lost its tag to the node: " + JSON.stringify(probe) + "\n");
+' -- "$W/config-clash.json" || fail "probe tag reservation"
 
 if [ -n "${PROKOP_TEST_SING_BOX:-}" ]; then
   "$PROKOP_TEST_SING_BOX" check -c "$W/config-both.json" >"$W/check.log" 2>&1 ||
@@ -131,7 +131,7 @@ if [ -n "${PROKOP_TEST_SING_BOX:-}" ]; then
 fi
 
 # 1c. The reload signature: changed by node_probe=1, not by node_probe=0.
-sig() { ucode -L "$LIB" "$LIB/service/state.uc" sing-box-signature-fixture "$1"; }
+sig() { "$PROKOP_RUST_CORE" router-v1 service/state "$LIB" sing-box-signature-fixture "$1"; }
 fixture 0 0 | sed 's/"node_probe": "0", //g' >"$W/absent.json"
 [ "$(sig "$W/fixture-off.json")" = "$(sig "$W/absent.json")" ] ||
   fail "node_probe=0 changed the signature of a rule that never had it"
@@ -139,7 +139,10 @@ fixture 0 0 | sed 's/"node_probe": "0", //g' >"$W/absent.json"
   fail "node_probe=1 must change the sing-box signature, or reload leaves sing-box without the probe"
 
 # 2. The verdict of a request.
-verdict() { ucode -L "$LIB" "$PROBE_UC" classify-fixture "$@" | ucode -e 'let v = json(require("fs").readfile("/dev/stdin")); print(v.status, " ", v.reason, "\n");'; }
+verdict() { "$PROKOP_RUST_CORE" router-v1 "$PROBE_MODULE" "$LIB" classify-fixture "$@" | node -e '
+let v = JSON.parse(require("fs").readFileSync(0, "utf8"));
+process.stdout.write([v.status, " ", v.reason, "\n"].join(""));
+' --; }
 [ "$(verdict 0 '204 0 0.3')" = "success " ] || fail "a 204 is a success: $(verdict 0 '204 0 0.3')"
 [ "$(verdict 0 '200 100 0.3' 200 100)" = "success " ] || fail "an exact status and enough bytes is a success"
 [ "$(verdict 0 '403 100 0.3')" = "failure http_status" ] || fail "a 403 is a failure of the node"
@@ -167,24 +170,8 @@ cat >"$RUN/connections.json" <<'JSON'
   { "id": "user-1", "chains": [ "proxy-1-out", "proxy-urltest-ut_main-out", "proxy-out" ], "metadata": { "type": "tproxy/tproxy-in" } },
   { "id": "probe-1", "chains": [ "proxy-2-out", "proxy-out-probe" ], "metadata": { "type": "mixed/node-probe-proxy-in" } } ] }
 JSON
-cat >"$RUN/clash.uc" <<'UC'
-let fs = require("fs");
-let dir = getenv("FAKE_CLASH_DIR");
-fs.writefile(dir + "/clash.log", (fs.readfile(dir + "/clash.log") || "") + join(" ", ARGV) + "\n");
-if (fs.stat(dir + "/clash-down") != null) exit(1);
-let action = ARGV[1];
-if (action == "get_proxies") { print(fs.readfile(dir + "/proxies.json")); exit(0); }
-if (action == "get_connections") { print(fs.readfile(dir + "/connections.json")); exit(0); }
-if (action == "set_group_proxy") {
-    let p = json(fs.readfile(dir + "/proxies.json"));
-    if (fs.stat(dir + "/switch-ignored") == null) p.proxies[ARGV[2]].now = ARGV[3];
-    fs.writefile(dir + "/proxies.json", sprintf("%J", p));
-    print("{\"success\":true}\n");
-    exit(0);
-}
-if (action == "close_connection") { print("{\"success\":true}\n"); exit(0); }
-exit(1);
-UC
+mkdir -p "$RUN/peers/diagnostics"
+ln -s "$ROOT_DIR/tests/helpers/clash_peer.js" "$RUN/peers/diagnostics/runtime"
 cat >"$W/bin/curl" <<'SH'
 #!/bin/sh
 printf '%s\n' "$*" >>"$FAKE_CLASH_DIR/curl.log"
@@ -194,25 +181,27 @@ SH
 chmod +x "$W/bin/curl"
 
 export FAKE_CLASH_DIR="$RUN"
-export PROKOP_DIAGNOSTICS_UC="$RUN/clash.uc"
+export PROKOP_TEST_MODULES="$RUN/peers"
 export PROKOP_SECTION_CACHE_DIR="$RUN/section-cache"
 export PROKOP_NODE_PROBE_LEASE_DIR="$RUN/leases"
-export PROKOP_NODE_PROBE_UC="$PROBE_UC"
 export PROKOP_LIB="$LIB"
 
-probe() { ucode -L "$LIB" "$PROBE_UC" "$@"; }
-field() { ucode -e "let v = json(require('fs').readfile('/dev/stdin')); print(v.$1 == null ? '' : v.$1, '\n');"; }
+probe() { "$PROKOP_RUST_CORE" router-v1 "$PROBE_MODULE" "$LIB" "$@"; }
+field() { node -e 'const v = JSON.parse(require("node:fs").readFileSync(0, "utf8")); console.log(v[process.argv[1]] ?? "");' -- "$1"; }
 reset_logs() { : >"$RUN/clash.log"; : >"$RUN/curl.log"; }
 user_selector_untouched() {
   if grep -q 'set_group_proxy proxy-out ' "$RUN/clash.log"; then fail "$1: the rule selector was switched: $(cat "$RUN/clash.log")"; fi
-  grep -q '"proxy-out": { "type": "Selector", "now": "proxy-urltest-ut_main-out"' <(ucode -e 'print(sprintf("%J\n", json(require("fs").readfile(ARGV[0]))))' "$RUN/proxies.json") ||
+  node -e 'const g = require(process.argv[1]).proxies["proxy-out"]; process.exit(g.type === "Selector" && g.now === "proxy-urltest-ut_main-out" ? 0 : 1);' -- "$RUN/proxies.json" ||
     fail "$1: the rule selector moved"
   if grep -q 'close_connection user-1' "$RUN/clash.log"; then fail "$1: a user connection was closed"; fi
 }
 
 # list
 out="$(probe list)"
-[ "$(printf '%s' "$out" | ucode -e 'let v = json(require("fs").readfile("/dev/stdin")); print(sprintf("%J", v.probes[0].nodes), " ", v.probes[0].proxy, "\n");')" = '[ "proxy-1-out", "proxy-2-out" ] http://127.0.0.1:4620' ] ||
+[ "$(printf '%s' "$out" | node -e '
+let v = JSON.parse(require("fs").readFileSync(0, "utf8"));
+process.stdout.write([JSON.stringify(v.probes[0].nodes), " ", v.probes[0].proxy, "\n"].join(""));
+' --)" = '["proxy-1-out","proxy-2-out"] http://127.0.0.1:4620' ] ||
   fail "list must name the running pool and the proxy: $out"
 
 # Multi-target observation uses the same reserved selector and one budget.
@@ -303,11 +292,12 @@ user_selector_untouched "lease"
 
 # A lease past its deadline is taken over.
 probe lease proxy proxy-1-out 60 >/dev/null || fail "lease after release failed"
-ucode -e '
-let fs = require("fs");
-let l = json(fs.readfile(ARGV[0]));
-l.expires = 0;
-fs.writefile(ARGV[0], sprintf("%J", l));' "$RUN/leases/proxy/lease.json"
+node -e '
+const fs = require("node:fs");
+const path = process.argv[1];
+const lease = JSON.parse(fs.readFileSync(path, "utf8"));
+lease.expires = 0;
+fs.writeFileSync(path, JSON.stringify(lease));' -- "$RUN/leases/proxy/lease.json"
 out="$(probe lease proxy proxy-2-out 60)" || fail "a stale lease was not taken over: $out"
 probe release proxy >/dev/null || fail "release without an id failed"
 [ ! -e "$RUN/leases/proxy" ] || fail "release without an id must end any lease"

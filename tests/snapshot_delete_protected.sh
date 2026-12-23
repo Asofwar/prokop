@@ -6,8 +6,8 @@ set -eu
 # & Apply took until the reload of its change runs. list says which ones are
 # protected and why, so the page disables their Delete.
 ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
-SCRIPT="$LIB/config/snapshots.uc"
+LIB="$ROOT/rust/src/router"
+SCRIPT=config/snapshots
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 export PROKOP_CONFIG_FILE="$WORK/prokop"
@@ -23,7 +23,7 @@ export PROKOP_PENDING_RELOAD_FILE="$WORK/run/reload.pending"
 export PROKOP_RELOAD_LOCK_DIR="$WORK/run/reload.lock"
 mkdir -p "$WORK/run"
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
-snap() { ucode -L "$LIB" "$SCRIPT" "$@" 2>/dev/null || true; }
+snap() { "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" "$@" 2>/dev/null || true; }
 take() {
   printf "config settings 'settings'\n\toption dns_server '%s'\n" "$1" > "$PROKOP_CONFIG_FILE"
   snap create manual | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))'

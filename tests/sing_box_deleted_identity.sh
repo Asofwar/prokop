@@ -2,12 +2,12 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB_DIR="$ROOT_DIR/prokop/files/usr/lib"
-STATE_UC="$LIB_DIR/service/state.uc"
-PACKAGE_UC="$LIB_DIR/service/package.uc"
+LIB_DIR="$ROOT_DIR/rust/src/router"
+STATE_MODULE=service/state
+PACKAGE_MODULE=service/package
 
-state() { ucode -L "$LIB_DIR" "$STATE_UC" "$@"; }
-package() { ucode -L "$LIB_DIR" "$PACKAGE_UC" "$@"; }
+state() { "$PROKOP_RUST_CORE" router-v1 "$STATE_MODULE" "$LIB_DIR" "$@"; }
+package() { "$PROKOP_RUST_CORE" router-v1 "$PACKAGE_MODULE" "$LIB_DIR" "$@"; }
 
 expect_identity() {
   local path="$1" expected="$2"

@@ -12,8 +12,8 @@ reject_runtime_pattern() {
   local pattern="$1"
   local label="$2"
 
-  if rg -n --fixed-strings "$pattern" "$ROOT_DIR/prokop/files" >/dev/null 2>&1; then
-    rg -n --fixed-strings "$pattern" "$ROOT_DIR/prokop/files" >&2
+  if rg -n --fixed-strings "$pattern" "$ROOT_DIR/prokop/files" "$ROOT_DIR/rust/src/router" >/dev/null 2>&1; then
+    rg -n --fixed-strings "$pattern" "$ROOT_DIR/prokop/files" "$ROOT_DIR/rust/src/router" >&2
     fail "$label"
   fi
 }
@@ -22,13 +22,13 @@ reject_runtime_regex() {
   local pattern="$1"
   local label="$2"
 
-  if rg -n "$pattern" "$ROOT_DIR/prokop/files" >/dev/null 2>&1; then
-    rg -n "$pattern" "$ROOT_DIR/prokop/files" >&2
+  if rg -n "$pattern" "$ROOT_DIR/prokop/files" "$ROOT_DIR/rust/src/router" >/dev/null 2>&1; then
+    rg -n "$pattern" "$ROOT_DIR/prokop/files" "$ROOT_DIR/rust/src/router" >&2
     fail "$label"
   fi
 }
 
-reject_runtime_pattern "ucode sing-box runtime generator" \
+reject_runtime_pattern "Rust sing-box runtime generator" \
   "sing-box logs must not expose the implementation language"
 reject_runtime_pattern "runtime generator" \
   "sing-box generator errors must describe config generation, not the internal generator"
@@ -61,20 +61,10 @@ reject_runtime_pattern "marking rule exist" \
 reject_runtime_pattern "br_netfilter enabled detected. Disabling" \
   "nft logs must use polished bridge-netfilter wording"
 
-reject_runtime_regex 'log_message\("subscription/cache\.uc: ' \
-  "runtime logs must not expose subscription/cache.uc as a user-facing prefix"
-reject_runtime_regex 'log_message\("singbox/runtime\.uc: ' \
-  "runtime logs must not expose singbox/runtime.uc as a user-facing prefix"
+reject_runtime_regex 'log\("[^"]+", *&(url|reference|entry\.url)\b' \
+  'URLs must pass the identity sanitizer before logging'
 
-reject_runtime_regex 'log_message\([^\n]*\+ url' \
-  "runtime logs must not interpolate raw remote URLs"
-reject_runtime_regex 'log_message\([^\n]*\+ entry\.url' \
-  "runtime logs must not interpolate raw preflight source URLs"
-reject_runtime_regex 'log_message\([^\n]*\+ reference' \
-  "runtime logs must not interpolate raw rule-set references"
-
-safe_source="$(ucode -L "$ROOT_DIR/prokop/files/usr/lib" \
-  "$ROOT_DIR/prokop/files/usr/lib/components/updates.uc" \
+safe_source="$("$PROKOP_RUST_CORE" router-v1 components/updates "$ROOT_DIR/rust/src/router" \
   safe-remote-source-identity \
   'https://alice:secret@example.test:8443/list.txt?token=very-secret#fragment')"
 

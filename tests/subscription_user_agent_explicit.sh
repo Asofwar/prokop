@@ -15,7 +15,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 export PROKOP_LIB
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR:?}"' EXIT
@@ -27,19 +27,9 @@ fail() {
 
 # The User-Agent each subscription source of the fixture's rules sends, one
 # "rule url user_agent" line per source ("" for the automatic profiles).
-cat >"$WORK_DIR/agents.uc" <<'UC'
-let fs = require("fs");
-let connections = require("config.connections");
-let data = json(fs.readfile(ARGV[0]));
-connections.set_item_sections_from_data(data);
-let result = {};
-for (let section in data.section || [])
-    for (let entry in connections.subscription_urls(section))
-        result[section[".name"] + " " + entry] = connections.subscription_user_agent(section, entry);
-print(sprintf("%J\n", result));
-UC
 agents() {
-  ucode -L "$PROKOP_LIB" "$WORK_DIR/agents.uc" "$1"
+  "$PROKOP_RUST_CORE" router-v1 tests/fixtures "$PROKOP_LIB" subscription-sources "$1" |
+    jq 'map(. as $rule | .__inputs.sources[] | {key: ($rule[".name"] + " " + .id), value: .user_agent}) | from_entries'
 }
 
 cat >"$WORK_DIR/prokop.json" <<'JSON'
@@ -81,7 +71,7 @@ assert.deepEqual(JSON.parse(process.argv[2]), {
 NODE
 
 # The migration removes what the runtime ignores and keeps what it does.
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/config/migration.uc" migrate-fixture "$WORK_DIR/prokop.json" >"$WORK_DIR/prokop.out.json"
+"$PROKOP_RUST_CORE" router-v1 config/migration "$PROKOP_LIB" migrate-fixture "$WORK_DIR/prokop.json" >"$WORK_DIR/prokop.out.json"
 node - "$WORK_DIR/prokop.out.json" <<'NODE'
 const assert = require('node:assert/strict');
 const out = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8'));
@@ -124,7 +114,7 @@ cat >"$WORK_DIR/automatic.json" <<'JSON'
   ]
 }
 JSON
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/config/migration.uc" migrate-fixture "$WORK_DIR/automatic.json" >"$WORK_DIR/automatic.out.json"
+"$PROKOP_RUST_CORE" router-v1 config/migration "$PROKOP_LIB" migrate-fixture "$WORK_DIR/automatic.json" >"$WORK_DIR/automatic.out.json"
 node -e '
   const out = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
   if (out.notices.some((notice) => notice.code === "subscription_user_agent_in_effect")) process.exit(1);
@@ -148,7 +138,7 @@ cat >"$WORK_DIR/podkop.json" <<'JSON'
   ]
 }
 JSON
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/config/migration.uc" migrate-fixture "$WORK_DIR/podkop.json" podkop >"$WORK_DIR/podkop.out.json"
+"$PROKOP_RUST_CORE" router-v1 config/migration "$PROKOP_LIB" migrate-fixture "$WORK_DIR/podkop.json" podkop >"$WORK_DIR/podkop.out.json"
 node - "$WORK_DIR/podkop.out.json" "$WORK_DIR/podkop.migrated.json" <<'NODE'
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -199,20 +189,20 @@ SH
 chmod +x "$WORK_DIR/bin/logger"
 : >"$WORK_DIR/logger.log"
 PATH="$WORK_DIR/bin:$PATH" LOGGER_LOG="$WORK_DIR/logger.log" \
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/config/validator.uc" validate-runtime-fixture "$WORK_DIR/control.json" '{}' \
+  "$PROKOP_RUST_CORE" router-v1 config/validator "$PROKOP_LIB" validate-runtime-fixture "$WORK_DIR/control.json" '{}' \
   >"$WORK_DIR/control.out" 2>&1 || fail "a stored User-Agent with control characters must stay valid: $(cat "$WORK_DIR/control.out")"
 grep -q "User-Agent of a subscription source in rule 'vpn' contains control characters" "$WORK_DIR/logger.log" ||
   fail "the validator must say why the User-Agent is not sent: $(cat "$WORK_DIR/logger.log")"
 
 # The history keeps the notice.
 PROKOP_HISTORY_FILE="$WORK_DIR/history.jsonl" PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/runtime" \
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/diagnostics/health.uc" record config_migration success "" "" \
+  "$PROKOP_RUST_CORE" router-v1 diagnostics/health "$PROKOP_LIB" record config_migration success "" "" \
   '{"notices":[{"code":"subscription_options_removed","section":"vpn","values":["hwid","hide_detour_outbounds"]},{"code":"subscription_user_agent_in_effect","section":"vpn","values":["user_agent"]}]}'
 PROKOP_HISTORY_FILE="$WORK_DIR/history.jsonl" PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/runtime" \
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/diagnostics/health.uc" history | grep -q '"subscription_options_removed"' ||
+  "$PROKOP_RUST_CORE" router-v1 diagnostics/health "$PROKOP_LIB" history | grep -q '"subscription_options_removed"' ||
   fail "the history must keep the subscription notice"
 PROKOP_HISTORY_FILE="$WORK_DIR/history.jsonl" PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/runtime" \
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/diagnostics/health.uc" history | grep -q '"subscription_user_agent_in_effect"' ||
+  "$PROKOP_RUST_CORE" router-v1 diagnostics/health "$PROKOP_LIB" history | grep -q '"subscription_user_agent_in_effect"' ||
   fail "the history must keep the User-Agent notice"
 
 printf 'subscription_user_agent_explicit: ok\n'

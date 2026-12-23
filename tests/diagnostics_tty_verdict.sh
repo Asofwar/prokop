@@ -11,8 +11,8 @@ set -euo pipefail
 # The terminal is a pty from util-linux script(1).
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-RUNTIME_UC="$PROKOP_LIB/diagnostics/runtime.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+RUNTIME_MODULE=diagnostics/runtime
 WORK="$(mktemp -d)"
 cleanup() {
   [ -n "${KEEP_WORK:-}" ] || rm -rf "${WORK:?}"
@@ -24,7 +24,6 @@ fail() {
   exit 1
 }
 
-command -v ucode >/dev/null || fail "ucode is required"
 command -v node >/dev/null || fail "node is required"
 command -v script >/dev/null || fail "script (util-linux) is required for the pty"
 
@@ -33,12 +32,12 @@ uci_state="${WORK:?}/uci-state"
 printf '%s\n' 'prokop.settings=settings' "prokop.settings.config_path=${WORK:?}/missing-sing-box.json" >"$uci_state"
 export PROKOP_UCI_STATE_FILE="$uci_state"
 
-# on_tty OUT MODE ARG...: runs a runtime.uc mode on a pty; its output (the
+# on_tty OUT MODE ARG...: runs a runtime mode on a pty; its output (the
 # pty merges stdout and stderr) goes to OUT, its exit code to RC.
 on_tty() {
   local out="$1" command=""
   shift
-  printf -v command '%q ' ucode -L "$PROKOP_LIB" "$RUNTIME_UC" "$@"
+  printf -v command '%q ' "$PROKOP_RUST_CORE" router-v1 "$RUNTIME_MODULE" "$PROKOP_LIB" "$@"
   set +e
   script -qec "$command" /dev/null </dev/null >"$out" 2>&1
   RC=$?
@@ -48,7 +47,7 @@ on_tty() {
 # off_tty MODE ARG...: runs it with stdout and stderr in files.
 off_tty() {
   set +e
-  ucode -L "$PROKOP_LIB" "$RUNTIME_UC" "$@" >"${WORK:?}/stdout" 2>"${WORK:?}/stderr" </dev/null
+  "$PROKOP_RUST_CORE" router-v1 "$RUNTIME_MODULE" "$PROKOP_LIB" "$@" >"${WORK:?}/stdout" 2>"${WORK:?}/stderr" </dev/null
   RC=$?
   set -e
 }
@@ -89,7 +88,6 @@ grep -Fq 'Current sing-box configuration:' "${WORK:?}/stderr" &&
 
 # A tool that is missing: logread is looked up on PATH.
 mkdir -p "${WORK:?}/empty-bin"
-ln -s "$(command -v ucode)" "${WORK:?}/empty-bin/ucode"
 for tool in sh date test cat; do
   ln -s "$(command -v "$tool")" "${WORK:?}/empty-bin/$tool"
 done
@@ -135,7 +133,7 @@ printf '%s\n' 'prokop.settings=settings' "prokop.settings.config_path=${WORK:?}/
 set +e
 PROKOP_CONFIG="${WORK:?}/missing-prokop" PROKOP_RUNTIME_STATE_DIR="${WORK:?}/run" \
   PROKOP_SYSTEM_INFO_CACHE_FILE="${WORK:?}/system-info.json" \
-  "${ISOLATE[@]}" timeout 60 ucode -L "$PROKOP_LIB" "$RUNTIME_UC" global-check masked \
+  "${ISOLATE[@]}" timeout 60 "$PROKOP_RUST_CORE" router-v1 "$RUNTIME_MODULE" "$PROKOP_LIB" global-check masked \
   >"${WORK:?}/stdout" 2>"${WORK:?}/stderr" </dev/null
 RC=$?
 set -e

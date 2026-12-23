@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Which addresses of a JSON rule-set nft may decide before sing-box
-# (routing/rulesets.uc extract-ip-cidr-nft, used for the priority sets of
+# (routing/rulesets extract-ip-cidr-nft, used for the priority sets of
 # rule_set_with_subnets). A bypass section accepts them without sing-box, so
 # only addresses a rule matches by destination alone (with an optional port
 # constraint) may be taken: never the addresses of an inverted rule, of an
@@ -13,7 +13,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR:?}"' EXIT
 
@@ -27,7 +27,7 @@ fail() {
 MODE=bypass
 extract() {
   printf '%s\n' "$1" >"$WORK_DIR/rules.json"
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/routing/rulesets.uc" extract-ip-cidr-nft "$WORK_DIR/rules.json" \
+  "$PROKOP_RUST_CORE" router-v1 routing/rulesets "$PROKOP_LIB" extract-ip-cidr-nft "$WORK_DIR/rules.json" \
     "$WORK_DIR/unscoped" "$WORK_DIR/scoped" "${2:-[]}" "${3:-[]}" "$MODE" || fail "extract-ip-cidr-nft failed for $1"
   cat "$WORK_DIR/unscoped"
   printf -- '--\n'
@@ -93,7 +93,7 @@ MODE=bypass
 expect "bypass section takes only destination rules" $'1.1.1.0/24\n--\n2.2.2.0/24 . 443' "$MIXED"
 
 # The same rule-set behind a vpn section and a bypass section of the nft
-# import (nft/apply.uc), from the extraction and again from the subnet cache.
+# import (nft/apply), from the extraction and again from the subnet cache.
 mkdir -p "$WORK_DIR/bin"
 cat >"$WORK_DIR/bin/nft" <<'SH'
 #!/bin/sh
@@ -114,7 +114,7 @@ import_section() { # section
   NFT_LOG="$WORK_DIR/nft.log"
   : >"$NFT_LOG"
   PATH="$WORK_DIR/bin:$PATH" NFT_LOG="$NFT_LOG" PROKOP_NFT_SUBNET_CACHE_DIR="$WORK_DIR/cache" \
-    ucode -L "$PROKOP_LIB" "$PROKOP_LIB/nft/apply.uc" nft-add-json-ruleset-subnets-for-section-fixture \
+    "$PROKOP_RUST_CORE" router-v1 nft/apply "$PROKOP_LIB" nft-add-json-ruleset-subnets-for-section-fixture \
     "$WORK_DIR/fixture.json" "$1" "$WORK_DIR/mixed.json" "Rule set test" T s4 p4 "$WORK_DIR/u" "$WORK_DIR/s" 5000 s6 p6 ||
     fail "import for $1 failed"
   grep -o '{ .* }' "$NFT_LOG" | tr -d '{}' | tr ',' '\n' | sed 's/^ *//; s/ *$//' | grep . | sort | tr '\n' ' '

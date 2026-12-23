@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Rule options that the modal never shows (they depend on the impossible
 # action "__internal_hidden__") are still read by the backend: section cascade
-# (singbox/generator.uc), resolve real IP (singbox/route.uc) and dashboard
+# (singbox/generator), resolve real IP (singbox/route) and dashboard
 # sorting. LuCI AbstractValue.parse() removes an inactive option unless it is
 # marked `retain`, so saving a rule from the modal must not erase them.
 

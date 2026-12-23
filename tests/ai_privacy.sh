@@ -4,9 +4,9 @@ set -euo pipefail
 # Optional integration check with an installed, stock sing-box. No router,
 # Internet connection, external DNS or proxy account is needed.
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-export PROKOP_LIB="$ROOT/prokop/files/usr/lib"
+export PROKOP_LIB="$ROOT/rust/src/router"
 SING_BOX="$(command -v sing-box || true)"
-python3 - "$ROOT" "$SING_BOX" <<'PY'
+uv run --no-project python - "$ROOT" "$SING_BOX" <<'PY'
 import json
 import os
 from pathlib import Path
@@ -34,7 +34,7 @@ ai = {".name": "ai", ".type": "section", "action": "connection", "ai_privacy": "
 bypass = {".name": "rest", ".type": "section", "action": "bypass", "domain_suffix": ["com"]}
 
 def run(module, *args, fails=False):
-    result = subprocess.run(["ucode", "-L", lib, lib / module, *args], capture_output=True, text=True)
+    result = subprocess.run([os.environ["PROKOP_RUST_CORE"], "router-v1", module, lib, *args], capture_output=True, text=True)
     if fails:
         assert result.returncode != 0 and "AI privacy" in result.stdout + result.stderr, result
         assert "secret-marker" not in result.stdout + result.stderr, result
@@ -47,8 +47,8 @@ def check(work, sections, global_options=settings, deferred="", invalid=False, b
     path.write_text(json.dumps(dict(settings=global_options, section=sections, dhcp_dnsmasq=dnsmasq)))
     config = work / "generated.json"
     if not bad_graph:
-        run("config/validator.uc", "validate-runtime-fixture", path, "{}", fails=invalid)
-    run("singbox/generator.uc", "generate-config-fixture", path, config, "127.0.0.1",
+        run("config/validator", "validate-runtime-fixture", path, "{}", fails=invalid)
+    run("singbox/generator", "generate-config-fixture", path, config, "127.0.0.1",
         "0", "1", deferred, version, fails=invalid or bad_graph)
     if invalid or bad_graph:
         return None
@@ -57,7 +57,7 @@ def check(work, sections, global_options=settings, deferred="", invalid=False, b
     return json.loads(config.read_text())
 
 def signature(work):
-    return run("service/state.uc", "sing-box-signature-body-fixture", work / "fixture.json")
+    return run("service/state", "sing-box-signature-body-fixture", work / "fixture.json")
 
 def matches(config, group, name):
     return [r for r in config[group]["rules"] if name in r.get("domain_suffix", [])]
@@ -78,7 +78,7 @@ with TemporaryDirectory() as tmp:
     assert any(r.get("outbound") == "bypass-out" for r in routes[6:])
     assert any(r.get("inbound") == "ai-mixed-in" and r["outbound"] == "ai-out" for r in routes)
     offline = work / "blocked"
-    run("killswitch/runtime.uc", "render-dns-fixture", work / "generated.json", "ai", offline)
+    run("killswitch/runtime", "render-dns-fixture", work / "generated.json", "ai", offline)
     for domain in claude | codex:
         assert f"server=/{domain}/" in offline.read_text().splitlines()
     if binary:

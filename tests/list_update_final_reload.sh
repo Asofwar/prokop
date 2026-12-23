@@ -4,10 +4,10 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-UPDATES_UC="$PROKOP_LIB/components/updates.uc"
-LIFECYCLE_UC="$PROKOP_LIB/service/lifecycle.uc"
-INITD_UC="$PROKOP_LIB/service/initd.uc"
+export PROKOP_LIB="$ROOT_DIR/rust/src/router"
+UPDATES_MODULE=components/updates
+LIFECYCLE_MODULE=service/lifecycle
+INITD_MODULE=service/initd
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
@@ -35,10 +35,10 @@ if [ "${PROKOP_TEST_RELOAD_APPLIED:-1}" = 1 ]; then
 fi
 exit "${PROKOP_TEST_RELOAD_STATUS:-0}"
 EOF_INIT
-cat >"$WORK_DIR/ruleset-cache-stub.uc" <<'EOF_RULESET'
-#!/usr/bin/env ucode
-exit(int(getenv("PROKOP_TEST_RULESET_STATUS") || "1"));
-EOF_RULESET
+export PROKOP_TEST_MODULES="$WORK_DIR/modules"
+mkdir -p "$PROKOP_TEST_MODULES/singbox"
+printf '#!/bin/sh\nexit "${PROKOP_TEST_RULESET_STATUS:-1}"\n' >"$PROKOP_TEST_MODULES/singbox/ruleset_cache"
+chmod +x "$PROKOP_TEST_MODULES/singbox/ruleset_cache"
 cat >"$WORK_DIR/bin/logger" <<'EOF_LOGGER'
 #!/bin/sh
 printf '%s\n' "$*" >>"$PROKOP_TEST_LOG"
@@ -47,9 +47,7 @@ chmod +x "$WORK_DIR/bin/prokop-init" "$WORK_DIR/bin/logger"
 
 run_finish() {
   PATH="$WORK_DIR/bin:$PATH" \
-  PROKOP_LIB="$PROKOP_LIB" \
   PROKOP_SERVICE_INIT="$WORK_DIR/bin/prokop-init" \
-  PROKOP_RULESET_CACHE_UC="$WORK_DIR/ruleset-cache-stub.uc" \
   PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/runtime" \
   PROKOP_PENDING_RELOAD_FILE="$WORK_DIR/reload.pending" \
   PROKOP_LIST_UPDATE_RELOAD_FILE="$WORK_DIR/list-update.reload" \
@@ -62,7 +60,7 @@ run_finish() {
   PROKOP_TEST_LOG="$WORK_DIR/log" \
   PROKOP_TEST_RELOAD_STATUS="$1" \
   PROKOP_TEST_RULESET_STATUS="${4:-1}" \
-    ucode -L "$PROKOP_LIB" "$UPDATES_UC" finish-list-update-fixture 0 1 "$2"
+    "$PROKOP_RUST_CORE" router-v1 "$UPDATES_MODULE" "$PROKOP_LIB" finish-list-update-fixture 0 1 "$2"
 }
 
 printf 'reason=config-change\n' >"$WORK_DIR/reload.pending"
@@ -88,7 +86,7 @@ rm -f "$WORK_DIR/reload.pending.queue"
 [ "$(cat "$WORK_DIR/list-update.reload")" = "apply-pending" ] ||
   fail "queued final apply lost its durable local marker"
 pending_reason="$(PROKOP_LIST_UPDATE_RELOAD_FILE="$WORK_DIR/list-update.reload" \
-  ucode -L "$PROKOP_LIB" "$LIFECYCLE_UC" reload-reason-fixture pending)"
+  "$PROKOP_RUST_CORE" router-v1 "$LIFECYCLE_MODULE" "$PROKOP_LIB" reload-reason-fixture pending)"
 [ "$pending_reason" = "list-content" ] || fail "queued pending reload lost list-content reason"
 
 # Exercise the real initd lock path too, rather than merely returning the
@@ -97,7 +95,7 @@ pending_reason="$(PROKOP_LIST_UPDATE_RELOAD_FILE="$WORK_DIR/list-update.reload" 
 sleep 300 >/dev/null 2>&1 &
 holder=$!
 trap 'owned_kill TERM "$holder" || true; rm -rf "$WORK_DIR"' EXIT
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/service/state.uc" acquire-runtime-dir-lock "$WORK_DIR/held-reload.lock" "$holder" ||
+"$PROKOP_RUST_CORE" router-v1 service/state "$PROKOP_LIB" acquire-runtime-dir-lock "$WORK_DIR/held-reload.lock" "$holder" ||
   fail "the holder could not take reload.lock"
 # Prokop was started since boot: a Prokop that was not is not reloaded at all
 # (D-15(a); tests/reboot_not_started.sh).
@@ -108,14 +106,14 @@ initd_queue_output="$(
   PROKOP_PENDING_RELOAD_FILE="$WORK_DIR/initd-reload.pending" \
   PROKOP_RELOAD_LOCK_DIR="$WORK_DIR/held-reload.lock" \
   PROKOP_SERVICE_INIT="$WORK_DIR/bin/prokop-init" \
-    ucode -L "$PROKOP_LIB" "$INITD_UC" reload-service list-content "$$"
+    "$PROKOP_RUST_CORE" router-v1 "$INITD_MODULE" "$PROKOP_LIB" reload-service list-content "$$"
 )"
 [ "$initd_queue_output" = "queued" ] || fail "locked initd request did not report queued list-content"
 [ "$(sed -n '1p' "$WORK_DIR/initd-reload.pending")" = "reason=list-content" ] ||
   fail "locked initd request did not retain list-content as its pending reason"
-[ "$(ucode -L "$PROKOP_LIB" "$PROKOP_LIB/service/state.uc" runtime-dir-lock-owner "$WORK_DIR/held-reload.lock")" = "$holder" ] ||
+[ "$("$PROKOP_RUST_CORE" router-v1 service/state "$PROKOP_LIB" runtime-dir-lock-owner "$WORK_DIR/held-reload.lock")" = "$holder" ] ||
   fail "the queued initd request changed the reload.lock owner"
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/service/state.uc" release-runtime-dir-lock "$WORK_DIR/held-reload.lock" "$holder"
+"$PROKOP_RUST_CORE" router-v1 service/state "$PROKOP_LIB" release-runtime-dir-lock "$WORK_DIR/held-reload.lock" "$holder"
 [ ! -e "$WORK_DIR/held-reload.lock" ] || fail "the holder's release left reload.lock behind"
 owned_kill TERM "$holder" || true
 
@@ -167,20 +165,16 @@ grep -Fq 'retaining it for a local retry' "$WORK_DIR/log" ||
   fail "failed runtime apply did not record the retry-safe error"
 
 pending_reason="$(PROKOP_LIST_UPDATE_RELOAD_FILE="$WORK_DIR/list-update.reload" \
-  ucode -L "$PROKOP_LIB" "$LIFECYCLE_UC" reload-reason-fixture pending)"
+  "$PROKOP_RUST_CORE" router-v1 "$LIFECYCLE_MODULE" "$PROKOP_LIB" reload-reason-fixture pending)"
 [ "$pending_reason" = "list-content" ] || fail "pending reload did not choose local list-content retry"
 # The list sources changed after the failed apply: no generation matches
 # them, a local retry would only fail, and the reload goes as planned.
 changed_reason="$(PROKOP_LIST_UPDATE_RELOAD_FILE="$WORK_DIR/list-update.reload" \
-  ucode -L "$PROKOP_LIB" "$LIFECYCLE_UC" reload-reason-fixture pending 0)"
+  "$PROKOP_RUST_CORE" router-v1 "$LIFECYCLE_MODULE" "$PROKOP_LIB" reload-reason-fixture pending 0)"
 [ "$changed_reason" = "pending" ] || fail "a pending generation of earlier list sources forced a local list-content retry"
-grep -Fq 'plan.has_work = 1;' "$LIFECYCLE_UC" ||
-  fail "local list-content retry can still be skipped as a no-op"
-grep -Fq 'if (reason == "list-content")' "$LIFECYCLE_UC" ||
-  fail "successful local list-content retry does not clear its durable marker"
 rm -f "$WORK_DIR/list-update.reload"
 ordinary_reason="$(PROKOP_LIST_UPDATE_RELOAD_FILE="$WORK_DIR/list-update.reload" \
-  ucode -L "$PROKOP_LIB" "$LIFECYCLE_UC" reload-reason-fixture pending)"
+  "$PROKOP_RUST_CORE" router-v1 "$LIFECYCLE_MODULE" "$PROKOP_LIB" reload-reason-fixture pending)"
 [ "$ordinary_reason" = "pending" ] || fail "normal pending reload was unexpectedly rewritten"
 
 printf 'final list update/reload lifecycle checks passed\n'

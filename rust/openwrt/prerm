@@ -1,0 +1,9 @@
+#!/bin/sh
+[ -n "${IPKG_INSTROOT:-}" ] && exit 0
+# opkg sometimes passes no arguments. Preserve its upgrade flag so that
+# package_prerm can distinguish replacement from a user removal.
+action=${1:-}
+if [ -z "$action" ] && [ "${PKG_UPGRADE:-}" != 1 ]; then action=remove; fi
+version=${2:-}
+case "$version" in *[!A-Za-z0-9.~+_-]*) version= ;; esac
+/usr/bin/prokop package_prerm ${action:+"$action"} ${version:+"$version"} >/dev/null 2>&1 || true

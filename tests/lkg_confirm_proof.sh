@@ -1,14 +1,14 @@
 #!/bin/sh
 set -eu
 # CFG-1: a start or reload names as last-known-working only the configuration
-# it ran. service/lifecycle.uc passes that configuration (its fingerprint,
+# it ran. service/lifecycle passes that configuration (its fingerprint,
 # without the shutdown_correctly lines) in a private proof file;
-# config/snapshots.uc confirm-working reads the configuration once under its
+# config/snapshots confirm-working reads the configuration once under its
 # lock and snapshots that content only while it equals the proof. A Save &
 # Apply after the reload checked its configuration is never confirmed.
 ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
-SCRIPT="$LIB/config/snapshots.uc"
+LIB="$ROOT/rust/src/router"
+SCRIPT=config/snapshots
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 export PROKOP_CONFIG_FILE="$WORK/prokop"
@@ -24,7 +24,7 @@ export PROKOP_PENDING_RELOAD_FILE="$WORK/run/reload.pending"
 export PROKOP_RELOAD_LOCK_DIR="$WORK/run/reload.lock"
 mkdir -p "$WORK/run"
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
-confirm() { ucode -L "$LIB" "$SCRIPT" confirm-working "$@" > "$WORK/answer.json" 2>/dev/null || true; }
+confirm() { "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" confirm-working "$@" > "$WORK/answer.json" 2>/dev/null || true; }
 field() { node -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1]));console.log(a[process.argv[2]] ?? "")' "$WORK/answer.json" "$1"; }
 lkg_content() {
   id="$(cat "$PROKOP_SNAPSHOT_DIR/last-known-working" 2>/dev/null || true)"
@@ -62,8 +62,12 @@ lkg_content | grep -q 9.9.9.9 && fail "last-known-working holds the unproven edi
 confirm lifecycle "$WORK/missing"
 [ "$(field reason)" = proof_unavailable ] || fail "a missing proof was not refused: $(cat "$WORK/answer.json")"
 
-# 5. The lifecycle writes the proof privately and removes it.
-grep -q 'fs.open(proof, "wx", 0600)' "$LIB/service/lifecycle.uc" || fail "the proof is not written 0600"
-grep -q '"confirm-working", "lifecycle", proof' "$LIB/service/lifecycle.uc" || fail "the lifecycle does not pass its proof"
+# The lifecycle refuses to open an existing proof and keeps it private.
+guard="$LIB/lifecycle/config_guard.rs"
+sed -n '/let proof = /,/.open(&proof)/p' "$guard" >"$WORK/creation"
+grep -q 'mode(0o600)' "$WORK/creation" || fail "the proof is not private"
+grep -q 'create_new(true)' "$WORK/creation" || fail "proof must be created exclusively"
+grep -q '"confirm-working", "lifecycle", &proof' "$guard" || fail "lifecycle did not pass proof"
+grep -q 'remove_file(proof)' "$guard" || fail "proof cleanup is missing"
 
 echo "lkg_confirm_proof: OK"

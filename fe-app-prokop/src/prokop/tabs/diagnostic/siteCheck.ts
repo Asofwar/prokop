@@ -31,7 +31,7 @@ export function undecidedReasonText(reason?: string | null) {
       return _(
         'the sing-box configuration is not available; is Prokop running?',
       );
-    // Reason codes of routing/resolve.uc (shared with autotune apply). The
+    // Reason codes of routing/resolve (shared with autotune apply). The
     // rule may be the one that would own the site (UC-103).
     case 'undecidable_matcher':
       return _(

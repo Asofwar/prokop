@@ -6,17 +6,17 @@ set -euo pipefail
 # instance; it never kills a process it did not start itself.
 
 PROKOP_LIB="${PROKOP_LIB:-/usr/lib/prokop}"
-STATE_UC="$PROKOP_LIB/service/state.uc"
+PROKOP_RUST_CORE="${PROKOP_RUST_CORE:-/usr/libexec/prokop-core}"
 WORK_DIR="$(mktemp -d)"
 DUPLICATE_PID=""
 
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
-state() { ucode -L "$PROKOP_LIB" "$STATE_UC" "$@"; }
+state() { "$PROKOP_RUST_CORE" router-v1 service/state "$PROKOP_LIB" "$@"; }
 process_count() { state sing-box-process-count | tr -d '[:space:]'; }
 table_policy_hash() {
-  nft list table inet ProkopTable |
-    sed -E 's/counter packets [0-9]+ bytes [0-9]+/counter packets X bytes Y/g' |
-    md5sum | awk '{print $1}'
+  # Ignore changing counters and the remaining time on Native DNS
+  # entries. Keep the entries themselves, set timeouts and rule order.
+  nft -s list table inet ProkopTable | md5sum | awk '{print $1}'
 }
 
 cleanup() {

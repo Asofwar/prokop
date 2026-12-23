@@ -19,7 +19,7 @@ fail() {
 }
 
 for file in "$BACKEND" "$SHARDS" "$SDK_CACHE" "$ROOT_DIR/.github/dependabot.yml" \
-  "$ROOT_DIR/.github/actions/setup-ucode/action.yml"; do
+  "$ROOT_DIR/rust/prepare-uci.sh"; do
   [[ -s "$file" ]] || fail "missing $file"
 done
 
@@ -34,7 +34,7 @@ plans=""
 for ((index = 0; index < shard_total; index++)); do
   plans+="$("$PYTHON_BIN" "$SHARDS" plan --total "$shard_total" --index "$index" 2>/dev/null)"$'\n'
 done
-expected="$(cd "$ROOT_DIR" && printf '%s\n' tests/*.sh | LC_ALL=C sort)"
+expected="$(cd "$ROOT_DIR" && printf '%s\n' tests/*.sh | grep -vxF 'tests/run.sh' | LC_ALL=C sort)"
 [[ "$(grep -v '^$' <<<"$plans" | LC_ALL=C sort)" == "$expected" ]] ||
   fail "the union of the shard plans is not tests/*.sh"
 
@@ -149,7 +149,7 @@ if on["push"]["branches"] != ["main"]:
     problems.append("backend-ci.yml: push must stay limited to main")
 if on["pull_request"]["paths"] != on["push"]["paths"]:
     problems.append("backend-ci.yml: pull_request and push path filters differ")
-for path in ("prokop/files/**", "build.sh", "install.sh", "tests/**", "luci-app-prokop/**",
+for path in ("rust/**", "prokop/files/**", "build.sh", "install.sh", "tests/**", "luci-app-prokop/**",
              "fe-app-prokop/**", ".github/**"):
     if path not in on["pull_request"]["paths"]:
         problems.append(f"backend-ci.yml: path filter misses {path}")
@@ -157,23 +157,39 @@ jobs = backend["jobs"]
 aggregate = jobs.get("backend-checks", {})
 if aggregate.get("name") != "Backend Runtime Checks" or aggregate.get("if") != "always()":
     problems.append("backend-ci.yml: the aggregate check must be 'Backend Runtime Checks', if: always()")
-if sorted(aggregate.get("needs", [])) != ["tests", "ucode"]:
-    problems.append("backend-ci.yml: the aggregate check must need the syntax check and all shards")
+if sorted(aggregate.get("needs", [])) != ["core", "tests"]:
+    problems.append("backend-ci.yml: the aggregate check must need the Rust build and all shards")
 shards = jobs["tests"]
 if shards["strategy"].get("fail-fast") is not False:
     problems.append("backend-ci.yml: one failing shard must not cancel the others")
 node = [s for s in shards["steps"] if str(s.get("uses", "")).startswith("actions/setup-node@")]
 if not node or int(str(node[0]["with"]["node-version"]).split(".")[0]) < 21:
     problems.append("backend-ci.yml: shards need Node >= 21 (navigator global)")
-if "Check ucode syntax" not in [s.get("name") for s in jobs["ucode"]["steps"]]:
-    problems.append("backend-ci.yml: lost the ucode syntax check")
-if any(s.get("name") == "Check ucode syntax" for s in shards["steps"]):
-    problems.append("backend-ci.yml: the syntax check belongs to one job, not every shard")
+core_steps = jobs["core"]["steps"]
+commands = "\n".join(step.get("run", "") for step in core_steps)
+for check in ("cargo clippy", "cargo test", "cargo fmt", "--features test-fixtures",
+              "bash cross.sh --install-targets"):
+    if check not in commands:
+        problems.append(f"missing Rust check: {check}")
+if shards.get("needs") != "core" or "prokop-test-tools" not in str(shards):
+    problems.append("the shards must use the test build and real UCI CLI")
+for workflow in ("build.yml", "rust-core.yml"):
+    text = str(workflows[workflow])
+    if "prokop-core-linux-musl" not in text or "prokop-test-tools" in text:
+        problems.append(f"{workflow} must package production binaries only")
 
+previews = triggers(workflows["rust-core.yml"])["push"].get("tags")
+if previews != [f"[0-9]+.[0-9]+.[0-9]+-{stage}.[0-9]+" for stage in ("dev", "rc")]:
+    problems.append("rust-core.yml: expected separate dev and rc tag filters")
 build = workflows["build.yml"]
 release = build["jobs"]["release"]
-if release["if"] != "startsWith(github.ref, 'refs/tags/') || inputs.publish_release":
-    problems.append("build.yml: release must stay limited to tags and publish_release")
+if triggers(build)["push"].get("tags") != ["[0-9]+.[0-9]+.[0-9]+"]:
+    problems.append("build.yml: only numeric stable tags can trigger automatic releases")
+if release["if"] != (
+    "(github.event_name == 'push' && github.ref_type == 'tag') || "
+    "(inputs.publish_release && github.ref == 'refs/heads/main')"
+):
+    problems.append("build.yml: release requires a stable tag push or explicit publication on main")
 if sorted(release["needs"]) != ["backend-checks", "build", "frontend-checks", "preparation"]:
     problems.append("build.yml: release must wait for the build and both check workflows")
 for step in build["jobs"]["build"]["steps"]:

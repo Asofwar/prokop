@@ -1,0 +1,116 @@
+{
+  "defaults": {
+    "urltest_default_idle_timeout": "30m"
+  },
+  "current": {
+    "adobe": true,
+    "anthropic": true,
+    "apple": true,
+    "blizzard": true,
+    "bungie": true,
+    "ccp": true,
+    "electronicarts": true,
+    "epicgames": true,
+    "google": true,
+    "nintendo": true,
+    "play2go": true,
+    "riot": true,
+    "roblox": true,
+    "sony": true,
+    "twitch": true,
+    "taketwo": true,
+    "ubisoft": true,
+    "valve": true,
+    "wargaming": true,
+    "xbox": true
+  },
+  "retired": {
+    "aeza": true,
+    "akamai": true,
+    "amazon": true,
+    "belcloud": true,
+    "buyvm": true,
+    "cdn77": true,
+    "cloudflare": true,
+    "cogent": true,
+    "constant": true,
+    "contabo": true,
+    "datacamp": true,
+    "digitalocean": true,
+    "digitalone": true,
+    "fastly": true,
+    "gcore": true,
+    "glesys": true,
+    "gthost": true,
+    "hetzner": true,
+    "meganz": true,
+    "melbicom": true,
+    "oracle": true,
+    "ovh": true,
+    "scalaxy": true,
+    "scaleway": true,
+    "vercel": true,
+    "zerocdn": true
+  },
+  "community": {
+    "cloudflare": true,
+    "digitalocean": true,
+    "hetzner": true,
+    "ovh": true
+  },
+  "raw": "https://raw.githubusercontent.com/Greeg0ry/b4geoip-forkop/main/srs/",
+  "cdn": "https://cdn.jsdelivr.net/gh/Greeg0ry/b4geoip-forkop@main/srs/",
+  "mirrors": [
+    "https://mirror.infotechtg.ru",
+    "http://mirror.infotechtg.ru",
+    "https://mirror.51343.ru",
+    "http://mirror.51343.ru"
+  ],
+  "sources": [
+    [
+      "b4geoip-forkop/",
+      "https://raw.githubusercontent.com/Greeg0ry/b4geoip-forkop/main/"
+    ],
+    [
+      "allow-domains/",
+      "https://raw.githubusercontent.com/itdoginfo/allow-domains/main/"
+    ],
+    [
+      "rulesets/community/",
+      "https://github.com/itdoginfo/allow-domains/releases/latest/download/"
+    ],
+    [
+      "rulesets/adlist.srs",
+      "https://github.com/zxc-rv/ad-filter/releases/latest/download/adlist.srs"
+    ],
+    [
+      "rulesets/supercell.srs",
+      "https://raw.githubusercontent.com/ushan0v/sing-box-supercell-ruleset/main/supercell.srs"
+    ],
+    [
+      "rulesets/github.srs",
+      "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/github.srs"
+    ]
+  ],
+  "options": [
+    "rule_set",
+    "rule_set_with_subnets",
+    "remote_domain_lists",
+    "remote_subnet_lists"
+  ],
+  "urltest": [
+    "urltest_enabled",
+    "urltest_check_interval",
+    "urltest_tolerance",
+    "urltest_testing_url",
+    "urltest_filter_mode",
+    "urltest_hide_filtered_outbounds",
+    "detect_server_country",
+    "urltest_include_countries",
+    "urltest_include_outbounds",
+    "urltest_include_regex",
+    "urltest_exclude_countries",
+    "urltest_exclude_outbounds",
+    "urltest_exclude_regex"
+  ]
+}

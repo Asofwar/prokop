@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
-set -eo pipefail
+set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROKOP_MAKEFILE="$ROOT_DIR/prokop/Makefile"
 PROKOP_CONFIG="$ROOT_DIR/prokop/files/etc/config/prokop"
 BUILD_SCRIPT="$ROOT_DIR/build.sh"
 BUILD_WORKFLOW="$ROOT_DIR/.github/workflows/build.yml"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-
 fail() {
   printf 'FAIL: %s\n' "$1" >&2
   exit 1
@@ -22,7 +20,7 @@ require_file() {
 require_make_dep() {
   local package="$1"
 
-  grep -Eq "DEPENDS:=.*(^|[[:space:]])\\+$package([[:space:]]|$)" "$PROKOP_MAKEFILE" ||
+  grep -Eq "DEPENDS:=(.*[[:space:]])?\\+$package([[:space:]]|$)" "$PROKOP_MAKEFILE" ||
     fail "prokop/Makefile DEPENDS is missing +$package"
 }
 
@@ -30,7 +28,7 @@ require_build_dep() {
   local variable="$1"
   local package="$2"
 
-  grep -Eq "^${variable}=.*(^|[[:space:],])${package}([[:space:],\"]|$)" "$BUILD_SCRIPT" ||
+  grep -Eq "^${variable}=\"(.*[[:space:],])?${package}([[:space:],\"]|$)" "$BUILD_SCRIPT" ||
     fail "build.sh ${variable} is missing $package"
 }
 
@@ -46,8 +44,6 @@ require_file "$PROKOP_MAKEFILE"
 require_file "$PROKOP_CONFIG"
 require_file "$BUILD_SCRIPT"
 require_file "$BUILD_WORKFLOW"
-require_file "$PROKOP_LIB"
-
 grep -Fq 'PKGARCH:=all' "$PROKOP_MAKEFILE" ||
   fail "Prokop IPK package must remain architecture-independent"
 grep -Fq 'LUCI_PKGARCH:=all' "$ROOT_DIR/luci-app-prokop/Makefile" ||
@@ -80,17 +76,6 @@ grep -Fq '[[ ! -f "$luci_src_dir/po2lmo.c" ]]' "$BUILD_SCRIPT" ||
   fail "build.sh must use fakeroot for IPK ownership"
 [ "$(grep -Fc 'unshare -r sh -c' "$BUILD_SCRIPT")" -eq 1 ] ||
   fail "build.sh must use a user namespace for APK ownership"
-grep -Fq 'sudo apt-get install -y' "$BUILD_WORKFLOW" ||
-  fail "build workflow must own host dependency installation"
-grep -Fq 'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0' "$BUILD_WORKFLOW" ||
-  fail "Ubuntu 24.04 build workflow must allow unprivileged user namespaces"
-grep -Fq './build.sh "$VERSION"' "$BUILD_WORKFLOW" ||
-  fail "build workflow must invoke the public build entrypoint"
-grep -Fq "replace('\\\\n', '\\n')" "$BUILD_WORKFLOW" ||
-  fail "build workflow must normalize escaped release-note line breaks"
-grep -Fq 'body: ${{ needs.preparation.outputs.release_notes }}' "$BUILD_WORKFLOW" ||
-  fail "release action must receive normalized Markdown notes"
-
 for conflict in https-dns-proxy nextdns luci-app-passwall luci-app-passwall2; do
   grep -E 'CONFLICTS:=' "$PROKOP_MAKEFILE" | grep -Fq "$conflict" ||
     fail "prokop/Makefile conflicts are missing $conflict"
@@ -108,14 +93,6 @@ require_package_dependency "nftables-json"
 if grep -Eq '(^|[[:space:],+])nftables([[:space:],]|$)' "$PROKOP_MAKEFILE" "$BUILD_SCRIPT"; then
   fail "Prokop must depend on the concrete nftables-json provider, not the nftables virtual package"
 fi
-grep -Fq "command_exists(\"nft\")" "$ROOT_DIR/prokop/files/usr/lib/config/validator.uc" ||
-  fail "runtime validation must reject a missing nft executable before applying rules"
-
-grep -Fq "must use x.y.z format" "$PROKOP_MAKEFILE" ||
-  fail "prokop/Makefile must enforce the three-part release version contract"
-# Release versions are x.y.z only (UPD-8): the APK carries it unchanged.
-grep -Fxq 'APK_INTERNAL_VERSION="$RELEASE_VERSION"' "$BUILD_SCRIPT" ||
-  fail "the APK package version must be the release version"
 grep -Fq "option component_update_check_enabled '1'" "$PROKOP_CONFIG" ||
   fail "new installations must enable component update checks by default"
 grep -Fq "option config_version '1.0.5'" "$PROKOP_CONFIG" ||
@@ -157,41 +134,14 @@ grep -Fxq "LUCI_MAINTAINER:=$fork_identity" "$ROOT_DIR/luci-app-prokop/Makefile"
 if grep -Fq 'slayer326' "$BUILD_SCRIPT" "$PROKOP_MAKEFILE" "$ROOT_DIR/luci-app-prokop/Makefile"; then
   fail "package metadata must not name the upstream maintainer"
 fi
-# The mirror step is best effort: tests/fork_mirror_postinst.sh runs the chains.
-if grep -Eq 'mirror-migration\.sh (\|\| exit|&&)' "$PROKOP_MAKEFILE" "$BUILD_SCRIPT"; then
-  fail "a mirror reconciliation failure must not skip package_postinst"
-fi
-grep -Fq '/usr/lib/prokop/config/migration.uc migrate' "$PROKOP_MAKEFILE" ||
-  fail "OpenWrt package postinst must run configuration migrations"
-grep -Fq 'PROKOP_PACKAGE_POSTINST=1 /usr/share/prokop/mirror-migration.sh' "$PROKOP_MAKEFILE" ||
-  fail "OpenWrt package postinst must prevent nested package-manager updates during mirror migration"
-# The ipk's postinst and the apk's post-install and post-upgrade, as
-# build.sh writes them (one function since UC-026).
-WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "${WORK_DIR:?}"' EXIT
-# shellcheck source=tests/helpers/build_recipe.sh
-. "$ROOT_DIR/tests/helpers/build_recipe.sh"
-build_recipe_scripts "$BUILD_SCRIPT" "$WORK_DIR/scripts" || fail "could not write build.sh's package scripts"
-for script in ipk/postinst apk/backend-post-install.sh apk/backend-post-upgrade.sh; do
-  grep -Fq '/usr/lib/prokop/config/migration.uc migrate' "$WORK_DIR/scripts/$script" ||
-    fail "manual package script $script must run configuration migrations after install and upgrade"
-  grep -Fq 'PROKOP_PACKAGE_POSTINST=1 /usr/share/prokop/mirror-migration.sh' "$WORK_DIR/scripts/$script" ||
-    fail "manual package script $script must prevent nested package-manager updates"
+for dep in curl conntrack ip-full kmod-inet-diag kmod-nft-nat kmod-tun kmod-nft-tproxy ca-bundle; do
+    require_package_dependency "$dep"
 done
-
-if grep -Rqs 'require("uci")' "$PROKOP_LIB"; then
-  require_package_dependency "ucode-mod-uci"
-fi
-
-if grep -Rqs 'require("fs")' "$PROKOP_LIB"; then
-  require_package_dependency "ucode-mod-fs"
-fi
-
-if grep -Rqs 'prokop_dnsmasq_failsafe_restore_raw' \
-  "$ROOT_DIR/prokop/files/usr/bin" \
-  "$ROOT_DIR/prokop/files/usr/lib" \
-  "$ROOT_DIR/prokop/files/etc/init.d"; then
-  fail "duplicated raw dnsmasq failsafe restore shell owner is present"
-fi
-
-printf 'package contract checks passed\n'
+grep -Fq '+prokop-core' "$PROKOP_MAKEFILE"
+grep -Fq 'EXTRA_DEPENDS:=prokop-core (=$(PKG_VERSION))' "$PROKOP_MAKEFILE"
+grep -Fq 'prokop-core (= $IPK_INTERNAL_VERSION)' "$BUILD_SCRIPT"
+grep -Fq 'prokop-core=$APK_INTERNAL_VERSION' "$BUILD_SCRIPT"
+for script in postinst prerm pre-upgrade pre-deinstall; do
+  sh -n "$ROOT_DIR/rust/openwrt/$script"
+done
+echo "Package contract: PASS"

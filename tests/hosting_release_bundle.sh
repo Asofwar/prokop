@@ -13,7 +13,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK_DIR="$(mktemp -d)"
-VERSION="1.0.2"
+VERSION="3.0.2"
 BASE_URL="https://downloads.example/prokop"
 REPOSITORY="example/prokop"
 GITHUB_URL="https://api.github.com/repos/$REPOSITORY/releases?per_page=10"
@@ -32,26 +32,26 @@ fail() {
   exit 1
 }
 
-packages=(
-  "prokop_${VERSION}.ipk"
-  "luci-app-prokop_${VERSION}.ipk"
-  "luci-i18n-prokop-ru_${VERSION}.ipk"
-  "prokop_${VERSION}.apk"
-  "luci-app-prokop_${VERSION}.apk"
-  "luci-i18n-prokop-ru_${VERSION}.apk"
-)
+mapfile -t targets < <(awk '{print $1}' "$ROOT_DIR/rust/targets.txt")
+packages=(install.sh)
+for arch in "${targets[@]}"; do
+  packages+=("prokop-$VERSION-$arch-"{ipk,apk}.tar.gz "prokop-core-$VERSION-$arch")
+done
 
 mkdir -p "$WORK_DIR/artifacts"
 for package in "${packages[@]}"; do
   printf 'test package: %s\n' "$package" >"$WORK_DIR/artifacts/$package"
 done
 
+printf '#!/bin/sh\necho fixture\n' >"$WORK_DIR/artifacts/install.sh"
+(cd "$WORK_DIR/artifacts" && sha256sum "${packages[@]}" >SHA256SUMS)
+
 # The GitHub releases of the repository and the packages on the mirror:
-# 1.0.1 is published and on the mirror; 1.0.0 lacks a package on the
-# mirror, 0.9.1 is a prerelease, 0.9.0 a draft and 0.8.0 lacks a checksum.
+# 3.0.1 is published and on the mirror; 3.0.0 lacks a package on the
+# mirror, 3.1.1 is a prerelease, 3.1.0 a draft and 3.2.0 lacks a checksum.
 # The release being built comes from its own packages.
 mkdir -p "$NETWORK"
-"$PYTHON_BIN" - "$NETWORK" "$VERSION" <<'PY'
+"$PYTHON_BIN" - "$NETWORK" "$VERSION" "${targets[@]}" <<'PY'
 import hashlib
 import json
 import sys
@@ -61,8 +61,10 @@ network, current = Path(sys.argv[1]), sys.argv[2]
 
 
 def names(version):
-    return [f"{package}_{version}.{extension}" for extension in ("ipk", "apk")
-            for package in ("prokop", "luci-app-prokop", "luci-i18n-prokop-ru")]
+    archs = sys.argv[3:]
+    return ([f"prokop-{version}-{arch}-{ext}.tar.gz"
+             for arch in archs for ext in ("ipk", "apk")]
+            + [f"prokop-core-{version}-{arch}" for arch in archs] + ["install.sh"])
 
 
 def release(version, draft=False, prerelease=False, mirrored=None, digested=None):
@@ -73,18 +75,18 @@ def release(version, draft=False, prerelease=False, mirrored=None, digested=None
     assets = []
     for name in names(version) if digested is None else digested:
         digest = hashlib.sha256(f"published package: {name}\n".encode()).hexdigest()
-        assets.append({"name": name, "digest": f"sha256:{digest}"})
+        assets.append({"name": name, "size": len(f"published package: {name}\n"), "digest": f"sha256:{digest}"})
     return {"tag_name": version, "draft": draft, "prerelease": prerelease,
             "assets": assets}
 
 
 releases = [
     release(current, mirrored=[]),
-    release("1.0.1"),
-    release("1.0.0", mirrored=names("1.0.0")[1:]),
-    release("0.9.1", prerelease=True),
-    release("0.9.0", draft=True),
-    release("0.8.0", digested=names("0.8.0")[1:]),
+    release("3.0.1"),
+    release("3.0.0", mirrored=names("3.0.0")[1:]),
+    release("3.1.1", prerelease=True),
+    release("3.1.0", draft=True),
+    release("3.2.0", digested=names("3.2.0")[1:]),
 ]
 (network / "github-releases.json").write_text(json.dumps(releases))
 PY
@@ -114,7 +116,7 @@ fi
 
 [[ "$(cat "$WORK_DIR/output/prokop/LATEST")" == "$VERSION" ]] ||
   fail "LATEST does not contain the release version"
-[[ -s "$WORK_DIR/output/prokop/install.sh" ]] || fail "install.sh was not included"
+cmp "$WORK_DIR/artifacts/install.sh" "$WORK_DIR/output/prokop/install.sh" || fail "install.sh was not included"
 [[ -s "$WORK_DIR/output/prokop/releases/$VERSION/SHA256SUMS" ]] ||
   fail "SHA256SUMS was not generated"
 [[ -s "$WORK_DIR/output/prokop-timeweb-$VERSION.tar.gz" ]] ||
@@ -126,24 +128,25 @@ for package in "${packages[@]}"; do
 done
 
 check_metadata() {
-  "$PYTHON_BIN" - "$1/prokop/updates" "$VERSION" "$2" <<'PY'
+  "$PYTHON_BIN" - "$1/prokop/updates" "$VERSION" "$2" "${#packages[@]}" <<'PY'
 import json
 import hashlib
 import sys
 from pathlib import Path
 
-updates, version, base_url = sys.argv[1:]
+updates, version, base_url, count = sys.argv[1:]
 updates = Path(updates)
 with open(updates / "latest.json", encoding="utf-8") as source:
     document = json.load(source)
 assert document["tag_name"] == version
 assert document["draft"] is False
 assert document["prerelease"] is False
-assert len(document["assets"]) == 6
+assert len(document["assets"]) == int(count)
 digests = {}
 for asset in document["assets"]:
     package_path = updates.parent / "releases" / version / asset["name"]
     digest = hashlib.sha256(package_path.read_bytes()).hexdigest()
+    assert asset["size"] == package_path.stat().st_size
     digests[asset["name"]] = digest
     assert asset["browser_download_url"] == (
         f"{base_url}/releases/{version}/{asset['name']}"
@@ -153,7 +156,7 @@ for asset in document["assets"]:
 
 with open(updates / "releases.json", encoding="utf-8") as source:
     catalog = json.load(source)
-assert catalog["format"] == 1, catalog
+assert catalog["format"] == 3, catalog
 # Newest first: the release being built (earlier ones are checked below).
 assert catalog["releases"][0]["tag_name"] == version, catalog
 entry = catalog["releases"][0]
@@ -182,13 +185,13 @@ with open(path, encoding="utf-8") as source:
     catalog = json.load(source)
 with open(published_path, encoding="utf-8") as source:
     published = {release["tag_name"]: release for release in json.load(source)}
-assert catalog["format"] == 1
+assert catalog["format"] == 3
 listed = [release["tag_name"] for release in catalog["releases"]]
-assert listed == [version, "1.0.1"], listed
+assert listed == [version, "3.0.1"], listed
 for release in catalog["releases"]:
     tag = release["tag_name"]
     assert release["html_url"] == f"{base_url}/releases/{tag}/"
-    assert len(release["assets"]) == 6
+    assert len(release["assets"]) == len(published[tag]["assets"])
     digests = {asset["name"]: asset["digest"][len("sha256:"):]
                for asset in published[tag]["assets"]}
     for asset in release["assets"]:
@@ -219,6 +222,12 @@ check_metadata "$WORK_DIR/default" "$FORK_BASE_URL" ||
   fail "the default release channel is not $FORK_BASE_URL"
 if grep -RFq -e 'fold8.ru' -e 'slayer326' "$WORK_DIR/default/prokop/updates"; then
   fail "release metadata still points at the upstream channel"
+fi
+
+printf 'tampered' >>"$WORK_DIR/artifacts/prokop-core-$VERSION-x86_64"
+if PROKOP_RELEASE_CATALOG_OFFLINE=1 "$ROOT_DIR/ops/hosting/prepare-release.sh" \
+  "$VERSION" "$WORK_DIR/artifacts" "$WORK_DIR/invalid" >/dev/null 2>&1; then
+  fail "changed binary was published"
 fi
 
 printf 'hosting release bundle checks passed\n'

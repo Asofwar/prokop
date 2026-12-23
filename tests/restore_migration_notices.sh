@@ -2,12 +2,12 @@
 set -eu
 
 # A restore of a snapshot saved by an older release runs this release's
-# migrations on a copy (D-16, config/snapshots.uc restore_content). Those
+# migrations on a copy (D-16, config/snapshots restore_content). Those
 # migrations can remove retired b4geoip rule sets (D-13 (b), UC-093), raise
 # an automatic update interval under 1h (D-18 (a), UC-091) and drop
 # subscription options the runtime ignores (D-17 (a), UC-090). A package
 # upgrade reports what they changed as a config_migration history event
-# (config/migration.uc report_notices); the restore dropped the notices
+# (config/migration report_notices); the restore dropped the notices
 # that migrate_sections returned, so the History page never named them.
 #
 # Now a restore whose migrated copy is in place when the transaction ends
@@ -15,14 +15,13 @@ set -eu
 # same config_migration event, before its restore event. A restore that put
 # the previous configuration back, or a snapshot that needed no migration,
 # records none.
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
-SCRIPT="$LIB/config/snapshots.uc"
-MIGRATION="$LIB/config/migration.uc"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+LIB="$ROOT/rust/src/router"
+SCRIPT=config/snapshots
+MIGRATION=config/migration
 WORK="$(mktemp -d)"
 trap '[ -n "${KEEP_WORK:-}" ] || rm -rf "${WORK:?}"' EXIT HUP INT TERM
-REAL_UCODE="$(command -v ucode)"
-export REAL_UCODE
+
 fail() {
   printf 'FAIL: %s\n' "$1" >&2
   [ ! -s "$WORK/result.json" ] || printf '  result: %s\n' "$(cat "$WORK/result.json")" >&2
@@ -48,17 +47,18 @@ export PROKOP_RUNTIME_STATE_DIR="$WORK/run"
 export PROKOP_UCI_SAVEDIR="$WORK/uci-save"
 export STATE="$WORK/state"
 
-# The restore guard and the validator are modelled; snapshots.uc, the
-# migrations and the history journal (diagnostics/health.uc) are the real
+# The restore guard and the validator are modelled; snapshots, the
+# migrations and the history journal (diagnostics/health) are the real
 # code.
-cat > "$WORK/bin/ucode" <<'STUB'
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat > "$WORK/bin/peer" <<'STUB'
 #!/bin/sh
-case "${3:-}" in
-  */nft/apply.uc)
+case "${2:-}" in
+  nft/apply)
     [ "${4:-}" != dpi-transition-guard-state ] || echo absent
     exit 0 ;;
-  */config/validator.uc) [ ! -e "$STATE/invalid" ] ;;
-  */diagnostics/health.uc) exec "$REAL_UCODE" "$@" ;;
+  config/validator) [ ! -e "$STATE/invalid" ] ;;
+  diagnostics/health) exec "$PROKOP_RUST_CORE" "$@" ;;
   *) exit 0 ;;
 esac
 STUB
@@ -75,12 +75,12 @@ cat > "$WORK/bin/prokop" <<'STUB'
 [ "$1" = show_version ] && echo 1.0.33-test
 exit 0
 STUB
-chmod +x "$WORK/bin/ucode" "$WORK/bin/nft" "$WORK/reload" "$WORK/bin/prokop"
+chmod +x "$WORK/bin/peer" "$WORK/bin/nft" "$WORK/reload" "$WORK/bin/prokop"
 
 json() { node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=process.argv[2].split(".").reduce((o,k)=>o==null?o:o[k],r);console.log(v===undefined||v===null?"":typeof v==="object"?JSON.stringify(v):v)' "$WORK/result.json" "$1"; }
 restore() {
   rm -f "$WORK/result.json" "$WORK/history.jsonl"
-  PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" restore "$1" > "$WORK/result.json" || true
+  PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" restore "$1" > "$WORK/result.json" || true
 }
 # The kinds of the recorded events, oldest first, and the notices of the
 # config_migration events.
@@ -103,9 +103,9 @@ put_snapshot() {
   ' "$PROKOP_SNAPSHOT_DIR" "$1" "$2" "$3"
 }
 
-# Every migration of this release, as config/migration.uc records them.
+# Every migration of this release, as config/migration records them.
 printf '{ "settings": { ".name": "settings", ".type": "settings", "yacd_secret_key": "x" } }\n' > "$WORK/ids.json"
-IDS="$("$REAL_UCODE" -L "$LIB" "$MIGRATION" migrate-fixture "$WORK/ids.json" |
+IDS="$("$PROKOP_RUST_CORE" router-v1 "$MIGRATION" "$LIB" migrate-fixture "$WORK/ids.json" |
   node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).config.settings.applied_migrations.join("\n")))')"
 printf '%s\n' "$IDS" | grep -qx update_interval_minimum_v1 || fail "fixture: migration ids: $IDS"
 
@@ -188,7 +188,7 @@ ok "restore put back -> no config_migration event"
 
 # 4. A snapshot of this release needs no migration: no notice.
 live_config
-current_id="$("$REAL_UCODE" -L "$LIB" "$SCRIPT" create manual | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
+current_id="$("$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).snapshot.id))')"
 restore "$current_id"
 [ "$(json status)" = success ] && [ -z "$(json migration)" ] || fail "current snapshot"
 [ "$(history_kinds)" = "restore:success" ] || fail "history after a restore without migration: '$(history_kinds)'"

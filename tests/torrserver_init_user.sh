@@ -24,47 +24,39 @@ fail() {
   done
   exit 1
 }
-
-# OpenWrt's helpers (package/base-files/files/lib/functions.sh), on the
-# test's passwd and group.
-group_exists() { grep -qs "^${1}:" "$GROUP_FILE"; }
-user_exists() { grep -qs "^${1}:" "$PASSWD_FILE"; }
+export PROKOP_PASSWD_FILE="$WORK/passwd" PROKOP_GROUP_FILE="$WORK/group"
+export PROKOP_FUNCTIONS_SH="$WORK/functions.sh" PROKOP_TORRSERVER_OPTIONS="$WORK/options"
+export PROKOP_TORRSERVER_DIR="$WORK/opt/torrserver" PROKOP_UJAIL="$WORK/ujail"
+export PROKOP_TEST_CHOWN_LOG="$WORK/chown" LOGFILE="$WORK/logger"
+export PATH="$WORK/bin:$PATH"
+mkdir "$WORK/bin"
+printf '#!/bin/sh\necho "$*" >>"$LOGFILE"\n' >"$WORK/bin/logger"
+chmod +x "$WORK/bin/logger"
+cat >"$PROKOP_FUNCTIONS_SH" <<'SH'
+PASSWD_FILE="$PROKOP_PASSWD_FILE"
+GROUP_FILE="$PROKOP_GROUP_FILE"
 group_add() { echo "${1}:x:${2}:" >>"$GROUP_FILE"; }
 user_add() { echo "${1}:x:${2}:${3}:${4:-$1}:${5:-/var/run/$1}:${6:-/bin/false}" >>"$PASSWD_FILE"; }
+SH
+sed -e 's@/usr/libexec/prokop-core@"$PROKOP_RUST_CORE"@' -e 's@dir=/opt/torrserver@dir="$PROKOP_TORRSERVER_DIR"@' "$INIT" >"$WORK/init"
+# shellcheck source=prokop/files/etc/init.d/prokop-torrserver
+. "$WORK/init"
 procd_open_instance() { echo "open $*" >>"$WORK/procd"; }
 procd_set_param() { echo "$*" >>"$WORK/procd"; }
 procd_close_instance() { echo "close" >>"$WORK/procd"; }
 procd_add_jail() { echo "jail $*" >>"$WORK/procd"; }
 procd_add_jail_mount() { echo "jail_mount $*" >>"$WORK/procd"; }
 procd_add_jail_mount_rw() { echo "jail_mount_rw $*" >>"$WORK/procd"; }
-# The uci CLI on the test's settings, which the manager reads as well.
-uci() {
-  [ "$1" = -q ] && shift
-  [ "$1" = get ] || return 1
-  grep -s "^$2=" "$PROKOP_UCI_STATE_FILE" | tail -n 1 | cut -d= -f2- | grep '' || return 1
-}
 settings() { printf '%s\n' prokop.settings=settings "$@" >"$PROKOP_UCI_STATE_FILE"; }
 export PROKOP_UCI_STATE_FILE="$WORK/uci.state" PROKOP_MEMINFO_PATH="$WORK/meminfo" PROKOP_PROC_DIR="$WORK/proc"
 mkdir -p "$WORK/proc"
 printf 'MemTotal:        1006668 kB\n' >"$WORK/meminfo"
 settings
-chown() { echo "$*" >>"$WORK/chown"; }
-logger() { echo "$*" >>"$WORK/logger"; }
 
 run_start() { # run_start: the script's start_service on the test's files
   : >"$WORK/procd"
   : >"$WORK/chown"
   : >"$WORK/logger"
-  # shellcheck source=/dev/null
-  . "$INIT"
-  TORRSERVER_DIR="$WORK/opt/torrserver"
-  TORRSERVER_DATA="$TORRSERVER_DIR/data"
-  PASSWD_FILE="$WORK/passwd"
-  GROUP_FILE="$WORK/group"
-  PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-  UCODE="$(command -v ucode)"
-  UJAIL="$WORK/ujail"
-  OPTIONS_STAMP="$WORK/options"
   set +e
   start_service
   START_RC=$?
@@ -76,7 +68,9 @@ reset_router() {
   mkdir -p "$WORK/opt/torrserver"
   printf '#!/bin/sh\n' >"$WORK/opt/torrserver/torrserver"
   chmod 0755 "$WORK/opt/torrserver/torrserver"
-  printf '{}\n' >"$WORK/opt/torrserver/prokop-managed.json"
+  printf '{"version":"1.0.1","size":%s,"sha256":"%s"}\n' \
+    "$(stat -c %s "$WORK/opt/torrserver/torrserver")" \
+    "$(sha256sum "$WORK/opt/torrserver/torrserver" | cut -d' ' -f1)" >"$WORK/opt/torrserver/prokop-managed.json"
   printf 'root:x:0:0:root:/root:/bin/ash\nnobody:*:65534:65534:nobody:/var:/bin/false\n' >"$WORK/passwd"
   printf 'root:x:0:\nnogroup:x:65534:\n' >"$WORK/group"
 }
@@ -93,8 +87,8 @@ grep -Fxq "no_new_privs 1" "$WORK/procd" || fail "TorrServer must not gain privi
 grep -Fxq "command $WORK/opt/torrserver/torrserver -d $WORK/opt/torrserver/data -p 8090" "$WORK/procd" ||
   fail "TorrServer must keep its database in data/: $(cat "$WORK/procd")"
 [ -d "$WORK/opt/torrserver/data" ] || fail "data/ must be made"
-grep -Fxq -- "-h torrserver:torrserver $WORK/opt/torrserver/data" "$WORK/chown" || fail "data/ must be the user's: $(cat "$WORK/chown")"
-grep -q -- "-R\|torrserver:torrserver $WORK/opt/torrserver\$\|/torrserver/torrserver\$\|prokop-managed" "$WORK/chown" &&
+grep -Fxq -- "65536:65536 $WORK/opt/torrserver/data" "$WORK/chown" || fail "data/ must be the user's: $(cat "$WORK/chown")"
+grep -q -- "-R\|65536:65536 $WORK/opt/torrserver\$\|/torrserver/torrserver\$\|prokop-managed" "$WORK/chown" &&
   fail "nothing but data/ may change owner, and nothing recursively: $(cat "$WORK/chown")"
 
 # A directory a release before TS-1 made is 0700 (umask 077): TorrServer's
@@ -123,10 +117,10 @@ grep -q '^torrserver:x:65537:65537:' "$WORK/passwd" || fail "a taken id must be 
 [ "$(cat "$WORK/opt/torrserver/data/config.db")" = db ] && [ ! -e "$WORK/opt/torrserver/config.db" ] ||
   fail "the database must move into data/"
 [ -e "$WORK/opt/torrserver/data/rutor.ls" ] || fail "the search database must move into data/"
-grep -Fxq -- "-h torrserver:torrserver $WORK/opt/torrserver/data/config.db" "$WORK/chown" || fail "the moved database must be the user's"
+grep -Fxq -- "65537:65537 $WORK/opt/torrserver/data/config.db" "$WORK/chown" || fail "the moved database must be the user's"
 for name in settings.json viewed.json; do
   [ -e "$WORK/opt/torrserver/data/$name" ] && [ ! -e "$WORK/opt/torrserver/$name" ] || fail "$name must move into data/"
-  grep -Fxq -- "-h torrserver:torrserver $WORK/opt/torrserver/data/$name" "$WORK/chown" || fail "the moved $name must be the user's"
+  grep -Fxq -- "65537:65537 $WORK/opt/torrserver/data/$name" "$WORK/chown" || fail "the moved $name must be the user's"
 done
 # A database already in data/ is never overwritten by one beside the binary,
 # and is the user's on every start (one a sysupgrade restored may carry an
@@ -134,11 +128,12 @@ done
 printf 'stale' >"$WORK/opt/torrserver/config.db"
 run_start
 [ "$(cat "$WORK/opt/torrserver/data/config.db")" = db ] || fail "the database in data/ must stay"
-grep -Fxq -- "-h torrserver:torrserver $WORK/opt/torrserver/data/config.db" "$WORK/chown" || fail "the database must be the user's on every start"
+grep -Fxq -- "65537:65537 $WORK/opt/torrserver/data/config.db" "$WORK/chown" || fail "the database must be the user's on every start"
 rm -f "$WORK/opt/torrserver/data/rutor.ls"
 ln -s /etc/shadow "$WORK/opt/torrserver/data/rutor.ls"
 run_start
 grep -q "rutor.ls" "$WORK/chown" && fail "a link in data/ must never change owner: $(cat "$WORK/chown")"
+[ "$START_RC" != 0 ] || fail "refuse a symlink inside data/"
 
 # --- 2b. A sysupgrade keeps the database (TS-7) ------------------------------------
 KEEP="$ROOT_DIR/prokop/files/lib/upgrade/keep.d/prokop-torrserver"
@@ -198,7 +193,7 @@ run_start
 grep -Fxq "command $WORK/opt/torrserver/torrserver -d $WORK/opt/torrserver/data -p 8090 --httpauth" "$WORK/procd" ||
   fail "TorrServer must start with --httpauth: $(cat "$WORK/procd")"
 [ "$(cat "$WORK/opt/torrserver/data/accs.db")" = '{ "admin": "secret" }' ] || fail "accs.db: $(cat "$WORK/opt/torrserver/data/accs.db")"
-grep -Fxq -- "-h torrserver:torrserver $WORK/opt/torrserver/data/accs.db" "$WORK/chown" || fail "accs.db must be TorrServer's user's"
+grep -Fxq -- "65536:65536 $WORK/opt/torrserver/data/accs.db" "$WORK/chown" || fail "accs.db must be TorrServer's user's"
 ! grep -q secret "$WORK/procd" "$WORK/logger" || fail "the password reached procd or the log"
 # Asked for but unusable: TorrServer does not start at all (procd then
 # stops a running one), never with an open API.
@@ -206,7 +201,7 @@ settings prokop.settings.torrserver_auth_enabled=1 prokop.settings.torrserver_au
 run_start
 [ "$START_RC" != 0 ] || fail "a password without a value must refuse the start"
 grep -q '^open' "$WORK/procd" && fail "TorrServer must not run with an open API when a password is asked for"
-grep -Fq "its password is on, but the user name or password is missing or unusable" "$WORK/logger" || fail "the refusal must be logged"
+grep -Fq "credentials are missing or invalid" "$WORK/logger" || fail "the refusal must be logged"
 settings
 run_start
 grep -q -- '--httpauth' "$WORK/procd" && fail "turned off, the password must go"
@@ -235,7 +230,7 @@ rm -f "$WORK/ujail"
 run_start
 [ "$START_RC" != 0 ] || fail "the jail asked for without ujail must refuse the start"
 grep -q '^open' "$WORK/procd" && fail "TorrServer must not run unjailed when the jail is asked for"
-grep -Fq "its jail is on, but this firmware has no $WORK/ujail" "$WORK/logger" || fail "the refusal must be logged"
+grep -Fq "isolation requires procd-ujail" "$WORK/logger" || fail "the refusal must be logged"
 printf '#!/bin/sh\n' >"$WORK/ujail"
 chmod 0755 "$WORK/ujail"
 mkdir -p "$WORK/mnt/cache"
@@ -243,10 +238,12 @@ printf '{"BitTorr":{"UseDisk":true,"TorrentsSavePath":"%s"}}' "$WORK/mnt/cache" 
 run_start
 [ "$START_RC" = 0 ] || fail "start in the jail must succeed: $(cat "$WORK/logger")"
 grep -Fxq "jail torrserver procfs requirejail" "$WORK/procd" || fail "procd must refuse to run it unjailed: $(cat "$WORK/procd")"
-grep -q "^jail_mount $WORK/opt/torrserver/torrserver /dev/null /dev/urandom" "$WORK/procd" ||
-  fail "the binary must be in the jail, read-only: $(grep jail_mount "$WORK/procd")"
-grep -Fxq "jail_mount_rw $WORK/opt/torrserver/data $WORK/mnt/cache" "$WORK/procd" ||
-  fail "data/ and the disk cache must be writable in the jail: $(grep jail_mount_rw "$WORK/procd")"
+for path in "$WORK/opt/torrserver/torrserver" /dev/null /dev/urandom; do
+  grep -Fxq "jail_mount $path" "$WORK/procd" || fail "missing read-only mount $path"
+done
+for path in "$WORK/opt/torrserver/data" "$WORK/mnt/cache"; do
+  grep -Fxq "jail_mount_rw $path" "$WORK/procd" || fail "missing read-write mount $path"
+done
 [ "$(sed -n '/^jail /,$p' "$WORK/procd" | tail -n 1)" = close ] || fail "the jail must belong to the instance"
 grep -Fxq "user torrserver" "$WORK/procd" || fail "the jail must keep TorrServer's user"
 rm -f "$WORK/opt/torrserver/data/settings.json"
@@ -260,7 +257,8 @@ reload_now() {
   reload_service
   set -e
 }
-grep -Fxq 'procd_add_reload_trigger prokop' <(sed -n '/^service_triggers()/,/^}/p' "$INIT" | tr -d '\t') ||
+procd_add_reload_trigger() { printf '%s\n' "$*"; }
+[ "$(service_triggers)" = prokop ] ||
   fail "a change of Prokop's settings must reach TorrServer"
 settings
 rm -f "$WORK/options"

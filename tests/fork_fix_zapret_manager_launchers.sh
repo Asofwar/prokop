@@ -8,9 +8,9 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-ACTION_UC="$PROKOP_LIB/components/action.uc"
-PACKAGE_UC="$PROKOP_LIB/service/package.uc"
+export PROKOP_LIB="$ROOT_DIR/rust/src/router"
+ACTION_MODULE=components/action
+PACKAGE_MODULE=service/package
 WORK_DIR="$(mktemp -d)"
 trap 'chmod -R u+w "$WORK_DIR" 2>/dev/null || true; rm -rf "$WORK_DIR"' EXIT
 BIN="$WORK_DIR/bin"
@@ -63,10 +63,10 @@ assert_launcher() {
     fail "$3: $1 is not the $2 launcher: $(cat "$BIN/$1" 2>/dev/null || printf 'missing')"
 }
 
-# reconcile MIRROR: the step components/action.uc runs for package postinst.
+# reconcile MIRROR: the step components/action runs for package postinst.
 reconcile() {
-  PROKOP_MIRROR_BASE_URL="$1" PROKOP_ZAPRET_MANAGER_BIN_DIR="$BIN" PROKOP_LIB="$PROKOP_LIB" \
-    ucode -L "$PROKOP_LIB" "$ACTION_UC" reconcile-zapret-manager-launchers
+  PROKOP_MIRROR_BASE_URL="$1" PROKOP_ZAPRET_MANAGER_BIN_DIR="$BIN" \
+    "$PROKOP_RUST_CORE" router-v1 "$ACTION_MODULE" "$PROKOP_LIB" reconcile-zapret-manager-launchers
 }
 
 # postinst MIRROR: the whole package postinst, isolated from the host.
@@ -75,7 +75,6 @@ cp "$WORK_DIR/config-prokop" "$WORK_DIR/default-prokop"
 printf '%s\n' 'prokop.settings=settings' >"$WORK_DIR/config.state"
 postinst() {
   PROKOP_PACKAGE_TEST_MODE=1 \
-  PROKOP_LIB="$PROKOP_LIB" \
   PROKOP_MIRROR_BASE_URL="$1" \
   PROKOP_ZAPRET_MANAGER_BIN_DIR="$BIN" \
   PROKOP_CONFIG_PATH="$WORK_DIR/config-prokop" \
@@ -87,7 +86,7 @@ postinst() {
   PROKOP_COMPONENT_UPDATE_CHECK_CACHE_DIR="$WORK_DIR/component-update-checks" \
   PROKOP_COMPONENT_UPDATE_CHECK_STATE_FILE="$WORK_DIR/component-update-check.timestamp" \
   PROKOP_LEGACY_GUARD_ROOT="$WORK_DIR/root" \
-    ucode -L "$PROKOP_LIB" "$PACKAGE_UC" postinst
+    "$PROKOP_RUST_CORE" router-v1 "$PACKAGE_MODULE" "$PROKOP_LIB" postinst
 }
 
 # 1. Package postinst without a mirror: the upstream launchers stop naming the

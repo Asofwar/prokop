@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
-SCRIPT="$LIB/config/snapshots.uc"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+LIB="$ROOT/rust/src/router"
+SCRIPT=config/snapshots
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 export PROKOP_CONFIG_FILE="$WORK/prokop"
@@ -23,9 +23,9 @@ config settings 'settings'
  option dns_server '1.1.1.1'
  option password 'top-secret'
 UCI
-ucode -L "$LIB" "$SCRIPT" create manual > "$WORK/create.json" || { cat "$WORK/create.json" >&2; exit 1; }
-ucode -L "$LIB" "$SCRIPT" create automatic > "$WORK/duplicate.json"
-ucode -L "$LIB" "$SCRIPT" list > "$WORK/list.json"
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual > "$WORK/create.json" || { cat "$WORK/create.json" >&2; exit 1; }
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create automatic > "$WORK/duplicate.json"
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" list > "$WORK/list.json"
 node - "$WORK" <<'JS'
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
@@ -49,7 +49,7 @@ config settings 'settings'
  option dns_server '8.8.8.8'
  option password 'new-secret'
 UCI
-ucode -L "$LIB" "$SCRIPT" diff "$id" > "$WORK/diff.json"
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" diff "$id" > "$WORK/diff.json"
 node - "$WORK/diff.json" <<'JS'
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
@@ -62,9 +62,10 @@ assert.deepEqual(rows.find(row => row.option === 'password'), {
 });
 assert.equal(JSON.stringify(rows).includes('secret'), false);
 JS
-if ucode -L "$LIB" "$SCRIPT" diff '../etc/passwd' >/dev/null; then exit 1; fi
+if "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" diff '../etc/passwd' >/dev/null; then exit 1; fi
 mkdir "$WORK/bin"
-cat > "$WORK/bin/ucode" <<'STUB'
+export PROKOP_TEST_DRIVER="$WORK/bin/peer"
+cat > "$WORK/bin/peer" <<'STUB'
 #!/bin/sh
 if [ "${FAIL_GUARD:-0}" = 1 ] && [ "${4:-}" = 'ensure-dpi-transition-guard' ]; then exit 1; fi
 exit 0
@@ -75,10 +76,9 @@ if [ "${FAIL_ALL:-0}" = 1 ]; then exit 1; fi
 if [ "${FAIL_OLD_CONFIG:-0}" = 1 ] && grep -q '1.1.1.1' "$PROKOP_CONFIG_FILE"; then exit 1; fi
 exit 0
 STUB
-chmod +x "$WORK/bin/ucode" "$WORK/reload"
+chmod +x "$WORK/bin/peer" "$WORK/reload"
 export PROKOP_RELOAD_COMMAND="$WORK/reload"
-REAL_UCODE="$(command -v ucode)"
-PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" restore "$id" > "$WORK/restore.json"
+PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" restore "$id" > "$WORK/restore.json"
 node - "$WORK/restore.json" <<'JS'
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
@@ -91,7 +91,7 @@ config settings 'settings'
  option dns_server '8.8.8.8'
  option password 'new-secret'
 UCI
-FAIL_OLD_CONFIG=1 PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" restore "$id" > "$WORK/restore-failed.json"
+FAIL_OLD_CONFIG=1 PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" restore "$id" > "$WORK/restore-failed.json"
 node - "$WORK/restore-failed.json" <<'JS'
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
@@ -102,10 +102,10 @@ grep -q '8.8.8.8' "$PROKOP_CONFIG_FILE"
 # stays where it was, it does not move to that configuration (UC-059).
 test "$(cat "$PROKOP_SNAPSHOT_DIR/last-known-working")" = "$id"
 # Put back over the last-known-working configuration itself, it stays so.
-"$REAL_UCODE" -L "$LIB" "$SCRIPT" confirm-working > /dev/null
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" confirm-working > /dev/null
 confirmed_id="$(cat "$PROKOP_SNAPSHOT_DIR/last-known-working")"
 test "$confirmed_id" != "$id"
-FAIL_OLD_CONFIG=1 PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" restore "$id" > "$WORK/restore-failed.json"
+FAIL_OLD_CONFIG=1 PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" restore "$id" > "$WORK/restore-failed.json"
 node - "$WORK/restore-failed.json" <<'JS'
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
@@ -113,7 +113,7 @@ assert.equal(JSON.parse(fs.readFileSync(process.argv[2])).status, 'recovered');
 JS
 recovered_id="$(cat "$PROKOP_SNAPSHOT_DIR/last-known-working")"
 grep -q '8.8.8.8' "$PROKOP_SNAPSHOT_DIR/$recovered_id.json"
-if FAIL_ALL=1 PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" restore "$id" > "$WORK/restore-unknown.json"; then exit 1; fi
+if FAIL_ALL=1 PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" restore "$id" > "$WORK/restore-unknown.json"; then exit 1; fi
 node - "$WORK/restore-unknown.json" <<'JS'
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
@@ -122,7 +122,7 @@ assert.equal(result.status, 'needs_attention');
 assert.equal(result.guard, 'active');
 JS
 grep -q '8.8.8.8' "$PROKOP_CONFIG_FILE"
-if FAIL_ALL=1 FAIL_GUARD=1 PATH="$WORK/bin:$PATH" "$REAL_UCODE" -L "$LIB" "$SCRIPT" restore "$id" > "$WORK/restore-unprotected.json"; then exit 1; fi
+if FAIL_ALL=1 FAIL_GUARD=1 PATH="$WORK/bin:$PATH" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" restore "$id" > "$WORK/restore-unprotected.json"; then exit 1; fi
 node - "$WORK/restore-unprotected.json" <<'JS'
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
@@ -145,11 +145,11 @@ while [ ! -e "$PROKOP_TEST_RELEASE" ] && [ "$n" -lt 1200 ]; do sleep 0.05; n=$((
 printf 'test\n'
 STUB
 chmod +x "$WORK/hold-version"
-PROKOP_BIN="$WORK/hold-version" ucode -L "$LIB" "$SCRIPT" create manual > "$WORK/held-create.json" &
+PROKOP_BIN="$WORK/hold-version" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual > "$WORK/held-create.json" &
 holder=$!
 wait_until 30 test -f "$PROKOP_TEST_READY" || exit 1
 ls "$PROKOP_SNAPSHOT_LOCK_DIR"/owner.* >/dev/null || exit 1
-if ucode -L "$LIB" "$SCRIPT" create manual > "$WORK/busy.json"; then exit 1; fi
+if "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual > "$WORK/busy.json"; then exit 1; fi
 node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
 if (r.status !== "busy" || r.reason !== "snapshot_operation_in_progress") process.exit(1);' "$WORK/busy.json"
 ls "$PROKOP_SNAPSHOT_LOCK_DIR"/owner.* >/dev/null || exit 1
@@ -164,7 +164,7 @@ const [lib, script, work] = process.argv.slice(2);
 function diff(before, after) {
   fs.writeFileSync(`${work}/before`, `config settings 'settings'\n${before}`);
   fs.writeFileSync(`${work}/after`, `config settings 'settings'\n${after}`);
-  return JSON.parse(execFileSync('ucode', ['-L', lib, script, 'fixture-diff', `${work}/before`, `${work}/after`]));
+  return JSON.parse(execFileSync(process.env.PROKOP_RUST_CORE, ['router-v1', script, lib, 'fixture-diff', `${work}/before`, `${work}/after`]));
 }
 const list = values => values.map(value => ` list dns_server '${value}'\n`).join('');
 const a = ['1.1.1.1', '2.2.2.2'];
@@ -282,7 +282,7 @@ stale_lock() { mkdir "$LOCK_DIR"; printf '%s\n%s\n' "$1" "$2" > "$LOCK_DIR/owner
 
 # Dead PID.
 stale_lock 999999 1
-ucode -L "$LIB" "$SCRIPT" create manual >/dev/null
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual >/dev/null
 no_lock_leftovers
 
 # PID reuse: live PID, different start time; the process is never signalled.
@@ -290,13 +290,13 @@ sleep 30 &
 reused_pid=$!
 reused_ticks="$(start_ticks "$reused_pid")"
 stale_lock "$reused_pid" 1
-ucode -L "$LIB" "$SCRIPT" create manual >/dev/null
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual >/dev/null
 no_lock_leftovers
 kill -0 "$reused_pid"
 
 # Live PID with matching start time but a foreign executable is not an owner.
 stale_lock "$reused_pid" "$reused_ticks"
-ucode -L "$LIB" "$SCRIPT" create manual >/dev/null
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual >/dev/null
 no_lock_leftovers
 kill -0 "$reused_pid"
 
@@ -304,24 +304,24 @@ kill -0 "$reused_pid"
 mkdir "$LOCK_DIR"
 printf 'malformed\n' > "$LOCK_DIR/owner"
 printf 'malformed\n' > "$LOCK_DIR/owner.x.1"
-ucode -L "$LIB" "$SCRIPT" create manual >/dev/null
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual >/dev/null
 no_lock_leftovers
 mkdir "$LOCK_DIR"
-ucode -L "$LIB" "$SCRIPT" create manual >/dev/null
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual >/dev/null
 no_lock_leftovers
 printf 'garbage\n' > "$LOCK_DIR"
-ucode -L "$LIB" "$SCRIPT" create manual >/dev/null
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual >/dev/null
 no_lock_leftovers
 mkdir "$WORK/symlink-target"
 : > "$WORK/symlink-target/keep"
 ln -s "$WORK/symlink-target" "$LOCK_DIR"
-ucode -L "$LIB" "$SCRIPT" create manual >/dev/null
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual >/dev/null
 no_lock_leftovers
 [ -f "$WORK/symlink-target/keep" ] || exit 1
 
 # Release must not remove a lock that was replaced while the holder ran.
 rm -f "$PROKOP_TEST_READY" "$PROKOP_TEST_RELEASE"
-PROKOP_BIN="$WORK/hold-version" ucode -L "$LIB" "$SCRIPT" create manual >/dev/null &
+PROKOP_BIN="$WORK/hold-version" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual >/dev/null &
 holder=$!
 wait_until 30 test -f "$PROKOP_TEST_READY" || exit 1
 set -- "$LOCK_DIR"/owner.*
@@ -332,7 +332,7 @@ stale_lock "$reused_pid" "$reused_ticks"
 wait "$holder"
 [ -f "$LOCK_DIR/owner.$reused_pid.$reused_ticks" ] || exit 1
 rm -rf "$WORK/replaced-lock"
-ucode -L "$LIB" "$SCRIPT" create manual >/dev/null
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual >/dev/null
 no_lock_leftovers
 kill -0 "$reused_pid"
 kill "$reused_pid"
@@ -340,7 +340,7 @@ wait "$reused_pid" 2>/dev/null || true
 
 # Another contender's unpublished lock is neither a blocker nor reclaimed.
 mkdir "$LOCK_DIR.new.1.1"
-ucode -L "$LIB" "$SCRIPT" create manual >/dev/null
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual >/dev/null
 [ -d "$LOCK_DIR.new.1.1" ] || exit 1
 rmdir "$LOCK_DIR.new.1.1"
 no_lock_leftovers
@@ -359,7 +359,7 @@ for round in free free stale stale stale stale; do
   if [ "$round" = stale ]; then stale_lock 999999 1; fi
   pids=""
   for n in 1 2 3 4 5 6 7 8; do
-    PROKOP_BIN="$WORK/critical-version" ucode -L "$LIB" "$SCRIPT" create manual >/dev/null 2>&1 &
+    PROKOP_BIN="$WORK/critical-version" "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create manual >/dev/null 2>&1 &
     pids="$pids $!"
   done
   won=0
@@ -370,15 +370,15 @@ for round in free free stale stale stale stale; do
 done
 )
 printf '{invalid' > "$PROKOP_SNAPSHOT_DIR/bad.json"
-if ucode -L "$LIB" "$SCRIPT" diff bad >/dev/null; then exit 1; fi
-# The default store holds 20 snapshots (config/retention.uc).
+if "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" diff bad >/dev/null; then exit 1; fi
+# The default store holds 20 snapshots (config/retention).
 n=0
 while [ "$n" -lt 25 ]; do
   n=$((n + 1))
   printf "config settings 'settings'\n option dns_server '10.0.0.%s'\n" "$n" > "$PROKOP_CONFIG_FILE"
-  ucode -L "$LIB" "$SCRIPT" create automatic >/dev/null
+  "$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" create automatic >/dev/null
 done
-ucode -L "$LIB" "$SCRIPT" list > "$WORK/retention.json"
+"$PROKOP_RUST_CORE" router-v1 "$SCRIPT" "$LIB" list > "$WORK/retention.json"
 node - "$WORK/retention.json" "$id" <<'JS'
 const fs = require('node:fs');
 const assert = require('node:assert/strict');

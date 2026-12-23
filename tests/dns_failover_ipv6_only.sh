@@ -6,11 +6,11 @@ set -euo pipefail
 # answers A queries with no address, so every server looked down and the
 # failover kept switching. The query is AAAA then.
 #
-# singbox/dns_failover.uc runs for real; `dig` answers as sing-box does
+# singbox/dns_failover runs for real; `dig` answers as sing-box does
 # under the configured strategy.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -32,7 +32,7 @@ esac
 SH
 chmod 0755 "$WORK/bin/dig"
 
-probe() { ucode -L "$LIB" "$LIB/singbox/dns_failover.uc" probe main 0; }
+probe() { "$PROKOP_RUST_CORE" router-v1 singbox/dns_failover "$LIB" probe main 0; }
 strategy() {
   printf '%s\n' 'prokop.settings=settings' 'prokop.settings.dns_server=1.1.1.1 8.8.8.8' \
     "prokop.settings.dns_strategy=$1" >"$PROKOP_UCI_STATE_FILE"

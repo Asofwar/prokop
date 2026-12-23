@@ -1,10 +1,10 @@
-#!/bin/sh
+#!/usr/bin/env bash
 set -eu
 set -o pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-RULESET_CACHE_UC="$PROKOP_LIB/singbox/ruleset_cache.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+RULESET_CACHE_MODULE=singbox/ruleset_cache
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 export PROKOP_RULESET_RUNTIME_CACHE_DIR="$WORK_DIR/runtime-cache"
@@ -61,20 +61,18 @@ RULESET_TEST_SOURCE_JSON="$WORK_DIR/source.json" \
 RULESET_TEST_SOURCE_SRS="$WORK_DIR/source.srs" \
 PROKOP_RULESET_CACHE_DIR="$WORK_DIR/cache" \
 PROKOP_RULESET_CACHE_MANIFEST="$WORK_DIR/cache/manifest.json" \
-  ucode -L "$PROKOP_LIB" "$RULESET_CACHE_UC" materialize-config "$WORK_DIR/config.json"
+  "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$PROKOP_LIB" materialize-config "$WORK_DIR/config.json"
 
-if ! ucode -e '
-  let fs = require("fs");
-  let config = json(fs.readfile(ARGV[0]));
-  let values = config.route.rule_set;
-  if (length(values) != 2) exit(1);
-  for (let value in values) {
-    if (value.type != "local" || value.url != null || value.download_detour != null || value.update_interval != null)
-      exit(1);
-    if (fs.stat(value.path) == null)
-      exit(1);
-  }
-' "$WORK_DIR/config.json"; then
+if ! node -e '
+let fs = require("fs");
+let config = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+let values = config.route.rule_set;
+if (values.length != 2) process.exit(1);
+for (let value of values) {
+  if (value.type != "local" || value.url != null || value.download_detour != null || value.update_interval != null) process.exit(1);
+  if (!fs.existsSync(value.path)) process.exit(1);
+}
+' -- "$WORK_DIR/config.json"; then
   cat "$WORK_DIR/config.json" >&2
   find "$WORK_DIR/cache" -maxdepth 1 -type f -print >&2
   fail "remote rule sets must be materialized as local validated files"
@@ -97,7 +95,7 @@ RULESET_TEST_SOURCE_SRS="$WORK_DIR/source.srs" \
 RULESET_TEST_DECOMPILE_LOG="$WORK_DIR/decompile.log" \
 PROKOP_RULESET_CACHE_DIR="$WORK_DIR/cache" \
 PROKOP_RULESET_CACHE_MANIFEST="$WORK_DIR/cache/manifest.json" \
-  ucode -L "$PROKOP_LIB" "$RULESET_CACHE_UC" refresh >/dev/null 2>&1 && fail "an identical refresh must report no change" || true
+  "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$PROKOP_LIB" refresh >/dev/null 2>&1 && fail "an identical refresh must report no change" || true
 [ ! -s "$WORK_DIR/decompile.log" ] || fail "an identical download was validated again: $(cat "$WORK_DIR/decompile.log")"
 # Changed bytes are still validated before they replace the cache.
 printf 'mock-srs changed\n' >"$WORK_DIR/source.srs"
@@ -107,7 +105,7 @@ RULESET_TEST_SOURCE_SRS="$WORK_DIR/source.srs" \
 RULESET_TEST_DECOMPILE_LOG="$WORK_DIR/decompile.log" \
 PROKOP_RULESET_CACHE_DIR="$WORK_DIR/cache" \
 PROKOP_RULESET_CACHE_MANIFEST="$WORK_DIR/cache/manifest.json" \
-  ucode -L "$PROKOP_LIB" "$RULESET_CACHE_UC" refresh >/dev/null 2>&1 || fail "a changed rule set must report a change"
+  "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$PROKOP_LIB" refresh >/dev/null 2>&1 || fail "a changed rule set must report a change"
 grep -q . "$WORK_DIR/decompile.log" || fail "a changed download must be validated"
 printf 'mock-srs\n' >"$WORK_DIR/source.srs"
 cat >"$WORK_DIR/bin/sing-box" <<'EOF'
@@ -121,7 +119,7 @@ RULESET_TEST_SOURCE_JSON="$WORK_DIR/source.json" \
 RULESET_TEST_SOURCE_SRS="$WORK_DIR/source.srs" \
 PROKOP_RULESET_CACHE_DIR="$WORK_DIR/cache" \
 PROKOP_RULESET_CACHE_MANIFEST="$WORK_DIR/cache/manifest.json" \
-  ucode -L "$PROKOP_LIB" "$RULESET_CACHE_UC" refresh >/dev/null 2>&1 || true
+  "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$PROKOP_LIB" refresh >/dev/null 2>&1 || true
 
 printf 'orphan\n' >"$WORK_DIR/cache/aaaaaaaaaaaa.srs"
 printf 'orphan validation\n' >"$WORK_DIR/cache/aaaaaaaaaaaa.srs.validated"
@@ -132,7 +130,7 @@ RULESET_TEST_SOURCE_JSON="$WORK_DIR/source.json" \
 RULESET_TEST_SOURCE_SRS="$WORK_DIR/source.srs" \
 PROKOP_RULESET_CACHE_DIR="$WORK_DIR/cache" \
 PROKOP_RULESET_CACHE_MANIFEST="$WORK_DIR/cache/manifest.json" \
-  ucode -L "$PROKOP_LIB" "$RULESET_CACHE_UC" materialize-config "$WORK_DIR/config-prune.json"
+  "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$PROKOP_LIB" materialize-config "$WORK_DIR/config-prune.json"
 for orphan in aaaaaaaaaaaa.srs aaaaaaaaaaaa.srs.validated bbbbbbbbbbbb.json empty-cccccccccccc.json; do
   [ ! -e "$WORK_DIR/cache/$orphan" ] ||
     fail "materialization must prune stale managed rule-set cache file $orphan"
@@ -153,7 +151,7 @@ RULESET_TEST_SOURCE_SRS="$WORK_DIR/source.srs" \
 PROKOP_RULESET_CACHE_DIR="$WORK_DIR/cache" \
 PROKOP_RULESET_CACHE_MANIFEST="$WORK_DIR/cache/manifest.json" \
 PROKOP_RULESET_CACHE_TEMP_MAX_AGE=0 \
-  ucode -L "$PROKOP_LIB" "$RULESET_CACHE_UC" materialize-config "$WORK_DIR/config-prune.json"
+  "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$PROKOP_LIB" materialize-config "$WORK_DIR/config-prune.json"
 for temporary in aaaaaaaaaaaa.srs.download.1.2 aaaaaaaaaaaa.srs.download.1.2.validated manifest.json.1.2.tmp .validate-aaaaaaaaaaaa.json; do
   [ ! -e "$WORK_DIR/cache/$temporary" ] ||
     fail "stale rule-set temporary file was not removed: $temporary"
@@ -181,9 +179,17 @@ RULESET_TEST_SOURCE_JSON="$WORK_DIR/partial-old.json" \
 RULESET_TEST_SOURCE_SRS="$WORK_DIR/source.srs" \
 PROKOP_RULESET_CACHE_DIR="$WORK_DIR/partial-cache" \
 PROKOP_RULESET_CACHE_MANIFEST="$WORK_DIR/partial-cache/manifest.json" \
-  ucode -L "$PROKOP_LIB" "$RULESET_CACHE_UC" materialize-config "$WORK_DIR/partial-config.json"
-good_path="$(ucode -e 'let fs=require("fs"); let c=json(fs.readfile(ARGV[0])); print(c.route.rule_set[0].path)' "$WORK_DIR/partial-config.json")"
-bad_path="$(ucode -e 'let fs=require("fs"); let c=json(fs.readfile(ARGV[0])); print(c.route.rule_set[1].path)' "$WORK_DIR/partial-config.json")"
+  "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$PROKOP_LIB" materialize-config "$WORK_DIR/partial-config.json"
+good_path="$(node -e '
+let fs = require("fs");
+let c = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+process.stdout.write([c.route.rule_set[0].path].join(""));
+' -- "$WORK_DIR/partial-config.json")"
+bad_path="$(node -e '
+let fs = require("fs");
+let c = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+process.stdout.write([c.route.rule_set[1].path].join(""));
+' -- "$WORK_DIR/partial-config.json")"
 cat >"$WORK_DIR/bin/curl" <<'EOF'
 #!/bin/sh
 output=''
@@ -206,7 +212,7 @@ PATH="$WORK_DIR/bin:$PATH" \
 RULESET_TEST_SOURCE_JSON="$WORK_DIR/partial-new.json" \
 PROKOP_RULESET_CACHE_DIR="$WORK_DIR/partial-cache" \
 PROKOP_RULESET_CACHE_MANIFEST="$WORK_DIR/partial-cache/manifest.json" \
-  ucode -L "$PROKOP_LIB" "$RULESET_CACHE_UC" refresh >/dev/null 2>&1 ||
+  "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$PROKOP_LIB" refresh >/dev/null 2>&1 ||
   fail "a changed rule set must request reload even when another source failed"
 grep -Fq 'new.test' "$good_path" || fail "successful rule-set refresh was not committed"
 grep -Fq 'old.test' "$bad_path" || fail "failed rule-set refresh did not retain last-known-good data"
@@ -223,14 +229,13 @@ PATH="$WORK_DIR/bin:$PATH" \
 RULESET_TEST_SOURCE_JSON="$WORK_DIR/source.json" \
 PROKOP_RULESET_CACHE_DIR="$WORK_DIR/cache" \
 PROKOP_RULESET_CACHE_MANIFEST="$WORK_DIR/cache/manifest.json" \
-  ucode -L "$PROKOP_LIB" "$RULESET_CACHE_UC" materialize-config "$WORK_DIR/offline.json" 2>/dev/null
-ucode -e '
-  let fs = require("fs");
-  let value = json(fs.readfile(ARGV[0])).route.rule_set[0];
-  let source = json(fs.readfile(value.path));
-  if (value.type != "local" || value.format != "source" || length(source.rules) != 0)
-    exit(1);
-' "$WORK_DIR/offline.json" || fail "first offline start must use an empty local rule set instead of blocking sing-box"
+  "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$PROKOP_LIB" materialize-config "$WORK_DIR/offline.json" 2>/dev/null
+node -e '
+let fs = require("fs");
+let value = JSON.parse(fs.readFileSync(process.argv[1], "utf8")).route.rule_set[0];
+let source = JSON.parse(fs.readFileSync(value.path, "utf8"));
+if (value.type != "local" || value.format != "source" || source.rules.length != 0) process.exit(1);
+' -- "$WORK_DIR/offline.json" || fail "first offline start must use an empty local rule set instead of blocking sing-box"
 
 cat >"$WORK_DIR/cache-only.json" <<'EOF'
 {"route":{"rule_set":[{"type":"remote","tag":"private","format":"binary","url":"https://private.test/rules.srs"}]}}
@@ -247,7 +252,7 @@ RULESET_TEST_SOURCE_JSON="$WORK_DIR/source.json" \
 RULESET_TEST_CURL_CALLS="$WORK_DIR/curl.calls" \
 PROKOP_RULESET_CACHE_DIR="$WORK_DIR/cache" \
 PROKOP_RULESET_CACHE_MANIFEST="$WORK_DIR/cache/manifest.json" \
-  ucode -L "$PROKOP_LIB" "$RULESET_CACHE_UC" materialize-config "$WORK_DIR/cache-only.json" cache-only 2>/dev/null
+  "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$PROKOP_LIB" materialize-config "$WORK_DIR/cache-only.json" cache-only 2>/dev/null
 [ ! -s "$WORK_DIR/curl.calls" ] ||
   fail "proxy-only cold start must not attempt a direct rule-set download before the service proxy is ready"
 
@@ -256,7 +261,7 @@ fallback="$({
   SRS_MAIN_URL='https://mirror.test/forkop/lists/rulesets/community'
   SRS_FALLBACK_MAIN_URL='https://upstream.test/community'
   export PROKOP_MIRROR_BASE_URL SRS_MAIN_URL SRS_FALLBACK_MAIN_URL
-  ucode -L "$PROKOP_LIB" "$RULESET_CACHE_UC" fallback-urls \
+  "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$PROKOP_LIB" fallback-urls \
     'https://mirror.test/forkop/lists/rulesets/community/youtube.srs'
 })"
 [ "$fallback" = 'https://upstream.test/community/youtube.srs' ] ||
@@ -266,7 +271,7 @@ fallback="$({
 # from a former upstream mirror keep direct fallbacks with no mirror or with
 # another one, and a direct raw GitHub source falls back to jsDelivr.
 fallback_urls() {
-  PROKOP_MIRROR_BASE_URL="$1" ucode -L "$PROKOP_LIB" "$RULESET_CACHE_UC" fallback-urls "$2"
+  PROKOP_MIRROR_BASE_URL="$1" "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$PROKOP_LIB" fallback-urls "$2"
 }
 B4_RAW='https://raw.githubusercontent.com/Greeg0ry/b4geoip-forkop/main/srs/valve.srs'
 B4_CDN='https://cdn.jsdelivr.net/gh/Greeg0ry/b4geoip-forkop@main/srs/valve.srs'
@@ -300,7 +305,7 @@ RULESET_TEST_SOURCE_JSON="$WORK_DIR/source.json" \
 RULESET_TEST_SOURCE_SRS="$WORK_DIR/source.srs" \
 PROKOP_RULESET_CACHE_DIR="$WORK_DIR/cache" \
 PROKOP_RULESET_CACHE_MANIFEST="$WORK_DIR/cache/manifest.json" \
-  ucode -L "$PROKOP_LIB" "$RULESET_CACHE_UC" refresh >/dev/null 2>&1 || true
+  "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$PROKOP_LIB" refresh >/dev/null 2>&1 || true
 after="$(find "$WORK_DIR/cache" -maxdepth 1 -type f -name '*.srs' -exec md5sum {} \;)"
 [ "$before" = "$after" ] || fail "an unchanged cached rule set must remain stable"
 
@@ -337,8 +342,11 @@ PROKOP_RULESET_CACHE_MANIFEST="$WORK_DIR/quota-cache/manifest.json" \
 PROKOP_RULESET_RUNTIME_CACHE_DIR="$WORK_DIR/quota-runtime" \
 PROKOP_RULESET_RUNTIME_MANIFEST="$WORK_DIR/quota-runtime-manifest.json" \
 PROKOP_PERSISTENT_LIST_CACHE_DIR="$WORK_DIR/quota-list-cache" \
-  ucode -L "$PROKOP_LIB" "$RULESET_CACHE_UC" materialize-config "$WORK_DIR/quota-config.json"
-persistent_path="$(ucode -e 'let fs=require("fs"); print(json(fs.readfile(ARGV[0])).route.rule_set[0].path)' "$WORK_DIR/quota-config.json")"
+  "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$PROKOP_LIB" materialize-config "$WORK_DIR/quota-config.json"
+persistent_path="$(node -e '
+let fs = require("fs");
+process.stdout.write([JSON.parse(fs.readFileSync(process.argv[1], "utf8")).route.rule_set[0].path].join(""));
+' -- "$WORK_DIR/quota-config.json")"
 grep -Fq 'quota-old.test' "$persistent_path" || fail "initial rule-set was not persisted"
 persistent_md5="$(md5sum "$persistent_path" | cut -d' ' -f1)"
 PATH="$WORK_DIR/bin:$PATH" \
@@ -349,7 +357,7 @@ PROKOP_RULESET_RUNTIME_CACHE_DIR="$WORK_DIR/quota-runtime" \
 PROKOP_RULESET_RUNTIME_MANIFEST="$WORK_DIR/quota-runtime-manifest.json" \
 PROKOP_PERSISTENT_LIST_CACHE_DIR="$WORK_DIR/quota-list-cache" \
 PROKOP_PERSISTENT_LIST_CACHE_AVAILABLE_BYTES=8390000 \
-  ucode -L "$PROKOP_LIB" "$RULESET_CACHE_UC" refresh >/dev/null
+  "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$PROKOP_LIB" refresh >/dev/null
 [ "$persistent_md5" = "$(md5sum "$persistent_path" | cut -d' ' -f1)" ] ||
   fail "RAM-only rule-set refresh replaced the persistent last-known-good copy"
 cp "$WORK_DIR/quota-config.json" "$WORK_DIR/quota-rematerialized.json"
@@ -363,8 +371,11 @@ PROKOP_RULESET_RUNTIME_CACHE_DIR="$WORK_DIR/quota-runtime" \
 PROKOP_RULESET_RUNTIME_MANIFEST="$WORK_DIR/quota-runtime-manifest.json" \
 PROKOP_PERSISTENT_LIST_CACHE_DIR="$WORK_DIR/quota-list-cache" \
 PROKOP_PERSISTENT_LIST_CACHE_AVAILABLE_BYTES=8390000 \
-  ucode -L "$PROKOP_LIB" "$RULESET_CACHE_UC" materialize-config "$WORK_DIR/quota-rematerialized.json" cache-only
-runtime_path="$(ucode -e 'let fs=require("fs"); print(json(fs.readfile(ARGV[0])).route.rule_set[0].path)' "$WORK_DIR/quota-rematerialized.json")"
+  "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$PROKOP_LIB" materialize-config "$WORK_DIR/quota-rematerialized.json" cache-only
+runtime_path="$(node -e '
+let fs = require("fs");
+process.stdout.write([JSON.parse(fs.readFileSync(process.argv[1], "utf8")).route.rule_set[0].path].join(""));
+' -- "$WORK_DIR/quota-rematerialized.json")"
 grep -Fq 'quota-new.test' "$runtime_path" || fail "reload did not retain the newer RAM-only rule-set"
 case "$runtime_path" in
   "$WORK_DIR/quota-runtime"/*) ;;
@@ -381,7 +392,7 @@ PROKOP_RULESET_RUNTIME_CACHE_DIR="$WORK_DIR/quota-runtime" \
 PROKOP_RULESET_RUNTIME_MANIFEST="$WORK_DIR/quota-runtime-manifest.json" \
 PROKOP_PERSISTENT_LIST_CACHE_DIR="$WORK_DIR/quota-list-cache" \
 PROKOP_PERSISTENT_LIST_CACHE_AVAILABLE_BYTES=33554432 \
-  ucode -L "$PROKOP_LIB" "$RULESET_CACHE_UC" refresh >/dev/null 2>&1 || true
+  "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$PROKOP_LIB" refresh >/dev/null 2>&1 || true
 grep -Fq 'quota-new.test' "$persistent_path" ||
   fail "runtime rule-set was not promoted when flash space became available"
 [ ! -e "$runtime_path" ] || fail "promoted runtime rule-set copy was not removed"
@@ -428,8 +439,11 @@ b4_start() {
   PROKOP_RULESET_CACHE_MANIFEST="$cache/persistent/manifest.json" \
   PROKOP_RULESET_RUNTIME_CACHE_DIR="$cache/runtime" \
   PROKOP_RULESET_RUNTIME_MANIFEST="$cache/runtime.json" \
-    ucode -L "$PROKOP_LIB" "$RULESET_CACHE_UC" materialize-config "$cache/config.json" 2>/dev/null
-  ucode -e 'let fs = require("fs"); print(json(fs.readfile(ARGV[0])).route.rule_set[0].path, "\n");' \
+    "$PROKOP_RUST_CORE" router-v1 "$RULESET_CACHE_MODULE" "$PROKOP_LIB" materialize-config "$cache/config.json" 2>/dev/null
+  node -e '
+let fs = require("fs");
+process.stdout.write([JSON.parse(fs.readFileSync(process.argv[1], "utf8")).route.rule_set[0].path, "\n"].join(""));
+' -- \
     "$cache/config.json"
 }
 b4_start 'https://own-mirror.test/' 'unserved://' "$WORK_DIR/b4-order-mirror" >/dev/null

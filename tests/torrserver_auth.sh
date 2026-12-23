@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# TorrServer's API password, memory limit and jail as torrserver/manager.uc
+# TorrServer's API password, memory limit and jail as torrserver/manager
 # prepares them (TS-1; the init script's side is torrserver_init_user).
 #
 # - prepare-auth writes data/accs.db ({"user":"password"}, 0600) only while
@@ -18,8 +18,8 @@ set -euo pipefail
 #   TorrServer nor a foreign one.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
-MANAGER="$LIB/torrserver/manager.uc"
+LIB="$ROOT_DIR/rust/src/router"
+MANAGER=torrserver/manager
 WORK="$(mktemp -d)"
 trap '[ -n "${KEEP:-}" ] || rm -rf "${WORK:?}"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -38,7 +38,7 @@ export PROKOP_TORRSERVER_DIR="$TS_DIR" PROKOP_UCI_STATE_FILE="$WORK/uci.state"
 export PROKOP_MEMINFO_PATH="$WORK/meminfo" PROKOP_PROC_DIR="$WORK/proc"
 export PROKOP_TORRSERVER_API_URL="http://127.0.0.1:8090" PROKOP_UJAIL_BIN="/sbin/ujail"
 printf 'MemTotal:        1006668 kB\n' >"$WORK/meminfo"
-manager() { ucode -L "$LIB" "$MANAGER" "$@"; }
+manager() { "$PROKOP_RUST_CORE" router-v1 "$MANAGER" "$LIB" "$@"; }
 settings() { printf '%s\n' prokop.settings=settings "$@" >"$PROKOP_UCI_STATE_FILE"; }
 
 # --- 1. accs.db ----------------------------------------------------------------
@@ -111,7 +111,7 @@ SH
 chmod 0755 "$WORK/bin/curl"
 printf '{"CacheSize":67108864}' >"$WORK/ts-settings.json"
 settings prokop.settings.torrserver_auth_enabled=1 prokop.settings.torrserver_auth_user=admin \
-  'prokop.settings.torrserver_auth_password=s3cr"et\'
+  "prokop.settings.torrserver_auth_password=s3cr\"et\\"
 manager apply-recommended >/dev/null || fail "the recommended settings must go through with the password"
 [ "$(grep -c . "$WORK/curl-argv")" = 3 ] || fail "get, set and get again were expected: $(cat "$WORK/curl-argv")"
 ! grep -q 's3cr' "$WORK/curl-argv" || fail "the password reached curl's command line"

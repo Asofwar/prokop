@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 TEST_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEST_DIR"' EXIT HUP INT TERM
 # Recorded events must stay out of /etc/prokop and /var/run/prokop.
@@ -9,7 +9,7 @@ export PROKOP_RUNTIME_STATE_DIR="$TEST_DIR"
 cat > "$TEST_DIR/fixture.json" <<'JSON'
 {"ui":{"service":{"prokop":{"running":1,"dns_configured":1},"sing_box":{"running":1}}},"guard":false,"package_pending":false,"events":[]}
 JSON
-ucode -L "$ROOT/prokop/files/usr/lib" "$ROOT/prokop/files/usr/lib/diagnostics/health.uc" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
+"$PROKOP_RUST_CORE" router-v1 diagnostics/health "$ROOT/rust/src/router" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
 node - "$TEST_DIR/output.json" <<'JS'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -23,7 +23,7 @@ JS
 cat > "$TEST_DIR/fixture.json" <<'JSON'
 {"ui":{"service":{"prokop":{"running":1,"dns_configured":1},"sing_box":{"running":1}}},"guard":true,"package_pending":false,"events":[{"kind":"recovery","status":"recovered","timestamp":42}]}
 JSON
-ucode -L "$ROOT/prokop/files/usr/lib" "$ROOT/prokop/files/usr/lib/diagnostics/health.uc" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
+"$PROKOP_RUST_CORE" router-v1 diagnostics/health "$ROOT/rust/src/router" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
 node - "$TEST_DIR/output.json" <<'JS'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -35,7 +35,7 @@ JS
 cat > "$TEST_DIR/fixture.json" <<'JSON'
 {"ui":{"service":{"prokop":{"running":1,"dns_configured":1},"sing_box":{"running":1}}},"guard":false,"package_pending":false,"events":[{"kind":"recovery","status":"recovered","timestamp":42}]}
 JSON
-ucode -L "$ROOT/prokop/files/usr/lib" "$ROOT/prokop/files/usr/lib/diagnostics/health.uc" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
+"$PROKOP_RUST_CORE" router-v1 diagnostics/health "$ROOT/rust/src/router" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
 node - "$TEST_DIR/output.json" <<'JS'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -44,7 +44,7 @@ JS
 cat > "$TEST_DIR/fixture.json" <<'JSON'
 {"ui":{"service":{"prokop":{"running":1,"dns_configured":1},"sing_box":{"running":1}}},"guard":false,"package_pending":true,"events":[]}
 JSON
-ucode -L "$ROOT/prokop/files/usr/lib" "$ROOT/prokop/files/usr/lib/diagnostics/health.uc" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
+"$PROKOP_RUST_CORE" router-v1 diagnostics/health "$ROOT/rust/src/router" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
 node - "$TEST_DIR/output.json" <<'JS'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -55,7 +55,7 @@ JS
 cat > "$TEST_DIR/fixture.json" <<'JSON'
 {"ui":{"service":{"prokop":{"running":1},"sing_box":{"running":1}}},"guard":false,"package_pending":false,"events":[{"kind":"restore","status":"failure","timestamp":42}]}
 JSON
-ucode -L "$ROOT/prokop/files/usr/lib" "$ROOT/prokop/files/usr/lib/diagnostics/health.uc" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
+"$PROKOP_RUST_CORE" router-v1 diagnostics/health "$ROOT/rust/src/router" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
 node - "$TEST_DIR/output.json" <<'JS'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -70,7 +70,7 @@ JS
 # a guard needs no action of its own.
 recovery_case() { # recovery_case <fixture json> <expected action> <runtime> <restore>
   printf '%s\n' "$1" > "$TEST_DIR/fixture.json"
-  ucode -L "$ROOT/prokop/files/usr/lib" "$ROOT/prokop/files/usr/lib/diagnostics/health.uc" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
+  "$PROKOP_RUST_CORE" router-v1 diagnostics/health "$ROOT/rust/src/router" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
   node - "$TEST_DIR/output.json" "$2" "$3" "$4" <<'JS'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -99,7 +99,7 @@ recovery_case "{$RUNNING,\"events\":[]}" null false false
 cat > "$TEST_DIR/fixture.json" <<JSON
 {$RUNNING,"events":[{"kind":"start","status":"success","timestamp":40},{"kind":"cron_refresh","status":"failure","timestamp":42}]}
 JSON
-ucode -L "$ROOT/prokop/files/usr/lib" "$ROOT/prokop/files/usr/lib/diagnostics/health.uc" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
+"$PROKOP_RUST_CORE" router-v1 diagnostics/health "$ROOT/rust/src/router" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
 node - "$TEST_DIR/output.json" <<'JS'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -112,7 +112,7 @@ JS
 cat > "$TEST_DIR/fixture.json" <<JSON
 {$RUNNING,"events":[{"kind":"reload","status":"failure","timestamp":40},{"kind":"cron_refresh","status":"failure","timestamp":42}]}
 JSON
-ucode -L "$ROOT/prokop/files/usr/lib" "$ROOT/prokop/files/usr/lib/diagnostics/health.uc" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
+"$PROKOP_RUST_CORE" router-v1 diagnostics/health "$ROOT/rust/src/router" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
 node - "$TEST_DIR/output.json" <<'JS'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -128,7 +128,7 @@ STOPPED='"ui":{"service":{"prokop":{"running":0,"stopped_by_user":1,"dns_configu
 cat > "$TEST_DIR/fixture.json" <<JSON
 {$STOPPED,"events":[{"kind":"reload","status":"failure","timestamp":100},{"kind":"config_migration","status":"success","timestamp":200}]}
 JSON
-ucode -L "$ROOT/prokop/files/usr/lib" "$ROOT/prokop/files/usr/lib/diagnostics/health.uc" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
+"$PROKOP_RUST_CORE" router-v1 diagnostics/health "$ROOT/rust/src/router" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
 node - "$TEST_DIR/output.json" <<'JS'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -141,7 +141,7 @@ JS
 cat > "$TEST_DIR/fixture.json" <<JSON
 {$RUNNING,"events":[{"kind":"start","status":"success","timestamp":100},{"kind":"config_migration","status":"success","timestamp":200}]}
 JSON
-ucode -L "$ROOT/prokop/files/usr/lib" "$ROOT/prokop/files/usr/lib/diagnostics/health.uc" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
+"$PROKOP_RUST_CORE" router-v1 diagnostics/health "$ROOT/rust/src/router" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
 node - "$TEST_DIR/output.json" <<'JS'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -151,16 +151,16 @@ assert.equal(value.recovery.pending, false);
 assert.equal(value.recovery.last_event.kind, 'start');
 JS
 printf '{broken' > "$TEST_DIR/fixture.json"
-ucode -L "$ROOT/prokop/files/usr/lib" "$ROOT/prokop/files/usr/lib/diagnostics/health.uc" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
+"$PROKOP_RUST_CORE" router-v1 diagnostics/health "$ROOT/rust/src/router" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
 node - "$TEST_DIR/output.json" <<'JS'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 assert.equal(JSON.parse(fs.readFileSync(process.argv[2])).overall, 'unknown');
 JS
-PROKOP_RUNTIME_STATE_DIR="$TEST_DIR" ucode -L "$ROOT/prokop/files/usr/lib" "$ROOT/prokop/files/usr/lib/diagnostics/health.uc" record reload success
+PROKOP_RUNTIME_STATE_DIR="$TEST_DIR" "$PROKOP_RUST_CORE" router-v1 diagnostics/health "$ROOT/rust/src/router" record reload success
 test "$(stat -c %a "$TEST_DIR/health-events.json")" = 600
-for n in 1 2 3 4 5 6 7 8 9 10 11; do
-  PROKOP_RUNTIME_STATE_DIR="$TEST_DIR" ucode -L "$ROOT/prokop/files/usr/lib" "$ROOT/prokop/files/usr/lib/diagnostics/health.uc" record reload failure
+for _ in 1 2 3 4 5 6 7 8 9 10 11; do
+  PROKOP_RUNTIME_STATE_DIR="$TEST_DIR" "$PROKOP_RUST_CORE" router-v1 diagnostics/health "$ROOT/rust/src/router" record reload failure
 done
 node - "$TEST_DIR/health-events.json" <<'JS'
 const assert = require('node:assert/strict');
@@ -171,7 +171,7 @@ test "$(grep -c '"kind": *"reload"' "$PROKOP_HISTORY_FILE")" = 12
 # OBS-6: dont_touch_dhcp is a supported setting, not a standing warning.
 for managed in 0 1; do
   printf '{"ui":{"service":{"prokop":{"running":1,"dns_configured":0,"dhcp_user_managed":%s},"sing_box":{"running":1}}},"guard":false,"package_pending":false,"events":[]}\n' "$managed" > "$TEST_DIR/fixture.json"
-  ucode -L "$ROOT/prokop/files/usr/lib" "$ROOT/prokop/files/usr/lib/diagnostics/health.uc" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
+  "$PROKOP_RUST_CORE" router-v1 diagnostics/health "$ROOT/rust/src/router" fixture "$TEST_DIR/fixture.json" > "$TEST_DIR/output.json"
   node - "$TEST_DIR/output.json" "$managed" <<'JS'
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

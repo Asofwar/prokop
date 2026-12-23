@@ -2,9 +2,9 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-UPDATES_UC="$PROKOP_LIB/components/updates.uc"
-STATE_UC="$PROKOP_LIB/service/state.uc"
+export PROKOP_LIB="$ROOT_DIR/rust/src/router"
+UPDATES_MODULE=components/updates
+STATE_MODULE=service/state
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 # Keep every runtime path, including the free-space probe, inside WORK_DIR.
@@ -30,7 +30,7 @@ EOF_RULESET
 printf 'cached.example\n' >"$WORK_DIR/cache/source-1"
 
 signature="$(PROKOP_UCI_STATE_FILE="$WORK_DIR/uci.state" \
-  ucode -L "$PROKOP_LIB" "$STATE_UC" list-update-signature)"
+  "$PROKOP_RUST_CORE" router-v1 "$STATE_MODULE" "$PROKOP_LIB" list-update-signature)"
 ruleset_md5="$(md5sum "$WORK_DIR/cache/alpha-remote-domains-ruleset.json" | cut -d' ' -f1)"
 source_md5="$(md5sum "$WORK_DIR/cache/source-1" | cut -d' ' -f1)"
 ruleset_size="$(wc -c <"$WORK_DIR/cache/alpha-remote-domains-ruleset.json")"
@@ -52,8 +52,7 @@ cache_cmd() {
   PROKOP_RUNTIME_LIST_GENERATION_DIR="$WORK_DIR/runtime-generation" \
   PROKOP_LIST_CACHE_LOG_STATE_FILE="$WORK_DIR/list-cache-log-state" \
   TMP_RULESET_FOLDER="$WORK_DIR/runtime-rulesets" \
-  PROKOP_LIB="$PROKOP_LIB" \
-    ucode -L "$PROKOP_LIB" "$UPDATES_UC" "$@"
+    "$PROKOP_RUST_CORE" router-v1 "$UPDATES_MODULE" "$PROKOP_LIB" "$@"
 }
 
 cat >"$WORK_DIR/bin/curl" <<'EOF_WGET'
@@ -236,8 +235,7 @@ quota_cmd() {
   PROKOP_LIST_UPDATE_STATE_FILE="$WORK_DIR/quota-cache/last-success.timestamp" \
   PROKOP_RUNTIME_LIST_GENERATION_DIR="$WORK_DIR/quota-generation" \
   TMP_RULESET_FOLDER="$WORK_DIR/quota-runtime" \
-  PROKOP_LIB="$PROKOP_LIB" \
-    ucode -L "$PROKOP_LIB" "$UPDATES_UC" "$@"
+    "$PROKOP_RUST_CORE" router-v1 "$UPDATES_MODULE" "$PROKOP_LIB" "$@"
 }
 # Inline/custom rule sets share this directory but are not downloaded list data.
 printf 'not a downloaded list\n' >"$WORK_DIR/quota-runtime/inline-custom.json"
@@ -372,12 +370,11 @@ legacy_cmd() {
   PROKOP_LIST_CACHE_LOG_STATE_FILE="$WORK_DIR/legacy-log-state" \
   PROKOP_PERSISTENT_LIST_CACHE_AVAILABLE_BYTES=33554432 \
   TMP_RULESET_FOLDER="$WORK_DIR/legacy-runtime-rulesets" \
-  PROKOP_LIB="$PROKOP_LIB" \
-    ucode -L "$PROKOP_LIB" "$UPDATES_UC" "$@"
+    "$PROKOP_RUST_CORE" router-v1 "$UPDATES_MODULE" "$PROKOP_LIB" "$@"
 }
 : >"$LIST_CACHE_WGET_LOG"
 legacy_cmd list-cache-valid || fail "valid 1.3.8 v1 cache was not migrated to v2"
-[ "$(ucode -e 'print(json(require("fs").readfile(ARGV[0])).format);' "$WORK_DIR/legacy-v1/manifest.json")" = 2 ] ||
+[ "$(node -e 'process.stdout.write([JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).format].join(""));' -- "$WORK_DIR/legacy-v1/manifest.json")" = 2 ] ||
   fail "v1 cache was not replaced by a v2 manifest"
 legacy_cmd restore-list-cache || fail "migrated v2 cache was not restored offline"
 [ ! -s "$LIST_CACHE_WGET_LOG" ] || fail "v1 to v2 migration attempted network I/O"
@@ -396,10 +393,10 @@ legacy_bad_cmd() {
   PROKOP_RUNTIME_LIST_GENERATION_DIR="$WORK_DIR/legacy-invalid-runtime-generation" \
   PROKOP_PERSISTENT_LIST_CACHE_AVAILABLE_BYTES=33554432 \
   PROKOP_UCI_STATE_FILE="$WORK_DIR/uci.state" TMP_RULESET_FOLDER="$WORK_DIR/legacy-invalid-rulesets" \
-  PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$UPDATES_UC" "$@"
+  "$PROKOP_RUST_CORE" router-v1 "$UPDATES_MODULE" "$PROKOP_LIB" "$@"
 }
 legacy_bad_cmd list-cache-valid && fail "corrupt v1 cache was migrated"
-[ "$(ucode -e 'print(json(require("fs").readfile(ARGV[0])).format);' "$WORK_DIR/legacy-v1-invalid/manifest.json")" = 1 ] ||
+[ "$(node -e 'process.stdout.write([JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).format].join(""));' -- "$WORK_DIR/legacy-v1-invalid/manifest.json")" = 1 ] ||
   fail "failed v1 migration destroyed its LKG"
 [ ! -e "$WORK_DIR/legacy-v1-invalid.stage" ] || fail "failed v1 migration retained a stage"
 
@@ -420,8 +417,8 @@ done
 printf 'proxied.example\n' >"$output"
 EOF_PROXY_WGET
 chmod +x "$WORK_DIR/bin/curl"
-PATH="$WORK_DIR/bin:$PATH" PROKOP_LIST_DOWNLOAD_MIN_FREE_BYTES=0 PROKOP_LIB="$PROKOP_LIB" \
-  ucode -L "$PROKOP_LIB" "$UPDATES_UC" download-list-file \
+PATH="$WORK_DIR/bin:$PATH" PROKOP_LIST_DOWNLOAD_MIN_FREE_BYTES=0 \
+  "$PROKOP_RUST_CORE" router-v1 "$UPDATES_MODULE" "$PROKOP_LIB" download-list-file \
     https://lists.test/proxied "$WORK_DIR/proxied" 127.0.0.1:18080 ||
   fail "temporary-space limit wrapper dropped the service proxy environment"
 grep -Fq 'proxied.example' "$WORK_DIR/proxied" || fail "proxied fixture download was not written"

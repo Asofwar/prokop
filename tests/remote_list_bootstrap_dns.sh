@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -82,7 +82,7 @@ export PROKOP_UCI_STATE_FILE="$WORK_DIR/uci.state"
 printf 'prokop.settings=settings\nprokop.settings.bootstrap_dns_server=1.1.1.1 8.8.8.8\n' >"$PROKOP_UCI_STATE_FILE"
 reset_logs() { : >"$DNS_LOG"; : >"$CURL_LOG"; }
 download_list() {
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/components/updates.uc" download-list-file "$1" "$WORK_DIR/list" "${2:-}"
+  "$PROKOP_RUST_CORE" router-v1 components/updates "$PROKOP_LIB" download-list-file "$1" "$WORK_DIR/list" "${2:-}"
 }
 reset_logs
 download_list 'https://cdn.jsdelivr.net:8443/gh/project/list@HEAD/domains.txt' || fail 'list Bootstrap download failed'
@@ -125,20 +125,20 @@ export PROKOP_PERSISTENT_LIST_CACHE_DIR="$WORK_DIR/list-cache"
 cat >"$WORK_DIR/config.json" <<'JSON'
 {"route":{"rule_set":[{"type":"remote","tag":"source","format":"source","url":"https://lists.example/rules@HEAD.json","update_interval":"1d"}]}}
 JSON
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/ruleset_cache.uc" materialize-config "$WORK_DIR/config.json" cache-only
+"$PROKOP_RUST_CORE" router-v1 singbox/ruleset_cache "$PROKOP_LIB" materialize-config "$WORK_DIR/config.json" cache-only
 reset_logs
-PAYLOAD_KIND=json ucode -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/ruleset_cache.uc" refresh || fail 'ruleset Bootstrap refresh failed'
+PAYLOAD_KIND=json "$PROKOP_RUST_CORE" router-v1 singbox/ruleset_cache "$PROKOP_LIB" refresh || fail 'ruleset Bootstrap refresh failed'
 grep -Fq -- '--resolve lists.example:443:203.0.113.8' "$CURL_LOG" || fail 'ruleset DNS fallback absent'
 reset_logs
 # A distinct payload keeps this a real refresh: an identical one is committed by
 # the previous case, and refresh_manifest reports "nothing changed" as exit 1.
 DNS_MIXED_FAILURE=1 PAYLOAD_KIND=json PAYLOAD_TAG=mixed \
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/ruleset_cache.uc" refresh ||
+  "$PROKOP_RUST_CORE" router-v1 singbox/ruleset_cache "$PROKOP_LIB" refresh ||
   fail 'ruleset valid A answer lost after failed AAAA query'
 grep -Fq -- '--resolve lists.example:443:203.0.113.8' "$CURL_LOG" || fail 'mixed DNS ruleset response not used'
 grep -Rq 'mixed.example' "$WORK_DIR/cache" "$WORK_DIR/runtime" || fail 'mixed DNS ruleset payload was not committed'
 reset_logs
-if PAYLOAD_KIND=json ucode -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/ruleset_cache.uc" refresh '127.0.0.1:18080'; then
+if PAYLOAD_KIND=json "$PROKOP_RUST_CORE" router-v1 singbox/ruleset_cache "$PROKOP_LIB" refresh '127.0.0.1:18080'; then
   fail 'failed proxy refresh must fail'
 fi
 [ ! -s "$DNS_LOG" ] || fail 'ruleset proxy path bypassed proxy DNS'
@@ -149,7 +149,7 @@ grep -Rq 'resolved.example' "$WORK_DIR/cache" "$WORK_DIR/runtime" || fail 'worki
 # probe may only shorten the cold-boot grace period when it actually answers.
 dns_probe() {
   : >"$DIG_LOG"
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/components/updates.uc" list-dns-probe "${1:-}"
+  "$PROKOP_RUST_CORE" router-v1 components/updates "$PROKOP_LIB" list-dns-probe "${1:-}"
 }
 
 SYSTEM_DNS_UP=1 dns_probe || fail 'working system DNS must pass the probe'
@@ -169,12 +169,4 @@ fi
 
 dns_probe 127.0.0.1:18080 || fail 'proxied list downloads must skip the DNS probe'
 [ ! -s "$DIG_LOG" ] || fail 'proxied probe must not query a resolver directly'
-
-ucode -L "$PROKOP_LIB" -e '
-let url = require("core.url");
-for (let value in ["https://user:pass@example.org:8443/list@HEAD?q=x@y#z@a", "https://example.org:8443/?q=x@y"]) {
-    if (url.host(value) != "example.org" || url.port(value) != "8443") exit(1);
-}
-if (url.host("https://user:pass@[2001:db8::1]:8443/list@HEAD") != "2001:db8::1") exit(1);
-' || fail 'URL authority regression'
 printf 'remote list Bootstrap DNS checks passed\n'

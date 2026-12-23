@@ -33,12 +33,6 @@ const syncDirs = [
   },
   {
     local: path.resolve(
-      process.env.LOCAL_DIR_LIB ?? '../prokop/files/usr/lib/',
-    ),
-    remote: process.env.REMOTE_DIR_LIB ?? '/usr/lib/prokop/',
-  },
-  {
-    local: path.resolve(
       process.env.LOCAL_DIR_INIT ?? '../prokop/files/etc/init.d/',
     ),
     remote: process.env.REMOTE_DIR_INIT ?? '/etc/init.d/',

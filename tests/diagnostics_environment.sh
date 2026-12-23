@@ -1,20 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Diagnostics «Окружение» (diagnostics/environment.uc check): flow offloading
-# from the firewall defaults, a global IPv6 address while Prokop runs IPv4
-# only, and the clock row from core/clock.uc when that module exists. It is
-# read-only and in the read ACL, so its output must not carry addresses.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-# A copy of the library without core/clock.uc: the clock row is checked
-# against the stub modules below, never against the host clock.
-LIB="$WORK/lib"
-cp -a "$ROOT/prokop/files/usr/lib" "$LIB"
-rm -f "$LIB/core/clock.uc"
+LIB="$ROOT/rust/src/router"
+export PROKOP_CLOCK_NOW=1900000000 PROKOP_CLOCK_MARKER="$WORK/clock" PROKOP_CLOCK_PROC="$WORK/proc-clock" PROKOP_CLOCK_SYSTEM_CONFIG="$WORK/system"
 
-mkdir -p "$WORK/sysctl/conf/all" "$WORK/sysctl/conf/lo" "$WORK/clocklib/core"
+mkdir -p "$WORK/sysctl/conf/all" "$WORK/sysctl/conf/lo" "$WORK/proc-clock"
 echo 0 >"$WORK/sysctl/conf/all/disable_ipv6"
 echo 0 >"$WORK/sysctl/conf/lo/disable_ipv6"
 cat >"$WORK/if_inet6" <<'IF'
@@ -25,7 +18,7 @@ IF
 
 run() {
   PROKOP_UCI_STATE_FILE="$WORK/state" PROKOP_IF_INET6_FILE="$WORK/if_inet6" \
-    PROKOP_IPV6_SYSCTL_DIR="$WORK/sysctl" ucode -L "$LIB" "$@" "$LIB/diagnostics/environment.uc" check
+    PROKOP_IPV6_SYSCTL_DIR="$WORK/sysctl" "$PROKOP_RUST_CORE" router-v1 diagnostics/environment "$LIB" check
 }
 field() {
   node -e 'const d = JSON.parse(require("fs").readFileSync(0, "utf8"));
@@ -38,7 +31,7 @@ expect() {
   [ "$got" = "$2" ] || { echo "FAIL: $CASE: $1 = $got, expected $2" >&2; echo "$OUT" >&2; exit 1; }
 }
 
-CASE="offloading off, no global IPv6, no clock module"
+CASE="offloading off, no global IPv6, no clock marker"
 cat >"$WORK/state" <<'ST'
 firewall.cfg01=defaults
 firewall.cfg01.input=REJECT
@@ -50,8 +43,8 @@ expect flow_offloading.provenance configured
 expect ipv6.state ok
 expect ipv6.global_interfaces '[]'
 expect ipv6.provenance observed
-expect clock.state unavailable
-expect clock.reason clock_module_missing
+expect clock.state not_checked
+expect clock.clock_state unknown
 
 CASE="software offloading"
 cat >"$WORK/state" <<'ST'
@@ -104,29 +97,19 @@ rm "$WORK/if_inet6"
 OUT="$(run)"
 expect ipv6.state ok
 
-CASE="clock module present"
-cat >"$WORK/clocklib/core/clock.uc" <<'UC'
-let calls = 0;
-function status() {
-    let s = getenv("CLOCK_STATE");
-    if (s == "throw") die("broken");
-    return { state: s, source: "ntp", stratum: 2, observed_at: 1760000000, reason: s == "synced" ? null : "no_peer" };
-}
-return { status };
-UC
-OUT="$(CLOCK_STATE=synced run -L "$WORK/clocklib")"
+CASE="clock marker and release date"
+printf 'at=1900000000\nstratum=2\n' >"$PROKOP_CLOCK_MARKER"
+OUT="$(run)"
 expect clock.state ok
 expect clock.clock_state synced
 expect clock.stratum 2
 expect clock.provenance observed
-OUT="$(CLOCK_STATE=unsynced run -L "$WORK/clocklib")"
+printf 'at=bad\nstratum=2\n' >"$PROKOP_CLOCK_MARKER"
+OUT="$(PROKOP_CLOCK_NOW=10 run)"
 expect clock.state warning
-expect clock.reason no_peer
-OUT="$(CLOCK_STATE=unknown run -L "$WORK/clocklib")"
+expect clock.reason clock_before_release
+OUT="$(run)"
 expect clock.state not_checked
-OUT="$(CLOCK_STATE=throw run -L "$WORK/clocklib")"
-expect clock.state unavailable
-expect clock.reason clock_status_failed
 # The other rows do not depend on the clock module.
 expect flow_offloading.state warning
 
@@ -161,5 +144,7 @@ expect sing_box_files.state unavailable
 expect sing_box_files.reason process_unreadable
 
 CASE="through the CLI dispatcher"
-grep -q 'check_environment: \[ "diagnostics/environment.uc", "check", 0 \]' "$ROOT/prokop/files/usr/bin/prokop"
+OUT="$(PROKOP_ENV_SING_BOX_PID=0 PROKOP_UCI_STATE_FILE="$WORK/state" "$PROKOP_RUST_CORE" cli check_environment)"
+expect sing_box_files.reason sing_box_not_running
+expect flow_offloading.state warning
 echo "PASS: environment diagnostics"

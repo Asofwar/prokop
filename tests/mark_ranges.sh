@@ -2,8 +2,8 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-VALIDATOR="$PROKOP_LIB/config/validator.uc"
+export PROKOP_LIB="$ROOT_DIR/rust/src/router"
+VALIDATOR=config/validator
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -42,7 +42,7 @@ assert_mark_range_no_overlap() {
   done
 }
 
-eval "$(ucode -L "$PROKOP_LIB" "$PROKOP_LIB/core/constants.uc" shell-env)"
+eval "$("$PROKOP_RUST_CORE" router-v1 core/constants "$PROKOP_LIB" shell-env)"
 
 TAILSCALE_FWMARK_MASK=0x00ff0000
 
@@ -87,15 +87,15 @@ context_json() {
 JSON
 }
 
-PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$VALIDATOR" validate-runtime-fixture "$WORK_DIR/fixture.json" "$(context_json)"
+"$PROKOP_RUST_CORE" router-v1 "$VALIDATOR" "$PROKOP_LIB" validate-runtime-fixture "$WORK_DIR/fixture.json" "$(context_json)"
 
-if PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$VALIDATOR" validate-runtime-fixture "$WORK_DIR/fixture.json" "$(context_json "0x01010000")" >/dev/null 2>&1; then
+if "$PROKOP_RUST_CORE" router-v1 "$VALIDATOR" "$PROKOP_LIB" validate-runtime-fixture "$WORK_DIR/fixture.json" "$(context_json "0x01010000")" >/dev/null 2>&1; then
   fail "legacy Zapret2 route mark base should overlap Tailscale fwmark mask"
 fi
-if PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$VALIDATOR" validate-runtime-fixture "$WORK_DIR/fixture.json" "$(context_json "" "0x00100000")" >/dev/null 2>&1; then
+if "$PROKOP_RUST_CORE" router-v1 "$VALIDATOR" "$PROKOP_LIB" validate-runtime-fixture "$WORK_DIR/fixture.json" "$(context_json "" "0x00100000")" >/dev/null 2>&1; then
   fail "legacy FakeIP mark should overlap Tailscale fwmark mask"
 fi
-if PROKOP_LIB="$PROKOP_LIB" ucode -L "$PROKOP_LIB" "$VALIDATOR" validate-runtime-fixture "$WORK_DIR/fixture.json" "$(context_json "" "" "0x00200000")" >/dev/null 2>&1; then
+if "$PROKOP_RUST_CORE" router-v1 "$VALIDATOR" "$PROKOP_LIB" validate-runtime-fixture "$WORK_DIR/fixture.json" "$(context_json "" "" "0x00200000")" >/dev/null 2>&1; then
   fail "legacy outbound mark should overlap Tailscale fwmark mask"
 fi
 

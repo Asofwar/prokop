@@ -2,8 +2,8 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-VALIDATOR="$ROOT_DIR/prokop/files/usr/lib/config/validator.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+VALIDATOR=config/validator
 COMMUNITY_SERVICES="youtube twitter telegram"
 
 fail() {
@@ -15,7 +15,7 @@ assert_accepts() {
   local label="$1"
   shift
 
-  ucode -L "$PROKOP_LIB" "$VALIDATOR" "$@" >/dev/null ||
+  "$PROKOP_RUST_CORE" router-v1 "$VALIDATOR" "$PROKOP_LIB" "$@" >/dev/null ||
     fail "$label should be accepted"
 }
 
@@ -23,7 +23,7 @@ assert_rejects() {
   local label="$1"
   shift
 
-  if ucode -L "$PROKOP_LIB" "$VALIDATOR" "$@" >/dev/null 2>&1; then
+  if "$PROKOP_RUST_CORE" router-v1 "$VALIDATOR" "$PROKOP_LIB" "$@" >/dev/null 2>&1; then
     fail "$label should be rejected"
   fi
 }

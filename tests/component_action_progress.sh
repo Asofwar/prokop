@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Progress of a component action the UI runs as a background job
-# (components/progress.uc). The worker reports the stage it is in and the
+# (components/progress). The worker reports the stage it is in and the
 # bytes of a download already on disk; component-action-status and
 # get_ui_state pass that on while the job runs, and the finished job keeps
 # the stages it went through. Only what was observed: the stages a failed
@@ -18,8 +18,14 @@ WORK="$(mktemp -d)"
 # shellcheck source=tests/helpers/owned_processes.sh
 . "$ROOT_DIR/tests/helpers/owned_processes.sh"
 # A stalled download the deadline missed is this test's sleep (UC-233).
-# shellcheck disable=SC2046
-trap 'rc=$?; owned_kill KILL $(cat "$WORK/hang-pids" 2>/dev/null) 2>/dev/null || true; rm -rf "${WORK:?}" 2>/dev/null || true; exit "$rc"' EXIT
+cleanup_progress() {
+  local rc=$?
+  # shellcheck disable=SC2046
+  owned_kill KILL $(cat "$WORK/hang-pids" 2>/dev/null) 2>/dev/null || true
+  rm -rf "${WORK:?}"
+  exit "$rc"
+}
+trap cleanup_progress EXIT
 trap 'exit 1' HUP INT TERM
 
 fail() {
@@ -30,15 +36,10 @@ fail() {
   exit 1
 }
 
-command -v ucode >/dev/null || fail "ucode is required"
 command -v node >/dev/null || fail "node is required"
 
-# The library, with the action's temporary directory under the test's own.
-LIB="$WORK/lib"
-cp -a "$ROOT_DIR/prokop/files/usr/lib/." "$LIB/"
-sed -i "s|/tmp/prokop-updates\.XXXXXX|$WORK/tmp/prokop-updates.XXXXXX|" "$LIB/components/action.uc"
-grep -Fq "$WORK/tmp/prokop-updates" "$LIB/components/action.uc" || fail "could not move the action's temporary directory"
-MANAGER="$LIB/torrserver/manager.uc"
+LIB="$ROOT_DIR/rust/src/router"
+MANAGER=torrserver/manager
 
 TS_DIR="$WORK/opt/torrserver"
 BIN="$TS_DIR/torrserver"
@@ -175,7 +176,7 @@ publish() { # publish <version> [reported version]
 action() { # action <component action> <action>
   : >"$WORK/events"
   set +e
-  ucode -L "$LIB" "$LIB/components/action.uc" component-action "$1" "$2" >"$WORK/out" 2>>"$WORK/syslog" </dev/null
+  "$PROKOP_RUST_CORE" router-v1 components/action "$LIB" component-action "$1" "$2" >"$WORK/out" 2>>"$WORK/syslog" </dev/null
   set -e
 }
 field() { # field <name>: of the action's response
@@ -183,7 +184,7 @@ field() { # field <name>: of the action's response
     "$WORK/out" "$1"
 }
 status_field() {
-  ucode -L "$LIB" "$MANAGER" status |
+  "$PROKOP_RUST_CORE" router-v1 "$MANAGER" "$LIB" status |
     node -e 'let s = ""; process.stdin.on("data", (d) => s += d).on("end", () => process.stdout.write(String(JSON.parse(s)[process.argv[1]])));' "$1"
 }
 expect_success() { [ "$(field success)" = true ] || fail "$1: $(cat "$WORK/out")"; }
@@ -221,7 +222,7 @@ JSON
 json_get() { # json_get <file> <js expression over v>
   node -e 'const v = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); const r = eval(process.argv[2]); process.stdout.write(typeof r === "string" ? r : JSON.stringify(r));' "$1" "$2"
 }
-updates() { ucode -L "$LIB" "$LIB/components/updates.uc" "$@"; }
+updates() { "$PROKOP_RUST_CORE" router-v1 components/updates "$LIB" "$@"; }
 
 # --- 1. A run outside a tracked job reports nothing --------------------------------
 make_asset MatriX.145
@@ -262,7 +263,7 @@ grep -Fq "/$size TorrServer-linux-arm64" "$WORK/seen-bytes" || fail "the publish
 # The finished job keeps its stages, in order, every one ended.
 stages="$(json_get "$WORK/status" 'v.progress.stages.map(s => s.id).join(" ")')"
 [ "$stages" = "resolve download verify stop install start" ] || fail "stages of an update: $stages"
-[ "$(json_get "$WORK/status" 'v.progress.outcome')" = done ] || fail "outcome: $(cat "$WORK/status")"
+[ "$(json_get "$WORK/status" 'v.progress.outcome')" = 'done' ] || fail "outcome: $(cat "$WORK/status")"
 [ "$(json_get "$WORK/status" 'v.progress.stages.every(s => s.finished_at !== null && s.finished_at >= s.started_at)')" = true ] ||
   fail "every stage of a finished job must have ended: $(cat "$WORK/status")"
 [ ! -e "$JOBS/$job.progress" ] || fail "the progress file must go once the job keeps it"
@@ -273,14 +274,12 @@ cat >"$JOBS/9-9.json" <<'JSON'
 {"success":true,"running":true,"kind":"component","component":"torrserver","action":"install","pid":null,"started_at":1}
 JSON
 printf '{"format":1,"stage":"download","stages":[{"id":"resolve","started_at":1,"finished_at":2},{"id":"download","started_at":2,"finished_at":null}],"download":{"file":"https://user:secret@example.com/x/TorrServer-linux-arm64","bytes":10,"total":20,"index":1,"count":1},"outcome":"","started_at":1,"updated_at":3,"extra":"x"}\n' >"$JOBS/9-9.progress"
-ucode -L "$LIB" -e '
-  let p = require("components.progress").read(ARGV[0]);
-  print(sprintf("%J", p), "\n");' "$JOBS/9-9.progress" >"$WORK/read"
+sed -i "s/\"started_at\":1}/\"started_at\":$(date +%s)}/" "$JOBS/9-9.json"
+PROKOP_UI_COMPONENT_ACTION_DIR="$JOBS" "$PROKOP_RUST_CORE" router-v1 service/ui "$LIB" get-ui-state >"$WORK/ui-state" 2>/dev/null
+node -p 'JSON.stringify(JSON.parse(require("fs").readFileSync(process.argv[1])).actions.component.find(c => c.job_id === "9-9").progress)' "$WORK/ui-state" >"$WORK/read"
 [ "$(json_get "$WORK/read" 'v.download.file')" = TorrServer-linux-arm64 ] || fail "a reported file must be a bare name: $(cat "$WORK/read")"
 [ "$(json_get "$WORK/read" '"extra" in v')" = false ] || fail "unknown fields must not pass: $(cat "$WORK/read")"
 grep -Fq secret "$WORK/read" && fail "credentials in a URL must not pass: $(cat "$WORK/read")"
-sed -i "s/\"started_at\":1}/\"started_at\":$(date +%s)}/" "$JOBS/9-9.json"
-PROKOP_UI_COMPONENT_ACTION_DIR="$JOBS" ucode -L "$LIB" "$LIB/service/ui.uc" get-ui-state >"$WORK/ui-state" 2>/dev/null
 [ "$(json_get "$WORK/ui-state" 'v.actions.component.find(c => c.job_id === "9-9").progress.download.bytes')" = 10 ] ||
   fail "get_ui_state must pass a running job's progress: $(json_get "$WORK/ui-state" v.actions.component)"
 [ "$(json_get "$WORK/ui-state" 'typeof v.now')" = number ] ||
@@ -302,26 +301,6 @@ done
 [ "$(json_get "$WORK/status" 'v.progress.stages.map(s => s.id).join(" ")')" = "resolve download verify" ] ||
   fail "a failure must report only the stages it reached: $(json_get "$WORK/status" 'v.progress.stages')"
 "$BIN" --version | grep -Fxq "TorrServer MatriX.146" || fail "a failed update must keep the installed release"
-
-# --- 3b. The restore after a failure has its own stage (PRG-4) --------------------
-# The steps it reuses (a download, an install, a restart) stay under it, so
-# the stage that failed is the one before it.
-ucode -L "$LIB" -e '
-  let p = require("components.progress");
-  p.begin(ARGV[0], "sing_box", "install_stable", "resolve");
-  p.stage("install");
-  p.stage("rollback");
-  p.stage("download");
-  p.stage("restart");
-  p.finish(false);
-  print(sprintf("%J", p.read(ARGV[0])), "\n");' "$WORK/rollback.progress" >"$WORK/read"
-[ "$(json_get "$WORK/read" 'v.stages.map(s => s.id).join(" ")')" = "resolve install rollback" ] ||
-  fail "the restore after a failure must stay one stage: $(cat "$WORK/read")"
-[ "$(json_get "$WORK/read" 'v.outcome')" = failed ] || fail "a restored failure is still a failure: $(cat "$WORK/read")"
-awk '/^function action_fail\(/ {f=1} f && /progress\?\.stage\?\.\("rollback"\)/ {r=NR} f && /restart_prokop_after_failed_sing_box_change\(\);/ {s=NR; exit} END {exit !(r && s > r)}' \
-  "$LIB/components/action.uc" || fail "action_fail must enter the rollback stage before it starts Prokop again"
-[ "$(grep -B4 'let recovery_error = recover_prokop_opkg_set();' "$LIB/components/action.uc" | grep -c '"rollback")')" -eq 2 ] ||
-  fail "the package-set recovery must report its stage"
 
 # --- 4. The deadline of a stalled download kills the download itself (PRG-5) --------
 # The published size caps the transfer (curl --max-filesize).

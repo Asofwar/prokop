@@ -4,7 +4,7 @@ set -euo pipefail
 # Short-lived sing-box processes next to the runtime (F4 of the 2026-10-12
 # fork review).
 #
-# The ownership check (service/state.uc sing-box-process-conflict, and the
+# The ownership check (service/state sing-box-process-conflict, and the
 # "sole procd-owned sing-box" proof behind the UI's "running") counted every
 # process whose executable is sing-box, once. Prokop itself runs such
 # processes for a moment: `sing-box check`, `sing-box version`,
@@ -25,7 +25,7 @@ set -euo pipefail
 #   again, up to 3 times 1 s apart, before it is reported.
 # A second long-lived sing-box that is not Prokop's still fails closed.
 #
-# service/state.uc is real; procd (ubus) is modelled and the sing-box
+# service/state is real; procd (ubus) is modelled and the sing-box
 # processes are doubles: a copy of bash named sing-box that runs the
 # script named by its first argument.
 
@@ -50,8 +50,8 @@ if [ "${PROKOP_SING_BOX_TRANSIENT_ISOLATED:-}" != 1 ]; then
   done
 fi
 
-REAL_LIB="$ROOT_DIR/prokop/files/usr/lib"
-STATE_UC="$REAL_LIB/service/state.uc"
+REAL_LIB="$ROOT_DIR/rust/src/router"
+STATE_MODULE=service/state
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -128,13 +128,13 @@ reset_case() {
   doubles=()
   rm -f "$SERVICE_PID_FILE" "$SMART_DIR/probe.pid"
 }
-state() { ucode -L "$REAL_LIB" "$STATE_UC" "$@"; }
+state() { "$PROKOP_RUST_CORE" router-v1 "$STATE_MODULE" "$REAL_LIB" "$@"; }
 service_double() {
   start_double run -c /etc/sing-box/config.json
   printf '%s\n' "$LAST_DOUBLE" >"$SERVICE_PID_FILE"
 }
 record_probe() {
-  ucode -L "$REAL_LIB" "$REAL_LIB/core/pidfile_cli.uc" record "$1" "$SMART_DIR/probe.pid" ||
+  "$PROKOP_RUST_CORE" router-v1 core/pidfile_cli "$REAL_LIB" record "$1" "$SMART_DIR/probe.pid" ||
     fail "could not record the Smart Detect probe"
 }
 expect_owned() { # expect_owned <case>
@@ -218,7 +218,7 @@ double_gone "$transient" || fail "precondition: the transient sing-box is still 
 ok "an extra sing-box that exits within 3 s is no conflict"
 
 # 7. The command a sing-box runs, as the check reads it from its argv.
-# (As a JSON array: ucode would read -D and -c itself.)
+# (As a JSON array: Rust would read -D and -c itself.)
 one_shot() { state sing-box-one-shot-argv-fixture "$(node -e 'process.stdout.write(JSON.stringify(process.argv.slice(1)))' -- "$@")"; }
 one_shot sing-box check -c x || fail "check is not a one-shot command"
 one_shot /usr/bin/sing-box version || fail "version is not a one-shot command"

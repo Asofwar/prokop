@@ -8,7 +8,7 @@
 # clear message, and an unusable MAC (multicast) is refused too.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -21,13 +21,14 @@ write_fixture() {
     {
       ".name":"vpn", ".type":"section", "enabled":"1", "action":"connection", "kill_switch":"1",
       "outbound_jsons":["{\"type\":\"http\",\"tag\":\"test\",\"server\":\"proxy.example\",\"server_port\":8080}"],
-      "domain":"example.com", "community_lists":["telegram"],
+      "domain":"example.com", "community_lists":["telegram"], "ip_cidr":["192.0.2.0/24","198.51.100.0/24"],
       "source_ip_cidr":["192.168.1.10","AA:BB:CC:DD:EE:01"],
       "excluded_source_ip_cidr":["192.168.1.11","aa-bb-cc-dd-ee-02"]
     },
     {
       ".name":"forced", ".type":"section", "enabled":"1", "action":"connection",
       "outbound_jsons":["{\"type\":\"http\",\"tag\":\"test2\",\"server\":\"proxy2.example\",\"server_port\":8080}"],
+      "mixed_proxy_enabled":"1", "mixed_proxy_port":"30124",
       "fully_routed_ips":["192.168.1.20","aa:bb:cc:dd:ee:03"]
     },
     {
@@ -44,7 +45,7 @@ JSON
 }
 
 generate() {
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/generator.uc" generate-config-fixture \
+  "$PROKOP_RUST_CORE" router-v1 singbox/generator "$PROKOP_LIB" generate-config-fixture \
     "$WORK_DIR/fixture.json" "$WORK_DIR/config.json" 192.168.1.1 0 1 '' "$1"
 }
 
@@ -72,11 +73,17 @@ const byIp = vpnRoutes.filter((r) => text(r).includes('"source_ip_cidr":["192.16
 const byMac = vpnRoutes.filter((r) => text(r).includes('"source_mac_address":["aa:bb:cc:dd:ee:01"]'));
 assert.ok(byIp.length >= 2 && byMac.length === byIp.length, 'each vpn route rule exists once per filter kind');
 assert.ok(c.route.rules.indexOf(byIp[0]) < c.route.rules.indexOf(byMac[0]), 'addresses first');
+for (const rules of [byIp, byMac]) {
+  const cidrs = rules.filter((r) => text(r).includes('"ip_cidr":["192.0.2.0/24","198.51.100.0/24"]'));
+  assert.equal(cidrs.length, 1, 'both device variants keep every destination subnet');
+}
+const mixed = c.inbounds.find((r) => r.type === 'mixed' && r.listen_port === 30124);
+assert.ok(mixed && c.route.rules.some((r) => r.inbound === mixed.tag && r.outbound === 'forced-out'));
 for (const r of vpnRoutes) {
   assert.ok(text(r).includes('"source_ip_cidr":"192.168.1.11","invert":true'), 'address exclusion kept');
   assert.ok(text(r).includes('"source_mac_address":"aa:bb:cc:dd:ee:02","invert":true'), 'MAC exclusion added');
 }
-const forced = c.route.rules.filter((r) => r.outbound && r.outbound.startsWith('forced-'));
+const forced = c.route.rules.filter((r) => r.outbound && r.outbound.startsWith('forced-') && r.inbound !== mixed.tag);
 assert.deepEqual(forced.map((r) => r.source_ip_cidr ?? r.source_mac_address), ['192.168.1.20', 'aa:bb:cc:dd:ee:03']);
 // MAC-only bypass: source-aware DNS from the source DNS inbound by MAC.
 const bypassDns = c.dns.rules.filter((r) => text(r).includes('aa:bb:cc:dd:ee:04'));

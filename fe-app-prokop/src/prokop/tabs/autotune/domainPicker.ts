@@ -1,7 +1,7 @@
 import { asText } from '../../../helpers/asText';
 // Pinned domains of a rule-list target: the domains of the list with a
 // search box, at most MAX_PINNED checked. The domains come from the router
-// (autotune/manager.uc list-domains) when a list is chosen.
+// (autotune/manager list-domains) when a list is chosen.
 
 export const MAX_PINNED = 8;
 // Rows rendered at once; the search narrows a long list.

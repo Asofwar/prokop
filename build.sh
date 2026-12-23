@@ -3,50 +3,23 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-usage() {
-  cat <<EOF
-Usage: $(basename "$0") <version> [output-directory]
-
-Build Prokop IPK and APK packages. The version must use x.y.z: the
-updater, the installer and the release catalog accept nothing else.
-EOF
-}
-
-validate_release_version() {
-  local version="$1"
-
-  if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "Expected release version in the form x.y.z" >&2
-    return 1
-  fi
-}
-
-if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
-  usage
-  exit 0
+# shellcheck source=rust/versions.sh
+source "$ROOT_DIR/rust/versions.sh"
+if [[ "${1:-}" == --check-version ]]; then
+  [[ $# == 2 ]] && package_versions "$2" || exit 2
+  echo "$2"
+  exit
 fi
-
-if [[ "${1:-}" == "--check-version" ]]; then
-  if (( $# != 2 )); then
-    usage >&2
-    exit 2
-  fi
-  validate_release_version "$2" || exit 2
-  printf '%s\n' "$2"
-  exit 0
+# The public entry point builds complete sets. Only the Rust packager
+# calls back for the three architecture-independent packages.
+if [[ "${1:-}" != --common ]]; then
+  exec bash "$ROOT_DIR/rust/package.sh" "$@"
 fi
-
-if (( $# < 1 || $# > 2 )); then
-  usage >&2
-  exit 2
-fi
-
+shift
+[[ $# == 2 && ! -e "$2" ]] || { echo 'A new staging directory is required' >&2; exit 2; }
 RELEASE_VERSION="$1"
-OUTPUT_DIR="${2:-$ROOT_DIR/dist/release-final}"
-
-validate_release_version "$RELEASE_VERSION" || exit 2
-APK_INTERNAL_VERSION="$RELEASE_VERSION"
-
+OUTPUT_DIR="$2"
+package_versions "$RELEASE_VERSION" || exit 2
 BUILD_DIR="${BUILD_DIR:-$ROOT_DIR/.build}"
 SDK_CACHE_BASE="${XDG_CACHE_HOME:-${HOME:-/var/cache}}"
 SDK_CACHE_DIR="${SDK_CACHE_DIR:-$SDK_CACHE_BASE/prokop/openwrt-sdk}"
@@ -59,8 +32,8 @@ APP_DESCRIPTION="Rule-based Prokop LuCI app with hybrid sing-box + zapret orches
 I18N_DESCRIPTION="Translation for luci-app-prokop - Русский (Russian)"
 MAINTAINER="Asofwar <7397608+Asofwar@users.noreply.github.com>"
 PROJECT_URL="https://github.com/Asofwar/prokop"
-BACKEND_DEPENDS_IPK="libc, ca-bundle, kmod-inet-diag, kmod-tun, curl, ucode, ucode-mod-fs, ucode-mod-uci, conntrack, kmod-nft-tproxy, bind-dig, nftables-json, kmod-nft-nat, ip-full"
-BACKEND_DEPENDS_APK="bind-dig ca-bundle curl ip-full kmod-inet-diag kmod-nft-nat kmod-nft-tproxy kmod-tun libc nftables-json ucode ucode-mod-fs ucode-mod-uci conntrack !https-dns-proxy !nextdns !luci-app-passwall !luci-app-passwall2"
+BACKEND_DEPENDS_IPK="libc, ca-bundle, kmod-inet-diag, kmod-tun, curl, prokop-core (= $IPK_INTERNAL_VERSION), conntrack, kmod-nft-tproxy, bind-dig, nftables-json, kmod-nft-nat, ip-full"
+BACKEND_DEPENDS_APK="bind-dig ca-bundle curl ip-full kmod-inet-diag kmod-nft-nat kmod-nft-tproxy kmod-tun libc nftables-json prokop-core=$APK_INTERNAL_VERSION conntrack !https-dns-proxy !nextdns !luci-app-passwall !luci-app-passwall2"
 BACKEND_CONFLICTS_IPK="https-dns-proxy, nextdns, luci-app-passwall, luci-app-passwall2"
 APP_DEPENDS_IPK="libc, luci-base, prokop"
 APP_DEPENDS_APK="libc luci-base prokop"
@@ -102,7 +75,8 @@ ensure_host_deps() {
 
 download_sdk_archive() {
   local url="$1"
-  local archive_path="$SDK_CACHE_DIR/$(basename "$url")"
+  local archive_path
+  archive_path="$SDK_CACHE_DIR/$(basename "$url")"
 
   mkdir -p "$SDK_CACHE_DIR"
   if [[ ! -f "$archive_path" ]]; then
@@ -308,7 +282,6 @@ build_backend_root() {
   make_dir "$output_root/etc/config"
   make_dir "$output_root/usr/bin"
   make_dir "$output_root/usr/libexec"
-  make_dir "$output_root/usr/lib/prokop"
   make_dir "$output_root/usr/share/prokop/defaults"
 
   install -m 0755 "$ROOT_DIR/prokop/files/etc/init.d/prokop" "$output_root/etc/init.d/prokop"
@@ -327,13 +300,8 @@ build_backend_root() {
     "$output_root/usr/share/nftables.d/ruleset-post/90-prokop-killswitch-loader.nft"
   install -m 0600 "$ROOT_DIR/prokop/files/etc/config/prokop" "$output_root/etc/config/prokop"
   install -m 0644 "$ROOT_DIR/prokop/files/etc/config/prokop" "$output_root/usr/share/prokop/defaults/prokop"
-  install -m 0755 "$ROOT_DIR/prokop/files/usr/share/prokop/mirror-migration.sh" "$output_root/usr/share/prokop/mirror-migration.sh"
-  install -m 0755 "$ROOT_DIR/prokop/files/usr/bin/prokop" "$output_root/usr/bin/prokop"
   install -m 0755 "$ROOT_DIR/prokop/files/usr/libexec/prokop-ro" "$output_root/usr/libexec/prokop-ro"
-  cp -a "$ROOT_DIR/prokop/files/usr/lib/." "$output_root/usr/lib/prokop/"
-
-  sed -i -e "s/__COMPILED_VERSION_VARIABLE__/${RELEASE_VERSION}/g" \
-    "$output_root/usr/lib/prokop/core/constants.uc"
+  install -m 0755 "$ROOT_DIR/prokop/files/usr/bin/prokop" "$output_root/usr/bin/prokop"
 
   normalize_package_root_modes "$output_root"
   chmod 0755 \
@@ -344,8 +312,7 @@ build_backend_root() {
     "$output_root/etc/init.d/prokop-dns-failsafe" \
     "$output_root/etc/init.d/prokop-fw-watch" \
     "$output_root/usr/bin/prokop" \
-    "$output_root/usr/libexec/prokop-ro" \
-    "$output_root/usr/share/prokop/mirror-migration.sh"
+    "$output_root/usr/libexec/prokop-ro"
   # It holds secrets (the Clash API secret, subscription URLs, WAN
   # credentials): only root reads it.
   chmod 0600 "$output_root/etc/config/prokop"
@@ -434,20 +401,7 @@ installed_size_bytes() {
 # configuration this release has migrated (fail closed). The script ends
 # with the first failure of the migration and package_postinst (UC-026).
 write_backend_postinst() {
-  cat > "$1" <<'EOF'
-#!/bin/sh
-[ -n "${IPKG_INSTROOT}" ] && exit 0
-PROKOP_LIB=/usr/lib/prokop ucode -L /usr/lib/prokop /usr/lib/prokop/service/package.uc restore-config &&
-	PROKOP_LIB=/usr/lib/prokop ucode -L /usr/lib/prokop /usr/lib/prokop/config/migration.uc migrate
-prokop_migrate_status=$?
-PROKOP_PACKAGE_POSTINST=1 /usr/share/prokop/mirror-migration.sh ||
-	logger -t prokop "[warn] Package mirror migration failed (status $?); the package feeds were left unchanged"
-/usr/bin/prokop package_postinst
-prokop_postinst_status=$?
-[ "$prokop_migrate_status" -eq 0 ] || exit "$prokop_migrate_status"
-exit "$prokop_postinst_status"
-EOF
-  chmod 0755 "$1"
+  install -m 0755 "$ROOT_DIR/rust/openwrt/postinst" "$1"
 }
 
 write_backend_ipk_control() {
@@ -459,7 +413,7 @@ write_backend_ipk_control() {
 
   cat > "$control_dir/control" <<EOF
 Package: prokop
-Version: ${RELEASE_VERSION}
+Version: ${IPK_INTERNAL_VERSION}
 Depends: ${BACKEND_DEPENDS_IPK}
 Conflicts: ${BACKEND_CONFLICTS_IPK}
 License: GPL-2.0-or-later
@@ -476,29 +430,7 @@ EOF
 EOF
 
   write_backend_postinst "$control_dir/postinst"
-
-  cat > "$control_dir/prerm" <<'EOF'
-#!/usr/bin/ucode
-
-// opkg runs "prerm upgrade <new version>" or "prerm remove": the new
-// version tells whether the incoming release can lift the kill-switch. A
-// prerm without an action (service/package.uc remember_upgrade_state) is an
-// upgrade only under PKG_UPGRADE=1, which opkg sets for an upgrade, as
-// OpenWrt's default_prerm takes it: package_prerm then decides by the
-// service's state. Otherwise it is a removal.
-let action = ARGV[0] || "";
-if (action == "" && getenv("PKG_UPGRADE") != "1")
-	action = "remove";
-let version = ARGV[1] || "";
-if (match(version, /^[A-Za-z0-9.~+_-]+$/) == null)
-	version = "";
-if (getenv("IPKG_INSTROOT") == null || getenv("IPKG_INSTROOT") == "")
-	system("/usr/bin/prokop package_prerm " + action + " " + version + " >/dev/null 2>&1");
-
-exit(0);
-EOF
-
-  chmod 0755 "$control_dir/postinst" "$control_dir/prerm"
+  install -m 0755 "$ROOT_DIR/rust/openwrt/prerm" "$control_dir/prerm"
 }
 
 write_app_ipk_control() {
@@ -510,7 +442,7 @@ write_app_ipk_control() {
 
   cat > "$control_dir/control" <<EOF
 Package: luci-app-prokop
-Version: ${RELEASE_VERSION}
+Version: ${IPK_INTERNAL_VERSION}
 Depends: ${APP_DEPENDS_IPK}
 License: GPL-2.0-or-later
 Section: luci
@@ -548,7 +480,7 @@ write_i18n_ipk_control() {
 
   cat > "$control_dir/control" <<EOF
 Package: luci-i18n-prokop-ru
-Version: ${RELEASE_VERSION}
+Version: ${IPK_INTERNAL_VERSION}
 Depends: libc, luci-app-prokop
 License: GPL-2.0-or-later
 Section: luci
@@ -594,12 +526,13 @@ build_ipk_package() {
   cp -a "$control_root/." "$package_root/CONTROL/"
 
   rm -f "$output_file"
+  # shellcheck disable=SC2016 # Arguments are expanded by the child shell.
   fakeroot sh -c '
     chown -R 0:0 "$1"
     exec "$2" "$1" "$3"
   ' sh "$package_root" "$ipkg_build_bin" "$build_dir" >/dev/null
 
-  built_file="$build_dir/${package_name}_${RELEASE_VERSION}_all.ipk"
+  built_file="$build_dir/${package_name}_${IPK_INTERNAL_VERSION}_all.ipk"
   [ -f "$built_file" ] || {
     echo "Expected IPK artifact not found: $built_file" >&2
     exit 1
@@ -614,37 +547,11 @@ write_backend_apk_scripts() {
   rm -rf "$scripts_dir"
   make_dir "$scripts_dir"
 
-  cat > "$scripts_dir/backend-pre-install.sh" <<'EOF'
-#!/usr/bin/ucode
-exit(0);
-EOF
-
+  printf '%s\n' '#!/bin/sh' 'exit 0' > "$scripts_dir/backend-pre-install.sh"
+  install -m 0755 "$ROOT_DIR/rust/openwrt/pre-deinstall" "$scripts_dir/backend-pre-deinstall.sh"
+  install -m 0755 "$ROOT_DIR/rust/openwrt/pre-upgrade" "$scripts_dir/backend-pre-upgrade.sh"
   write_backend_postinst "$scripts_dir/backend-post-install.sh"
-
-  cat > "$scripts_dir/backend-pre-deinstall.sh" <<'EOF'
-#!/usr/bin/ucode
-
-if (getenv("IPKG_INSTROOT") == null || getenv("IPKG_INSTROOT") == "")
-	system("/usr/bin/prokop package_prerm remove >/dev/null 2>&1");
-
-exit(0);
-EOF
-
-  cat > "$scripts_dir/backend-pre-upgrade.sh" <<'EOF'
-#!/usr/bin/ucode
-// apk runs the incoming package's "pre-upgrade <new> <old>" with the
-// installed /usr/bin/prokop. Passing the new version tells it that this
-// release manages the kill-switch; releases up to 1.0.31 pass none.
-let version = ARGV[0] || "";
-if (match(version, /^[A-Za-z0-9.~+_-]+$/) == null)
-    version = "";
-if (getenv("IPKG_INSTROOT") == null || getenv("IPKG_INSTROOT") == "")
-    exit(system("/usr/bin/prokop package_prerm upgrade " + version + " >/dev/null 2>&1"));
-exit(0);
-EOF
-
   write_backend_postinst "$scripts_dir/backend-post-upgrade.sh"
-
   chmod 0755 "$scripts_dir"/backend-*.sh
 }
 
@@ -767,6 +674,7 @@ build_apk_package() {
   cp -a "$files_root" "$temp_root"
   cp -a "$scripts_dir" "$temp_scripts"
 
+  # shellcheck disable=SC2016 # Arguments are expanded by the child shell.
   unshare -r sh -c '
     chown -R 0:0 "$1" "$2"
     shift 2
@@ -801,7 +709,7 @@ verify_ipk_metadata() {
   tar -xzf "$package_file" -C "$tmp_dir"
   tar -xzf "$tmp_dir/control.tar.gz" -C "$tmp_dir"
   grep -q "^Package: ${expected_package}$" "$tmp_dir/control"
-  grep -q "^Version: ${expected_version}$" "$tmp_dir/control"
+  grep -Fxq "Version: ${expected_version}" "$tmp_dir/control"
   if [[ "$expected_package" == "prokop" ]]; then
     grep -q "^Conflicts: ${BACKEND_CONFLICTS_IPK}$" "$tmp_dir/control"
   fi
@@ -818,7 +726,7 @@ verify_apk_metadata() {
   dump_file="$(mktemp)"
   "$apk_bin" adbdump "$package_file" > "$dump_file"
   grep -q "^  name: ${expected_package}$" "$dump_file"
-  grep -q "^  version: ${expected_version}$" "$dump_file"
+  grep -Fxq "  version: ${expected_version}" "$dump_file"
   if [[ "$expected_package" == "prokop" ]]; then
     for conflict in https-dns-proxy nextdns luci-app-passwall luci-app-passwall2; do
       grep -q "^[[:space:]]*- '!${conflict}'$" "$dump_file"
@@ -872,7 +780,6 @@ main() {
   fi
   output_dir="$OUTPUT_DIR"
   mkdir -p "$output_dir"
-  rm -f "$output_dir"/prokop_* "$output_dir"/luci-app-prokop_* "$output_dir"/luci-i18n-prokop-ru_*
 
   ipk_archive="$(download_sdk_archive "$IPK_SDK_URL")"
   apk_archive="$(download_sdk_archive "$APK_SDK_URL")"
@@ -962,9 +869,9 @@ main() {
     "$output_dir/luci-i18n-prokop-ru_${RELEASE_VERSION}.apk" \
     "$MAINTAINER"
 
-  verify_ipk_metadata "$output_dir/prokop_${RELEASE_VERSION}.ipk" "prokop" "$RELEASE_VERSION"
-  verify_ipk_metadata "$output_dir/luci-app-prokop_${RELEASE_VERSION}.ipk" "luci-app-prokop" "$RELEASE_VERSION"
-  verify_ipk_metadata "$output_dir/luci-i18n-prokop-ru_${RELEASE_VERSION}.ipk" "luci-i18n-prokop-ru" "$RELEASE_VERSION"
+  verify_ipk_metadata "$output_dir/prokop_${RELEASE_VERSION}.ipk" "prokop" "$IPK_INTERNAL_VERSION"
+  verify_ipk_metadata "$output_dir/luci-app-prokop_${RELEASE_VERSION}.ipk" "luci-app-prokop" "$IPK_INTERNAL_VERSION"
+  verify_ipk_metadata "$output_dir/luci-i18n-prokop-ru_${RELEASE_VERSION}.ipk" "luci-i18n-prokop-ru" "$IPK_INTERNAL_VERSION"
   verify_apk_metadata "$apk_bin" "$output_dir/prokop_${RELEASE_VERSION}.apk" "prokop" "$APK_INTERNAL_VERSION"
   verify_apk_metadata "$apk_bin" "$output_dir/luci-app-prokop_${RELEASE_VERSION}.apk" "luci-app-prokop" "$APK_INTERNAL_VERSION"
   verify_apk_metadata "$apk_bin" "$output_dir/luci-i18n-prokop-ru_${RELEASE_VERSION}.apk" "luci-i18n-prokop-ru" "$APK_INTERNAL_VERSION"

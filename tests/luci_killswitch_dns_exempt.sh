@@ -8,7 +8,7 @@ set -euo pipefail
 # save writes nothing, also for a rule whose kill-switch is off (the option
 # is kept, the backend ignores it then). The Rules page needs the
 # administrator's ACL, and read-only sessions never get the option
-# (diagnostics/runtime.uc get_readonly_config_sections). The status of the
+# (diagnostics/runtime get_readonly_config_sections). The status of the
 # rule shows how many of its names its excluded devices resolve.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -95,7 +95,7 @@ async function check(label, fn) {
       });
     }
 
-    // The CLI may spell both flags as core/common.uc bool_option() reads
+    // The CLI may spell both flags as core/common bool_option() reads
     // them (in any letter case, UC-105): they show as the backend reads them, and an untouched save keeps
     // the spelling. Before, a kill-switch stored as "yes" showed unchecked
     // and an untouched save removed it.
@@ -172,8 +172,8 @@ async function check(label, fn) {
   }
 
   // Read-only sessions: the allowlist of what they may read leaves it out.
-  const runtime = fs.readFileSync(path.join(ROOT, 'prokop/files/usr/lib/diagnostics/runtime.uc'), 'utf8');
-  const safe = runtime.match(/let safe_keys = \[([^\]]*)\]/);
+  const runtime = fs.readFileSync(path.join(ROOT, 'rust/src/router/diagnostics/status/keys.rs'), 'utf8');
+  const safe = runtime.match(/const SAFE: .*?= &\[([^\]]*)\]/);
   assert(safe, 'the read-only allowlist was not found');
   assert(!safe[1].includes(NAME), 'read-only sessions must not read the option');
   const menu = JSON.parse(fs.readFileSync(path.join(ROOT, 'luci-app-prokop/root/usr/share/luci/menu.d/luci-app-prokop.json'), 'utf8'));

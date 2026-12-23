@@ -1,10 +1,9 @@
-// Runs every route/owner case through autotune/apply.uc plan() and prints
+// Runs every route/owner case through autotune/apply plan() and prints
 // { case: owner } as JSON.
-const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
+const fs = require('fs'), path = require('path'), { spawnSync } = require('child_process');
 const [lib, work, casesFile] = process.argv.slice(2);
 const cases = require(casesFile);
 const config = fs.readFileSync(path.join(__dirname, 'prokop.uci'), 'utf8');
-fs.writeFileSync(path.join(work, 'driver.uc'), `let apply = require("autotune.apply");\nprint(sprintf("%J\\n", apply.plan(ARGV[0], "192.0.2.53").owner));\n`);
 fs.writeFileSync(path.join(work, 'dig'), '#!/bin/sh\nprintf "%s\\n" "$ROUTE_OWNER_DNS"\n', { mode: 0o755 });
 const out = {};
 for (const [name, rules, opts = {}] of cases) {
@@ -25,6 +24,9 @@ for (const [name, rules, opts = {}] of cases) {
     PROKOP_AUTOTUNE_SINGBOX_CONFIG: singbox, PROKOP_AUTOTUNE_DIG: path.join(work, 'dig'),
     ROUTE_OWNER_DNS: opts.dns || '198.18.0.5', PROKOP_AUTOTUNE_STATE_DIR: path.join(dir, 'state'),
     PROKOP_AUTOTUNE_APPLY_STATE: path.join(dir, 'apply-state.json') };
-  out[name] = JSON.parse(execFileSync('ucode', ['-L', lib, path.join(work, 'driver.uc'), path.join(dir, 'selection.json')], { env }).toString());
+  const result = spawnSync(process.env.PROKOP_RUST_CORE,
+    ['router-v1', 'autotune/apply', lib, 'plan', path.join(dir, 'selection.json'), '192.0.2.53'], { env, encoding: 'utf8' });
+  if (![0, 1].includes(result.status)) throw result.error || new Error(result.stderr);
+  out[name] = JSON.parse(result.stdout).owner;
 }
 console.log(JSON.stringify(out, null, 1));

@@ -12,18 +12,11 @@ set -euo pipefail
 #         IPv4-mapped private addresses
 # Notably fc00::/8 is not in the list, so fc00::/18 passes.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
+LIB="$ROOT/rust/src/router"
 
-ranges="$(ucode -L "$LIB" -e '
-let sb = require("singbox.constants");
-print(sb.FAKEIP_INET4_RANGE, " ", sb.FAKEIP_INET6_RANGE, "\n");
-') $(ucode -L "$LIB" "$LIB/core/constants.uc" get SB_FAKEIP_INET4_RANGE) $(ucode -L "$LIB" "$LIB/core/constants.uc" get SB_FAKEIP_INET6_RANGE)"
-# shellcheck disable=SC2086
-set -- $ranges
-[ "$1" = "$3" ] || { echo "FAIL: FakeIP IPv4 range differs: $1 vs $3" >&2; exit 1; }
-[ "$2" = "$4" ] || { echo "FAIL: FakeIP IPv6 range differs: $2 vs $4" >&2; exit 1; }
-
-node - "$1" "$2" <<'JS'
+v4=$("$PROKOP_RUST_CORE" router-v1 core/constants "$LIB" get SB_FAKEIP_INET4_RANGE)
+v6=$("$PROKOP_RUST_CORE" router-v1 core/constants "$LIB" get SB_FAKEIP_INET6_RANGE)
+node - "$v4" "$v6" <<'JS'
 const [v4, v6] = process.argv.slice(2);
 function v4num(a) { return a.split('.').reduce((n, o) => n * 256 + Number(o), 0); }
 function v6big(a) {

@@ -126,7 +126,7 @@ function isDownloadSectionAction(action, capabilities) {
   }
 }
 
-// core/common.uc section_enabled(): unset is on; 1, true, yes or on in any
+// core/common section_enabled(): unset is on; 1, true, yes or on in any
 // letter case is on (UC-105).
 function isRuleEnabled(sec) {
   const value = sec?.enabled;
@@ -359,7 +359,7 @@ function configureDnsDuration(
 
 // One tab per group of the "settings" UCI section: DNS, Network, Lists and
 // updates, Service. sections: { dns, network, lists, service }.
-// Why sing-box still runs as root (singbox/unprivileged.uc REASONS).
+// Why sing-box still runs as root (singbox/unprivileged REASONS).
 const SING_BOX_USER_REASONS = {
   service_script: () =>
     _(
@@ -575,7 +575,7 @@ function createSettingsContent(sections, capabilities) {
   o.default = "prefer_ipv4";
   o.rmempty = false;
 
-  // C9: EDNS Client Subnet (singbox/generator.uc base_config).
+  // C9: EDNS Client Subnet (singbox/generator base_config).
   o = sections.dns.option(
     form.Value,
     "dns_client_subnet",
@@ -597,7 +597,7 @@ function createSettingsContent(sections, capabilities) {
       );
     }
     // The strict parser of the other address fields: what it takes the
-    // router takes too (config/validator.uc valid_netip_addr_or_prefix,
+    // router takes too (config/validator valid_netip_addr_or_prefix,
     // FE-14).
     return main.validateSubnet(text).valid
       ? true
@@ -776,11 +776,11 @@ function createSettingsContent(sections, capabilities) {
   o.depends("enable_badwan_interface_monitoring", "1");
   o.default = "2000";
   o.rmempty = false;
-  // Whole milliseconds, as service/initd.uc hands them to procd: "2s" or
+  // Whole milliseconds, as service/initd hands them to procd: "2s" or
   // "1.5" used to leave the interface reloads without any delay (UC-089).
   // A value saved before is left as it is (invariant 17): the backend keeps
   // a larger number and replaces any other text with the default, which
-  // config/validator.uc reports. Left unchanged it is not written, so it
+  // config/validator reports. Left unchanged it is not written, so it
   // does not refuse the save of the page; an entered value is checked.
   o.validate = function (section_id, value) {
     if (!value) {
@@ -835,7 +835,7 @@ function createSettingsContent(sections, capabilities) {
     return true;
   };
 
-  // sing-box without root (singbox/unprivileged.uc), off by default.
+  // sing-box without root (singbox/unprivileged), off by default.
   o = sections.service.option(
     form.Flag,
     "sing_box_unprivileged",
@@ -846,7 +846,7 @@ function createSettingsContent(sections, capabilities) {
   o.rmempty = false;
 
   // Subscription servers in providers of the running sing-box
-  // (singbox/providers.uc), off by default.
+  // (singbox/providers), off by default.
   o = sections.service.option(
     form.Flag,
     "subscription_hot_update",
@@ -1057,7 +1057,7 @@ function createSettingsContent(sections, capabilities) {
   o.default = "0";
   o.rmempty = false;
 
-  // C14: BitTorrent goes directly (singbox/route.uc config).
+  // C14: BitTorrent goes directly (singbox/route config).
   o = sections.network.option(
     form.Flag,
     "exclude_bittorrent",
@@ -1070,7 +1070,7 @@ function createSettingsContent(sections, capabilities) {
   o.rmempty = false;
 
   // NET-6: plain DNS (port 53) of clients to their own servers goes to the
-  // router's dnsmasq (nft/apply.uc client_dns_intercept_rules). Off by
+  // router's dnsmasq (nft/apply client_dns_intercept_rules). Off by
   // default (NET-12): it catches anything on port 53.
   o = sections.network.option(
     form.ListValue,
@@ -1115,7 +1115,7 @@ function createSettingsContent(sections, capabilities) {
   };
 
   // B9: keep-alive and a shorter UDP timeout on the tproxy inbound
-  // (singbox/generator.uc base_config).
+  // (singbox/generator base_config).
   o = sections.network.option(
     form.Flag,
     "tproxy_low_memory",
@@ -1128,7 +1128,7 @@ function createSettingsContent(sections, capabilities) {
   o.rmempty = false;
 
   // DPI rules (zapret, zapret2): nfqws gets only the first packets of a
-  // connection (nft/apply.uc, providers/nfqueue/queue_limit.uc), as many as
+  // connection (nft/apply, providers/nfqueue/queue_limit), as many as
   // the rule's strategy needs; off by default.
   o = sections.network.option(
     form.Flag,
@@ -1142,7 +1142,7 @@ function createSettingsContent(sections, capabilities) {
   o.rmempty = false;
 
   // Monitoring > Devices: nft counters per LAN address
-  // (diagnostics/traffic.uc), a table of their own that only counts.
+  // (diagnostics/traffic), a table of their own that only counts.
   o = sections.network.option(
     form.Flag,
     "device_traffic",

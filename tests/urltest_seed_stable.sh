@@ -2,7 +2,7 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -50,7 +50,7 @@ generate() {
   TMP_SUBSCRIPTION_FOLDER="$WORK_DIR/subscriptions" \
     PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$WORK_DIR/persistent" \
     PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/run" \
-    ucode -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/generator.uc" generate-config-fixture \
+    "$PROKOP_RUST_CORE" router-v1 singbox/generator "$PROKOP_LIB" generate-config-fixture \
       "$WORK_DIR/fixture.json" "$output" "127.0.0.1" "0" "1" ||
     fail "$1: the config must be generated"
   md5sum <"$output" | cut -d' ' -f1

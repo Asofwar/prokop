@@ -6,7 +6,7 @@ set -euo pipefail
 # reload.lock before it gives up (UC-054 lock order, review follow-up).
 #
 # The update takes reload.lock first and subscription-update.lock second
-# (global lock order, service/state.uc). While it holds reload.lock, an
+# (global lock order, service/state). While it holds reload.lock, an
 # init.d reload only queues itself in reload.pending; when the second lock
 # is busy (the deferred subscription bootstrap retry downloads under it), the
 # update releases reload.lock and returns. Nobody else is left to apply the
@@ -14,13 +14,13 @@ set -euo pipefail
 # success path does. A forced update still leaves its own
 # subscription_update_busy request for the subscription-update.lock holder.
 #
-# The update is the real components/updates.uc; its lock and queue calls go
-# through the real service/state.uc behind a recording wrapper that holds the
+# The update is the real components/updates; its lock and queue calls go
+# through the real service/state behind a recording wrapper that holds the
 # update on a gate right after it took reload.lock. The queued reload is the
-# real init.d reload_service and service/initd.uc.
+# real init.d reload_service and service/initd.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REAL_LIB="$ROOT_DIR/prokop/files/usr/lib"
+REAL_LIB="$ROOT_DIR/rust/src/router"
 REAL_INITD="$ROOT_DIR/prokop/files/etc/init.d/prokop"
 WORK_DIR="$(mktemp -d)"
 : >"$WORK_DIR/start.explicit"
@@ -66,7 +66,7 @@ export PROKOP_BIN="$WORK_DIR/bin/prokop"
 export PROKOP_UCI_STATE_FILE="$WORK_DIR/uci.state"
 export B_GATE="$WORK_DIR/b.gate"
 unset PROKOP_UI_ACTION_TRACKED
-# The init.d reload reads and tidies the UI jobs (service/ui.uc).
+# The init.d reload reads and tidies the UI jobs (service/ui).
 export PROKOP_UI_STATE_DIR="$WORK_DIR/run/ui-state"
 export PROKOP_UI_COMPONENT_ACTION_DIR="$PROKOP_UI_STATE_DIR/component-actions"
 export PROKOP_UI_SUBSCRIPTION_ACTION_DIR="$PROKOP_UI_STATE_DIR/subscription-actions"
@@ -99,56 +99,18 @@ shift
 initscript="$REAL_INITD"
 # shellcheck disable=SC1090
 . "$REAL_INITD"
+PROKOP_CORE="$PROKOP_RUST_CORE"
 PROKOP_LIB="$TEST_LIB"
-PROKOP_INITD_UC="$TEST_LIB/service/initd.uc"
 case "$action" in
   reload) reload_service "$@" ;;
   *) exit 64 ;;
 esac
 SH
 
-# The update's service/state.uc calls go to the real module. Right after the
+# The update's service/state calls go to the real module. Right after the
 # update took reload.lock it waits for B_GATE, so the test can queue a reload
 # behind it; its wait for subscription-update.lock is shortened to
 # SUB_WAIT_SECONDS (300 s in production).
-cat >"$WORK_DIR/fake-lib/service/state.uc" <<'UC'
-let fs = require("fs");
-function q(value) { return "'" + replace("" + value, /'/g, "'\\''") + "'"; }
-function ev(line) { system("printf '%s\\n' " + q(line) + " >> " + q(getenv("EVENTS"))); }
-let mode = "" + (ARGV[0] ?? "");
-let lock = "" + (ARGV[1] ?? "");
-let name = lock == getenv("RELOAD_LOCK") ? "reload" : lock == getenv("SUB_LOCK") ? "sub" : lock;
-let args = [];
-for (let arg in ARGV)
-    push(args, arg);
-if (mode == "acquire-runtime-dir-lock-wait" && name == "sub" && getenv("SUB_WAIT_SECONDS"))
-    args[3] = getenv("SUB_WAIT_SECONDS");
-let command = "ucode -L " + q(getenv("REAL_LIB")) + " " + q(getenv("REAL_LIB") + "/service/state.uc");
-for (let arg in args)
-    command += " " + q(arg);
-let status = system(command);
-if (index(mode, "runtime-dir-lock") >= 0 || index(mode, "pending-reload") >= 0)
-    ev("B " + mode + " " + name + " rc=" + status);
-if (index(mode, "acquire") == 0 && name == "reload" && status == 0) {
-    let gate = getenv("B_GATE");
-    for (let n = 0; fs.stat(gate) == null && n < 600; n++)
-        system("sleep 0.05");
-}
-exit(status);
-UC
-
-cat >"$WORK_DIR/fake-lib/subscription/cache.uc" <<'UC'
-function q(value) { return "'" + replace("" + value, /'/g, "'\\''") + "'"; }
-let mode = "" + (ARGV[0] ?? "");
-if (mode == "ensure-runtime-dirs")
-    exit(0);
-if (mode == "update-request") {
-    system("printf 'B update ran\\n' >> " + q(getenv("EVENTS")));
-    print("0 0 1 0\n");
-    exit(0);
-}
-exit(64);
-UC
 chmod +x "$WORK_DIR/bin/init" "$WORK_DIR/bin/prokop" "$WORK_DIR/bin/logger" "$WORK_DIR/rc"
 
 has_event() { grep -q "$1" "$EVENTS" 2>/dev/null; }
@@ -160,7 +122,7 @@ sleep 300 >/dev/null 2>&1 &
 holder=$!
 disown "$holder"
 actors+=("$holder")
-ucode -L "$REAL_LIB" "$REAL_LIB/service/state.uc" acquire-runtime-dir-lock "$SUB_LOCK" "$holder" ||
+"$PROKOP_RUST_CORE" router-v1 service/state "$REAL_LIB" acquire-runtime-dir-lock "$SUB_LOCK" "$holder" ||
   fail "could not take subscription-update.lock for the holder"
 
 run_case() {
@@ -169,8 +131,8 @@ run_case() {
   rm -f "$B_GATE" "$PROKOP_PENDING_RELOAD_FILE"
   [ ! -e "$RELOAD_LOCK" ] || fail "$label: reload.lock leaked from the previous case"
 
-  setsid timeout -s KILL 60 env PROKOP_LIB="$WORK_DIR/fake-lib" SUB_WAIT_SECONDS=2 \
-    ucode -L "$REAL_LIB" "$REAL_LIB/components/updates.uc" "$mode" >"$WORK_DIR/update.out" 2>&1 &
+  setsid timeout -s KILL 60 env PROKOP_TEST_DRIVER="$ROOT_DIR/tests/helpers/subscription_lock_peer.sh" SUB_WAIT_SECONDS=2 \
+    "$PROKOP_RUST_CORE" router-v1 components/updates "$REAL_LIB" "$mode" >"$WORK_DIR/update.out" 2>&1 &
   update=$!
   actors+=("$update")
   wait_until 20 has_event '^B acquire-runtime-dir-lock\(-wait\)\? reload rc=0$' ||
@@ -192,7 +154,7 @@ run_case() {
 
   has_event '^B update ran$' && fail "$label: the update ran without subscription-update.lock"
   [ ! -e "$RELOAD_LOCK" ] || fail "$label: the update left reload.lock behind"
-  [ "$(ucode -L "$REAL_LIB" "$REAL_LIB/service/state.uc" runtime-dir-lock-owner "$SUB_LOCK")" = "$holder" ] ||
+  [ "$("$PROKOP_RUST_CORE" router-v1 service/state "$REAL_LIB" runtime-dir-lock-owner "$SUB_LOCK")" = "$holder" ] ||
     fail "$label: the update changed the subscription-update.lock owner"
   [ "$(grep -c '^init ' "$EVENTS" || true)" = 1 ] || fail "$label: the queued reload was not applied exactly once"
   # The drain closes procd's fd 1000 with `1000>&-`; dash, which has no
@@ -201,7 +163,7 @@ run_case() {
     fail "$label: the queued reload was not applied after the update released reload.lock"
 }
 
-# The init.d reload reads the UI jobs through service/ui.uc, which also marks
+# The init.d reload reads the UI jobs through service/ui, which also marks
 # the job of a dead worker as ended: the jobs of the test's own UI state, not
 # the host's. One such job, past its start grace, stands in the test's UI
 # state.

@@ -17,7 +17,7 @@ export interface RecoveryRow {
 
 // A plain reload is not a recovery: only restores (an autotune rollback
 // restores a snapshot too) and events that ended in a rollback
-// ("recovered") count. diagnostics/health.uc never recorded a 'recovery'
+// ("recovered") count. diagnostics/health never recorded a 'recovery'
 // event kind; one would read as an other event.
 export function lastRecoveryEvent(health: Prokop.HealthStatus) {
   const events = [
@@ -40,7 +40,7 @@ function eventText(event: { kind: string; status: string; timestamp: number }) {
   };
 }
 
-// The DPI guard by what ends it (diagnostics/health.uc recovery.action):
+// The DPI guard by what ends it (diagnostics/health recovery.action):
 // only one that a change still holds is transient (UC-019, UC-066).
 function guardRow(health: Prokop.HealthStatus) {
   if (!health.guard.active)
@@ -344,7 +344,7 @@ export function snapshotReasonLabel(reason: string) {
       return _('Before autotune');
     // A configuration edited while a restore or an autotune change owned it:
     // kept, never rolled back or taken for the restored one
-    // (config/snapshots.uc).
+    // (config/snapshots).
     case 'concurrent-change':
       return _('Concurrent edit');
     default:
@@ -485,10 +485,10 @@ export function snapshotBusyText(reason?: string) {
 }
 
 // Manual snapshots stop two short of the snapshot store's size
-// (config/snapshots.uc manual_limit, D-14): the two places stay for the
+// (config/snapshots manual_limit, D-14): the two places stay for the
 // automatic snapshots a restore, Save & Apply and autotune take. The backend
 // names its limit with the refusal; this only stands in for a missing one
-// (the default store of 20, config/retention.uc).
+// (the default store of 20, config/retention).
 const MANUAL_SNAPSHOT_LIMIT = 18;
 
 // What "Delete" did. A refusal says why (UC-119): the last known good
@@ -875,7 +875,7 @@ export function restoreResultToast(
   };
 }
 
-// The bounds of the History page's limits (config/retention.uc): the
+// The bounds of the History page's limits (config/retention): the
 // backend refuses anything else.
 export const RETENTION_BOUNDS = {
   history: { min: 20, max: 200 },

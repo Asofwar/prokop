@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The kill-switch of the product before the rename (core/legacy_forkop.uc) is
+# The kill-switch of the product before the rename (core/legacy_forkop) is
 # handed over strictly fail-closed: it stays while that package is installed,
 # and the first successful sync after it is gone (armed, or definitively
 # nothing to protect) removes its nft table, fw4 include and keep.d entry,
@@ -8,8 +8,8 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
-KS_UC="$PROKOP_LIB/killswitch/runtime.uc"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
+KS_MODULE=killswitch/runtime
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -161,7 +161,7 @@ reset_logs() {
 }
 
 ks() {
-  ucode -L "$PROKOP_LIB" "$KS_UC" "$@"
+  "$PROKOP_RUST_CORE" router-v1 "$KS_MODULE" "$PROKOP_LIB" "$@"
 }
 
 uci_value() {

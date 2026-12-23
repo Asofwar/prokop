@@ -13,11 +13,11 @@ set -euo pipefail
 # The scheduled list and subscription updates now do nothing until Prokop
 # is started, and after an explicit stop.
 #
-# components/updates.uc runs for real on the UCI fixture; the cron init
+# components/updates runs for real on the UCI fixture; the cron init
 # script, crontab and logger are doubles.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -60,7 +60,7 @@ esac
 SH
 chmod 0755 "$WORK/bin/"*
 
-updates() { ucode -L "$LIB" "$LIB/components/updates.uc" "$@"; }
+updates() { "$PROKOP_RUST_CORE" router-v1 components/updates "$LIB" "$@"; }
 markers=('# prokop-list-update' '# prokop-subscription-update' '# prokop-component-update-check')
 reset_case() {
   rm -rf "$WORK/cron.calls" "$WORK/cron.enabled" "$WORK/cron.running" "$WORK/syslog" "$PROKOP_CRONTAB_FILE" "$WORK/proc"

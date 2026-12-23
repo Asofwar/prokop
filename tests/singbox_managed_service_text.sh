@@ -5,9 +5,9 @@ set -euo pipefail
 #
 # A binary sing-box variant (the compressed sing-box-extended) comes without
 # the package's init script, and Prokop installs its own: at a start
-# (singbox/runtime.uc configure-service), at a component install, update or
-# rollback (components/action.uc) and in the requirements check when there is
-# none (config/validator.uc). Each writer carried its own copy of the text,
+# (singbox/runtime configure-service), at a component install, update or
+# rollback (components/action) and in the requirements check when there is
+# none (config/validator). Each writer carried its own copy of the text,
 # and two of them still had `procd_set_param file`, which release 1.0.14 took
 # out of the start's copy: after a component install, `/etc/init.d/sing-box
 # start|reload` with a changed config.json made procd restart sing-box
@@ -23,7 +23,7 @@ set -euo pipefail
 # run.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -34,13 +34,10 @@ fail() {
 }
 ok() { printf 'OK: %s\n' "$1"; }
 
-# shellcheck source=tests/helpers/source_checks.sh
-source "$ROOT_DIR/tests/helpers/source_checks.sh"
-
-# ---- 1. one copy of the text in the source ---------------------------------------
-
-source_refute "the managed sing-box init script must not have procd restart sing-box when config.json changes" \
-  -F 'procd_set_param file' "$LIB"
+script="$LIB/schema/sing-box.init"
+if grep -Fq 'procd_set_param file' "$script"; then
+  fail "a config change should not automatically restart the managed service"
+fi
 instance_owners="$(grep -R -l -F 'procd_open_instance' "$LIB" | sed "s|^$LIB/||" | LC_ALL=C sort)"
 [ -n "$instance_owners" ] || fail "no module writes the managed sing-box init script"
 [ "$(printf '%s\n' "$instance_owners" | wc -l)" -eq 1 ] ||
@@ -49,8 +46,7 @@ ok "the managed sing-box init script text has one copy, without procd_set_param 
 
 # B10: sing-box gets 10 s after SIGTERM to write its FakeIP cache, inside the
 # 15 s a controlled transition waits for it to end.
-term_timeout="$(ucode -L "$LIB" -e 'print(require("singbox.managed_service").text())' |
-  sed -n 's/^ *procd_set_param term_timeout \([0-9]*\)$/\1/p')"
+term_timeout="$(sed -n 's/^ *procd_set_param term_timeout \([0-9]*\)$/\1/p' "$script")"
 [ -n "$term_timeout" ] || fail "the managed sing-box init script sets no term_timeout"
 { [ "$term_timeout" -gt 5 ] && [ "$term_timeout" -lt 15 ]; } ||
   fail "term_timeout $term_timeout is not between procd's 5 s and the 15 s transition wait"
@@ -58,8 +54,7 @@ ok "the managed sing-box init script gives sing-box $term_timeout s to stop"
 
 # OpenWrt writes core dumps to /tmp (kernel.core_pattern), which is RAM: a
 # crash of sing-box, respawned by procd, must not fill it with dumps.
-ucode -L "$LIB" -e 'print(require("singbox.managed_service").text())' |
-  grep -qx '    procd_set_param limits core="0"' ||
+grep -qx '    procd_set_param limits core="0"' "$script" ||
   fail "the managed sing-box init script allows core dumps"
 ok "the managed sing-box init script writes no core dumps"
 
@@ -100,15 +95,15 @@ shift
 for writer in "$@"; do
   case "$writer" in
     start)
-      PROKOP_UCI_STATE_FILE="$WORK/uci.state" ucode -L "$LIB" "$LIB/singbox/runtime.uc" configure-service
+      PROKOP_UCI_STATE_FILE="$WORK/uci.state" "$PROKOP_RUST_CORE" router-v1 singbox/runtime "$LIB" configure-service
       ;;
     component)
-      ucode -L "$LIB" "$LIB/components/action.uc" install-managed-sing-box-service-fixture
+      "$PROKOP_RUST_CORE" router-v1 components/action "$LIB" install-managed-sing-box-service-fixture
       ;;
     requirements)
       # May fail later on another missing requirement; the script is
       # installed before that.
-      PROKOP_UCI_STATE_FILE="$WORK/validator-uci.state" ucode -L "$LIB" "$LIB/config/validator.uc" check-requirements || true
+      PROKOP_UCI_STATE_FILE="$WORK/validator-uci.state" "$PROKOP_RUST_CORE" router-v1 config/validator "$LIB" check-requirements || true
       ;;
     stamp)
       stat -c '%i %y %s' /etc/init.d/sing-box >>"$WORK/stamps"

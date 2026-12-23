@@ -13,12 +13,12 @@ set -euo pipefail
 # fetch did not make (the source changed meanwhile) is downloaded as before,
 # so a stale response is never committed.
 #
-# The update is the real components/updates.uc with the real
-# subscription/cache.uc and service/state.uc; curl is a stand-in that
+# The update is the real components/updates with the real
+# subscription/cache and service/state; curl is a stand-in that
 # records who holds reload.lock when it runs.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
@@ -63,7 +63,7 @@ mkdir -p "$WORK_DIR/bin" "$RUN" "$WORK_DIR/tmp"
 # of this test, or anyone else (the update itself).
 cat >"$WORK_DIR/bin/curl" <<'SH'
 #!/bin/sh
-owner="$(ucode -L "$TEST_LIB" "$TEST_LIB/service/state.uc" runtime-dir-lock-owner "$RELOAD_LOCK" 2>/dev/null || true)"
+owner="$("$PROKOP_RUST_CORE" router-v1 service/state "$TEST_LIB" runtime-dir-lock-owner "$RELOAD_LOCK" 2>/dev/null || true)"
 if [ -z "$owner" ]; then held=free; elif [ "$owner" = "$HOLDER_PID" ]; then held=holder; else held=update; fi
 output=""
 headers=""
@@ -91,7 +91,7 @@ printf '#!/bin/sh\nexit 1\n' >"$WORK_DIR/bin/ubus"
 chmod +x "$WORK_DIR/bin/"*
 }
 
-state() { ucode -L "$LIB" "$LIB/service/state.uc" "$@"; }
+state() { "$PROKOP_RUST_CORE" router-v1 service/state "$LIB" "$@"; }
 events_with() { grep -c -- "$1" "$EVENTS" 2>/dev/null || true; }
 cached_host() { grep -o '@[a-z0-9]*\.example\.com' "$SUBS/alpha-subscription-1.json" 2>/dev/null | head -n 1 || true; }
 
@@ -122,6 +122,7 @@ UCI
     TMP_SUBSCRIPTION_FOLDER="$SUBS" \
     PROKOP_RUNTIME_STATE_DIR="$RUN" \
     PROKOP_RELOAD_LOCK_DIR="$RELOAD_LOCK" \
+    PROKOP_TEST_LOCK_WAIT="$WORK_DIR/waiting" \
     PROKOP_SUBSCRIPTION_UPDATE_LOCK_DIR="$RUN/subscription-update.lock" \
     PROKOP_PENDING_RELOAD_FILE="$RUN/reload.pending" \
     PROKOP_PERSISTENT_SUBSCRIPTION_CACHE_DIR="$PERSISTENT" \
@@ -130,7 +131,7 @@ UCI
     PROKOP_HISTORY_FILE="$WORK_DIR/history.jsonl" \
     SB_VARIANT_STATE_FILE="$WORK_DIR/sing-box-variant" \
     SB_VERSION_STATE_FILE="$WORK_DIR/sing-box-version" \
-    ucode -L "$LIB" "$LIB/components/updates.uc" subscription-update alpha "${2:-}" >"$WORK_DIR/update.log" 2>&1 &
+    "$PROKOP_RUST_CORE" router-v1 components/updates "$LIB" subscription-update alpha "${2:-}" >"$WORK_DIR/update.log" 2>&1 &
   UPDATE=$!
   pids+=("$UPDATE")
 }
@@ -200,7 +201,7 @@ cases_4() {
 # 4. An update of an invalid source index, which the update refuses, fetches
 #    nothing beforehand.
 start_case "https://sub.test/alpha" x
-wait_until 30 pgrep -f "acquire-runtime-dir-lock-wait $RELOAD_LOCK" >/dev/null ||
+wait_until 30 grep -Fxq "$UPDATE $RELOAD_LOCK" "$WORK_DIR/waiting" 2>/dev/null ||
   fail "the update of an invalid source did not reach reload.lock"
 finish_case
 [ "$UPDATE_STATUS" != 0 ] || fail "the update of an invalid source index reported success"
@@ -237,7 +238,7 @@ due_update() {
     PROKOP_HISTORY_FILE="$WORK_DIR/history.jsonl" \
     SB_VARIANT_STATE_FILE="$WORK_DIR/sing-box-variant" \
     SB_VERSION_STATE_FILE="$WORK_DIR/sing-box-version" \
-    ucode -L "$LIB" "$LIB/components/updates.uc" subscription-update-if-due >"$WORK_DIR/update.log" 2>&1
+    "$PROKOP_RUST_CORE" router-v1 components/updates "$LIB" subscription-update-if-due >"$WORK_DIR/update.log" 2>&1
 }
 # Scheduled updates run only after an explicit start.
 : >"$RUN/start.explicit"

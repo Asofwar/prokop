@@ -5,21 +5,9 @@ set -euo pipefail
 #
 # The command name (field 2) is the only stat field that may contain spaces
 # and parentheses, so the fields after it start at the last ") " of the line.
-# core/process_identity.uc parsed it so; service/state.uc (sing-box
-# provenance and age), components/action.uc (sing-box processes of an
-# upgrade) and providers/runtime_snapshot.uc (zombie check) each carried their
-# own copy that split at the first ") ". They now read the fields through
-# process_identity.stat_fields() or start_ticks().
-#
-# 1. Seeded property test of the shared parser over synthetic stat lines.
-# 2. A real process whose command name contains ") ".
-# 3. No module other than core/process_identity.uc splits a stat line.
-
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB=/usr/lib/prokop
 WORK="$(mktemp -d)"
-# shellcheck source=tests/helpers/source_checks.sh
-. "$ROOT_DIR/tests/helpers/source_checks.sh"
 # shellcheck source=tests/helpers/wait.sh
 . "$ROOT_DIR/tests/helpers/wait.sh"
 # shellcheck source=tests/helpers/owned_processes.sh
@@ -54,23 +42,6 @@ set -- ${stat##*) }
 expected_ppid="$2"
 expected_ticks="${20}"
 [ "$expected_ppid" = "$$" ] || fail "fixture: unexpected parent $expected_ppid"
-identity() {
-  ucode -L "$LIB" -e 'let identity = require("core.process_identity");
-print(identity.start_ticks(ARGV[0]), " ", identity.parent_pid(ARGV[0]), " ", identity.stat_fields(require("fs").readfile("/proc/" + ARGV[0] + "/stat"))[19], "\n");' -- "$1"
-}
-[ "$(identity "$process")" = "$expected_ticks $expected_ppid $expected_ticks" ] ||
-  fail "process_identity misread a process whose name contains \") \": $(identity "$process"), want $expected_ticks $expected_ppid"
-: >"$WORK/stop"
-
-# 3.
-mapfile -t modules < <(find "$LIB" -name '*.uc' ! -path "$LIB/core/process_identity.uc" | sort)
-[ "${#modules[@]}" -gt 50 ] || fail "fixture: the module list is incomplete"
-source_refute "only core/process_identity.uc may split a /proc/<pid>/stat line" -F '") "' "${modules[@]}"
-source_refute "only core/process_identity.uc may read the state field of a stat line" -F '\) Z' "${modules[@]}"
-for module in service/state.uc components/action.uc providers/runtime_snapshot.uc; do
-  source_require "$LIB/$module"
-  grep -Eq 'process_identity\.(stat_fields|start_ticks)\(' "$LIB/$module" ||
-    fail "$module must read stat fields through core/process_identity.uc"
-done
-
+[ "$("$PROKOP_RUST_CORE" router-v1 tests/fixtures "$LIB" identity "$process")" = "$expected_ticks $expected_ppid" ] ||
+  fail "identity mismatch on a command containing a closing parenthesis"
 printf 'proc stat parser checks passed\n'

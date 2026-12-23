@@ -13,7 +13,7 @@ set -euo pipefail
 #    (dns_interception=1); no answer is 0.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT_DIR/prokop/files/usr/lib"
+LIB="$ROOT_DIR/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK:?}"' EXIT HUP INT TERM
 
@@ -25,8 +25,11 @@ fail() {
 health_dns() {
   printf '{"ui":{"service":{"prokop":{"running":1,%s},"sing_box":{"running":1}}},"guard":false,"package_pending":false,"events":[]}\n' "$1" \
     >"$WORK/fixture.json"
-  PROKOP_RUNTIME_STATE_DIR="$WORK/run" ucode -L "$LIB" "$LIB/diagnostics/health.uc" fixture "$WORK/fixture.json" |
-    ucode -e 'let v = json(trim(fs.readfile("/dev/stdin"))); print(v.dns.status, " ", v.dns.drift, "\n");' -l fs
+  PROKOP_RUNTIME_STATE_DIR="$WORK/run" "$PROKOP_RUST_CORE" router-v1 diagnostics/health "$LIB" fixture "$WORK/fixture.json" |
+    node -e '
+let v = JSON.parse(require("node:fs").readFileSync(0, "utf8").trim());
+process.stdout.write([v.dns.status, " ", v.dns.drift, "\n"].join(""));
+' --
 }
 
 [ "$(health_dns '"dns_configured":1,"dns_complete":1')" = "unknown false" ] || fail "complete dnsmasq settings read as a problem"
@@ -69,9 +72,9 @@ canary() {
     PROKOP_UCI_STATE_FILE="$WORK/dns.state" \
     PROKOP_DNS_FAILOVER_STATE_FILE="$WORK/none.json" \
     PROKOP_RUNTIME_STATE_DIR="$WORK/run" PROKOP_LIB="$LIB" \
-    ucode -L "$LIB" "$LIB/diagnostics/runtime.uc" check-dns-available >"$WORK/dns.json" 2>"$WORK/dns.err" ||
+    "$PROKOP_RUST_CORE" router-v1 diagnostics/runtime "$LIB" check-dns-available >"$WORK/dns.json" 2>"$WORK/dns.err" ||
     fail "check-dns-available failed: $(cat "$WORK/dns.err")"
-  ucode -e 'print(json(trim(fs.readfile(ARGV[0]))).dns_interception, "\n");' -l fs -- "$WORK/dns.json"
+  node -e 'process.stdout.write([JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8").trim()).dns_interception, "\n"].join(""));' -- "$WORK/dns.json"
 }
 [ "$(canary 1)" = 1 ] || fail "an answer from 192.0.2.1 is not reported as DNS interception"
 grep -q '^@192.0.2.1 example.com A +timeout=2 +tries=1$' "$WORK/dig.log" || fail "the canary query was not sent: $(cat "$WORK/dig.log")"
@@ -82,7 +85,7 @@ grep -q '^@192.0.2.1 example.com A +timeout=2 +tries=1$' "$WORK/dig.log" || fail
 
 # The text report of global_check names the interception.
 printf '{"dns_type":"udp","dns_server":"8.8.8.8","dns_status":1,"dns_on_router":1,"dhcp_config_status":1,"dns_interception":1}\n' |
-  ucode -L "$LIB" "$LIB/diagnostics/status.uc" global-dns-check 0 >"$WORK/report.txt" || true
+  "$PROKOP_RUST_CORE" router-v1 diagnostics/status "$LIB" global-dns-check 0 >"$WORK/report.txt" || true
 grep -q 'Plain DNS (port 53) is intercepted' "$WORK/report.txt" || fail "the text report does not name the interception: $(cat "$WORK/report.txt")"
 
 printf 'OK: dnsmasq drift and DNS interception are reported\n'

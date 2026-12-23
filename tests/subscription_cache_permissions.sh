@@ -2,7 +2,7 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PROKOP_LIB="$ROOT_DIR/prokop/files/usr/lib"
+PROKOP_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 
 cleanup() {
@@ -39,7 +39,7 @@ PATH="$WORK_DIR/bin:$PATH" \
   TMP_RULESET_FOLDER="$WORK_DIR/sing-box/rulesets" \
   TMP_SUBSCRIPTION_FOLDER="$WORK_DIR/sing-box/subscriptions" \
   PROKOP_RUNTIME_STATE_DIR="$state" \
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/subscription/cache.uc" ensure-runtime-dirs
+  "$PROKOP_RUST_CORE" router-v1 subscription/cache "$PROKOP_LIB" ensure-runtime-dirs
 [ ! -e "$WORK_DIR/shell-calls" ] || fail "runtime directories made through the shell: $(cat "$WORK_DIR/shell-calls")"
 
 for dir in "$WORK_DIR/sing-box/subscriptions" "$state/subscription-update" \
@@ -69,7 +69,7 @@ cat >"$WORK_DIR/fixture.json" <<'JSON'
 }
 JSON
 mkdir -p "$stage.rulesets"
-ucode -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/generator.uc" generate-config-fixture \
+"$PROKOP_RUST_CORE" router-v1 singbox/generator "$PROKOP_LIB" generate-config-fixture \
   "$WORK_DIR/fixture.json" "$stage" "127.0.0.1" "0" "1"
 staged="$stage.section-cache/proxy.json"
 [ -f "$staged" ] || fail "the generator must stage a section cache"
@@ -80,7 +80,7 @@ published="$WORK_DIR/published"
 mkdir -p "$published"
 chmod 755 "$published"
 PROKOP_SECTION_CACHE_DIR="$published" \
-  ucode -L "$PROKOP_LIB" "$PROKOP_LIB/singbox/runtime.uc" publish-section-cache-fixture "$stage"
+  "$PROKOP_RUST_CORE" router-v1 singbox/runtime "$PROKOP_LIB" publish-section-cache-fixture "$stage"
 [ "$(mode_of "$published")" = 700 ] ||
   fail "the published section cache directory must be 0700, got $(mode_of "$published")"
 [ "$(mode_of "$published/proxy.json")" = 600 ] ||

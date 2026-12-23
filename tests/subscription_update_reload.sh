@@ -2,8 +2,8 @@
 set -eo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-UPDATES_UC="$ROOT_DIR/prokop/files/usr/lib/components/updates.uc"
-REAL_LIB="$ROOT_DIR/prokop/files/usr/lib"
+UPDATES_MODULE=components/updates
+REAL_LIB="$ROOT_DIR/rust/src/router"
 WORK_DIR="$(mktemp -d)"
 : >"$WORK_DIR/start.explicit"
 
@@ -17,138 +17,6 @@ fail() {
   exit 1
 }
 
-write_stub() {
-  local path="$1"
-  local body="$2"
-
-  mkdir -p "$(dirname "$path")"
-  printf '%s\n' "$body" >"$path"
-}
-
-stub_header='#!/usr/bin/env ucode
-let fs = require("fs");
-
-function as_string(value) {
-    return value == null ? "" : "" + value;
-}
-
-function shell_quote(value) {
-    return "'"'"'" + replace(as_string(value), /'"'"'/g, "'"'"'\\'"'"''"'"'") + "'"'"'";
-}
-
-function record(line) {
-    let path = getenv("FAKE_CALL_LOG") || "";
-    if (path != "")
-        system("printf '"'"'%s\\n'"'"' " + shell_quote(line) + " >> " + shell_quote(path));
-}
-'
-
-FAKE_LIB="$WORK_DIR/lib"
-
-write_stub "$FAKE_LIB/subscription/cache.uc" "$stub_header"'
-let mode = as_string(ARGV[0]);
-record("subscription/cache:" + mode);
-if (mode == "ensure-runtime-dirs")
-    exit(0);
-if (mode == "update-request") {
-    if (getenv("FAKE_CURL_RETRY") == "1")
-        warn("curl: (7) Failed to connect on first attempt\n");
-    print(getenv("FAKE_SUBSCRIPTION_UPDATE_SUMMARY") || "1 0 0 0", "\n");
-    exit(0);
-}
-exit(64);
-'
-
-write_stub "$FAKE_LIB/service/state.uc" "$stub_header"'
-let mode = as_string(ARGV[0]);
-record("service/state:" + mode);
-if (mode == "start-managed-sing-box-runtime") {
-    let count_path = getenv("FAKE_START_COUNT_FILE") || "";
-    let count = count_path == "" ? 0 : int(trim(fs.readfile(count_path) || "0")) + 1;
-    if (count_path != "")
-        fs.writefile(count_path, as_string(count) + "\n");
-    if (getenv("FAKE_FAIL_FIRST_START") == "1" && count == 1)
-        exit(1);
-}
-if (mode == "wait-single-ready-sing-box-runtime") {
-    record("service/state:wait-timeout:" + as_string(ARGV[1]));
-    let count_path = getenv("FAKE_READY_COUNT_FILE") || "";
-    let count = count_path == "" ? 0 : int(trim(fs.readfile(count_path) || "0")) + 1;
-    if (count_path != "")
-        fs.writefile(count_path, as_string(count) + "\n");
-    exit(getenv("FAKE_FIRST_NOT_READY") == "1" && count == 1 ? 1 : 0);
-}
-if (mode == "acquire-runtime-dir-lock" ||
-    mode == "acquire-runtime-dir-lock-wait" ||
-    mode == "release-runtime-dir-lock" ||
-    mode == "stop-managed-sing-box-runtime" ||
-    mode == "start-managed-sing-box-runtime" ||
-    mode == "write-current-reload-state-clean" ||
-    mode == "run-pending-reload-if-requested" ||
-    mode == "runtime-apply-allowed")
-    exit(0);
-exit(64);
-'
-
-write_stub "$FAKE_LIB/config/validator.uc" "$stub_header"'
-record("config/validator:" + as_string(ARGV[0]));
-exit(ARGV[0] == "validate-runtime" ? 0 : 64);
-'
-
-write_stub "$FAKE_LIB/singbox/runtime.uc" "$stub_header"'
-let mode = as_string(ARGV[0]);
-if (mode == "init-config")
-    record("singbox/runtime:init-config:" + as_string(ARGV[1]) + ":" + as_string(ARGV[2]) + ":" + as_string(ARGV[3]));
-else
-    record("singbox/runtime:" + mode);
-if (mode == "configure-service" ||
-    mode == "prepare-config-stage" ||
-    mode == "commit-config-stage") {
-    if (mode == "commit-config-stage" && as_string(ARGV[2]) != "")
-        fs.writefile(ARGV[2], "backup\n");
-    exit(0);
-}
-if (mode == "discard-config-stage" || mode == "restore-config-stage")
-    exit(0);
-exit(64);
-'
-
-write_stub "$FAKE_LIB/singbox/priority.uc" "$stub_header"'
-let mode = as_string(ARGV[0]);
-record("singbox/priority:" + mode);
-if (mode == "stop-runtime" || mode == "start-runtime")
-    exit(0);
-exit(64);
-'
-
-write_stub "$FAKE_LIB/singbox/dns_failover.uc" "$stub_header"'
-let mode = as_string(ARGV[0]);
-record("singbox/dns_failover:" + mode);
-if (mode == "start-runtime" && getenv("FAKE_FAIL_AUXILIARY_START") == "1") {
-    let count_path = getenv("FAKE_AUX_START_COUNT_FILE") || "";
-    let count = count_path == "" ? 0 : int(trim(fs.readfile(count_path) || "0")) + 1;
-    if (count_path != "")
-        fs.writefile(count_path, as_string(count) + "\n");
-    if (count == 1)
-        exit(1);
-}
-if (mode == "stop-runtime" || mode == "start-runtime")
-    exit(0);
-exit(64);
-'
-
-# singbox/providers.uc (issue #11): off unless FAKE_HOT_REQUESTED=1;
-# hot-apply exits with FAKE_HOT_STATUS.
-write_stub "$FAKE_LIB/singbox/providers.uc" "$stub_header"'
-let mode = as_string(ARGV[0]);
-record("singbox/providers:" + mode);
-if (mode == "requested")
-    exit(getenv("FAKE_HOT_REQUESTED") == "1" ? 0 : 1);
-if (mode == "hot-apply")
-    exit(int(getenv("FAKE_HOT_STATUS") || "3"));
-exit(64);
-'
-
 run_update() {
   local summary="$1"
   local log="$2"
@@ -158,7 +26,7 @@ run_update() {
   mkdir -p "$WORK_DIR/tmp"
   env \
     TMPDIR="$WORK_DIR/tmp" \
-    PROKOP_LIB="$FAKE_LIB" \
+    PROKOP_TEST_DRIVER="$ROOT_DIR/tests/helpers/subscription_peer.sh" \
     PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/run" \
     PROKOP_EXPLICIT_START_FILE="$WORK_DIR/start.explicit" \
     PROKOP_SUBSCRIPTION_UPDATE_LOCK_DIR="$WORK_DIR/run/subscription-update.lock" \
@@ -180,7 +48,7 @@ run_update() {
     PROKOP_RULE_CONDITION_CACHE_DIR="$WORK_DIR/run/rule-condition-cache" \
     FAKE_CALL_LOG="$log" \
     FAKE_SUBSCRIPTION_UPDATE_SUMMARY="$summary" \
-    ucode -L "$REAL_LIB" "$UPDATES_UC" subscription-update-if-due
+    "$PROKOP_RUST_CORE" router-v1 "$UPDATES_MODULE" "$REAL_LIB" subscription-update-if-due
 }
 
 updated_log="$WORK_DIR/updated.log"
@@ -420,14 +288,14 @@ grep -q 'singbox/providers:hot-apply' "$updated_log" && fail "hot-apply ran with
 
 # The real wait: no ready sing-box gives up after the timeout, and a stop
 # request ends it at once rather than holding reload.lock for the timeout.
-STATE_UC="$REAL_LIB/service/state.uc"
+STATE_MODULE=service/state
 mkdir -p "$WORK_DIR/wait-bin" "$WORK_DIR/wait-run"
 printf '#!/bin/sh\nexit 1\n' >"$WORK_DIR/wait-bin/ubus"
 chmod 0755 "$WORK_DIR/wait-bin/ubus"
 wait_ready() {
   PATH="$WORK_DIR/wait-bin:$PATH" PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/wait-run" \
     PROKOP_STOP_REQUESTED_FILE="$WORK_DIR/wait-run/stop.requested" \
-    ucode -L "$REAL_LIB" "$STATE_UC" wait-single-ready-sing-box-runtime "$1" >"$WORK_DIR/wait.out" 2>&1
+    "$PROKOP_RUST_CORE" router-v1 "$STATE_MODULE" "$REAL_LIB" wait-single-ready-sing-box-runtime "$1" >"$WORK_DIR/wait.out" 2>&1
   local rc=$?
   ! grep -q 'error' "$WORK_DIR/wait.out" || fail "the readiness wait failed to run: $(cat "$WORK_DIR/wait.out")"
   return "$rc"

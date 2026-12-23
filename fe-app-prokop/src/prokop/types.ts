@@ -27,9 +27,9 @@ export namespace Prokop {
     | 'error'
     | 'transitioning'
     | 'recovered'
-    // Prokop stopped by the user (diagnostics/health.uc; D-15).
+    // Prokop stopped by the user (diagnostics/health; D-15).
     | 'stopped'
-    // Prokop not started since boot (diagnostics/health.uc; D-15).
+    // Prokop not started since boot (diagnostics/health; D-15).
     | 'not_started'
     | 'unknown';
 
@@ -46,7 +46,7 @@ export namespace Prokop {
     lists: { status: HealthLevel };
     // runtime: a guard that a failed lifecycle transition kept (only a
     // restart removes it); restore: the guard of a snapshot restore or an
-    // autotune apply (diagnostics/health.uc, UC-019).
+    // autotune apply (diagnostics/health, UC-019).
     guard: { active: boolean; runtime?: boolean; restore?: boolean };
     recovery: {
       pending: boolean;
@@ -70,8 +70,8 @@ export namespace Prokop {
     recent_activity: Array<{ kind: string; status: string; timestamp: number }>;
   }
 
-  // diagnostics/service_probe.uc (#27): one request of a service target,
-  // made by the router (diagnostics/observed_probe.uc).
+  // diagnostics/service_probe (#27): one request of a service target,
+  // made by the router (diagnostics/observed_probe).
   export interface ServiceProbeRequest {
     status: 'ok' | 'failed' | 'unavailable' | 'not_checked';
     curl_exit?: number;
@@ -121,7 +121,7 @@ export namespace Prokop {
     strategy?: string;
     strategy_custom?: boolean;
   }
-  // nft counters per LAN address (diagnostics/traffic.uc), observed since
+  // nft counters per LAN address (diagnostics/traffic), observed since
   // `since` (Unix seconds; null when the start time was not saved).
   export interface DeviceTrafficCounter {
     address: string;
@@ -165,7 +165,7 @@ export namespace Prokop {
     runtime: RouteTraceStage;
   }
   // A restore of a snapshot saved by an older release migrates its
-  // configuration first (config/snapshots.uc, D-16): from the release that
+  // configuration first (config/snapshots, D-16): from the release that
   // saved it ("unknown" when it was not recorded) to the running one.
   export interface SnapshotMigration {
     from: string;
@@ -194,7 +194,7 @@ export namespace Prokop {
   }
 
   // What a package upgrade's configuration migration changed that the user
-  // should know about (config/migration.uc, diagnostics/health.uc).
+  // should know about (config/migration, diagnostics/health).
   // retired_rule_sets: the rule `section` lost the retired b4geoip rule sets
   // `values`; `replacements` have a built-in rule set of the same service
   // that the rule does not use yet (D-13 (b), never added automatically).
@@ -227,7 +227,7 @@ export namespace Prokop {
     notices?: MigrationNotice[];
   }
 
-  // How much the History page keeps (config/retention.uc): the newest
+  // How much the History page keeps (config/retention): the newest
   // history records and the snapshot store, of which manual snapshots may
   // take manual_snapshot_limit places.
   export interface HistoryRetention {
@@ -243,7 +243,7 @@ export namespace Prokop {
     retention?: HistoryRetention;
   }
 
-  // config/snapshots.uc retention: the limits were stored and the journal
+  // config/snapshots retention: the limits were stored and the journal
   // and the snapshot store shrank to them.
   export interface RetentionResult {
     status: 'saved' | 'failed' | 'busy';
@@ -254,7 +254,7 @@ export namespace Prokop {
     removed_events?: number;
   }
 
-  // config/snapshots.uc clear: automatic snapshots that nothing protects
+  // config/snapshots clear: automatic snapshots that nothing protects
   // went; kept: protected automatic ones; manual: manual ones (never
   // removed).
   export interface SnapshotClearResult {
@@ -265,13 +265,13 @@ export namespace Prokop {
     manual?: number;
   }
 
-  // diagnostics/health.uc clear.
+  // diagnostics/health clear.
   export interface HistoryClearResult {
     status: 'cleared' | 'failed' | 'busy';
     reason?: string;
     removed?: number;
   }
-  // autotune/manager.uc: policy, targets and cached results. Strategy
+  // autotune/manager: policy, targets and cached results. Strategy
   // identities are catalog candidate ids, never raw strategies.
   export type AutotuneMode = 'off' | 'recommend' | 'auto';
 
@@ -309,7 +309,7 @@ export namespace Prokop {
     leading?: string | null;
     host?: string | null;
     group?: string | null;
-    // What the diagnosis found (autotune/blocktype.uc): ip_block, sni_block,
+    // What the diagnosis found (autotune/blocktype): ip_block, sni_block,
     // tls_block, tls12_only, tls13_only, transfer_cut, cert_mismatch,
     // clock_problem, dns_spoof, unclear or none.
     block?: { type: string } | null;
@@ -320,7 +320,7 @@ export namespace Prokop {
     candidates: AutotuneCandidateSummary[];
   }
 
-  // Whether the router clock is trustworthy (core/clock.uc).
+  // Whether the router clock is trustworthy (core/clock).
   export interface AutotuneClock {
     state: 'synced' | 'unsynced' | 'unknown';
     source: string;
@@ -329,7 +329,7 @@ export namespace Prokop {
     reason: string;
   }
 
-  // A rule-list target (autotune/lists.uc): the domains measured this time
+  // A rule-list target (autotune/lists): the domains measured this time
   // and why none could be taken.
   export interface AutotuneListView {
     tag: string;
@@ -410,7 +410,7 @@ export namespace Prokop {
     observation?: AutotuneObservationResult | null;
   }
 
-  // autotune/manager.uc observation_finish.
+  // autotune/manager observation_finish.
   export interface AutotuneObservationResult {
     status: string;
     reason: string | null;
@@ -423,7 +423,7 @@ export namespace Prokop {
     finished_at?: number;
   }
 
-  // The automatic apply under observation (autotune/manager.uc).
+  // The automatic apply under observation (autotune/manager).
   export interface AutotuneObservation {
     status: string;
     group: string;
@@ -434,7 +434,7 @@ export namespace Prokop {
     failures_in_row: number;
     next_check_at?: number;
     // "passed": the checks passed; it ends once the configuration is the
-    // last known working one (autotune/apply.uc confirm).
+    // last known working one (autotune/apply confirm).
     verdict?: 'passed';
     checks?: {
       at: number;
@@ -495,7 +495,7 @@ export namespace Prokop {
     group?: string;
     candidate?: string;
     // A running check: its targets in order and the phase of the one
-    // measured now (autotune/manager.uc, autotune/isolation.uc progress).
+    // measured now (autotune/manager, autotune/isolation progress).
     progress?: AutotuneRunProgress;
     tune?: AutotuneTuneProgress | null;
   }
@@ -666,7 +666,7 @@ export namespace Prokop {
       | 'failed'
       | 'deleted'
       | 'busy'
-      // config/snapshots.uc: a concurrent change, nothing to restore, and
+      // config/snapshots: a concurrent change, nothing to restore, and
       // the last-known-good confirmation.
       | 'stale'
       | 'no_change'
@@ -905,7 +905,7 @@ export namespace Prokop {
   }
 
   // What the generator tells about a subscription source
-  // (singbox/generator.uc push_subscription_notice): counts only.
+  // (singbox/generator push_subscription_notice): counts only.
   export interface SubscriptionNotice {
     kind: 'node_limit' | 'large_source' | 'placeholders' | 'certificate_pin';
     sourceIndex?: number;
@@ -1122,7 +1122,7 @@ export namespace Prokop {
     rules_other_mark_exist: 0 | 1;
   }
 
-  // diagnostics/environment.uc check: read-only environment rows.
+  // diagnostics/environment check: read-only environment rows.
   export type EnvironmentRowState =
     | 'ok'
     | 'warning'
@@ -1200,7 +1200,7 @@ export namespace Prokop {
     countries?: Record<string, string>;
     descriptions?: Record<string, string>;
     // Tags of the nodes that run without certificate verification
-    // (tls.insecure from their link); singbox/subscription.uc.
+    // (tls.insecure from their link); singbox/subscription.
     insecure?: Record<string, boolean>;
   }
 
@@ -1274,7 +1274,7 @@ export namespace Prokop {
     updated_at?: number | null;
     exit_code?: number | null;
     job_id?: string;
-    // Why a finished job did not succeed (service/ui.uc, UC-119).
+    // Why a finished job did not succeed (service/ui, UC-119).
     reason?: string;
   }
 
@@ -1282,7 +1282,7 @@ export namespace Prokop {
     kind: 'service';
     action: ServiceAction;
     source?: string;
-    // A reload that did not run (service/ui.uc): init.d only queued it
+    // A reload that did not run (service/ui): init.d only queued it
     // behind another operation, or skipped it because Prokop is stopped.
     outcome?: 'queued' | 'stopped';
   }
@@ -1355,12 +1355,12 @@ export namespace Prokop {
     started_at?: number;
     updated_at?: number | null;
     exit_code?: number | null;
-    // Why the action did not succeed (components/action.uc, UC-119).
+    // Why the action did not succeed (components/action, UC-119).
     reason?: string;
     // A fresh TorrServer took the recommended settings (1) or not (0);
     // absent when the action did not apply them (TS-11).
     settings_applied?: 0 | 1;
-    // What the worker reported doing (components/progress.uc).
+    // What the worker reported doing (components/progress).
     progress?: ComponentActionProgress | null;
     // The router's clock when it answered (seconds).
     now?: number;

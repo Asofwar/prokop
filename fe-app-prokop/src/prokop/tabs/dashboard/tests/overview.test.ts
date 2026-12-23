@@ -666,7 +666,7 @@ describe('overview recovery and last event', () => {
   });
 });
 
-// Every recovery state the backend reports (diagnostics/health.uc): the
+// Every recovery state the backend reports (diagnostics/health): the
 // Recovery card and the warning never read "No recovery needed" or
 // "healthy" while something is left, and name the step that ends it
 // (UC-019, UC-021, UC-066).

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The nft candidate batch and the guard batches live in tmpfs. When it is
-# full, ucode's write() and close() still report success while the data is
+# full, Rust's write() and close() still report success while the data is
 # lost (stdio writes on close and that error is dropped). A candidate cut at
 # a line boundary passes `nft -c` and would replace the live table without
 # the lost rules or set elements, and an empty guard batch "installs" no
@@ -15,7 +15,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LIB="$ROOT/prokop/files/usr/lib"
+LIB="$ROOT/rust/src/router"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
@@ -48,7 +48,7 @@ mkdir -p "$FULL"
 mount -t tmpfs -o size=16k tmpfs "$FULL"
 trap 'umount "$FULL" 2>/dev/null || true' EXIT
 export PATH="$WORK/bin:$PATH" NFT_LOG="$WORK/nft.log"
-nft_uc() { ucode -L "$LIB" "$LIB/nft/apply.uc" "$@"; }
+nft_uc() { "$PROKOP_RUST_CORE" router-v1 nft/apply "$LIB" "$@"; }
 # fill: take every free block of the tmpfs.
 fill() { head -c 65536 /dev/zero >"$FULL/fill.$1" 2>/dev/null || true; }
 
@@ -108,7 +108,7 @@ if PROKOP_NFT_SUBNET_CACHE_DIR="$FULL/cache" PROKOP_NFT_BATCH_FILE="$batch" nft_
   "$WORK/fixture.json" all "$WORK/rules.json" "Rule set test" ProkopTable s4 p4 "$FULL/u" "$FULL/s" 5000 s6 p6; then
   fail "a rule set whose extracted subnets were lost was reported as prepared: $(grep -c 'add element' "$batch") elements"
 fi
-if ucode -L "$LIB" "$LIB/routing/rulesets.uc" extract-ip-cidr-nft "$WORK/rules.json" "$FULL/u" "$FULL/s"; then
+if "$PROKOP_RUST_CORE" router-v1 routing/rulesets "$LIB" extract-ip-cidr-nft "$WORK/rules.json" "$FULL/u" "$FULL/s"; then
   fail "an extraction lost on a full tmpfs was reported as written ($(stat -c %s "$FULL/u") bytes)"
 fi
 # A domain/IP list is split into its domains and subnets the same way.
@@ -121,7 +121,7 @@ fi
 mkdir -p "$FULL/tmp"
 : >"$NFT_LOG"
 if TMPDIR="$FULL/tmp" NFT_KS_CHAIN=1 PROKOP_RUNTIME_STATE_DIR="$WORK/run" KILLSWITCH_STATE_DIR="$WORK/ks" \
-  ucode -L "$LIB" "$LIB/killswitch/runtime.uc" dns-redirect on; then
+  "$PROKOP_RUST_CORE" router-v1 killswitch/runtime "$LIB" dns-redirect on; then
   fail "a kill-switch DNS batch lost on a full tmpfs was reported as applied"
 fi
 ! grep -q -- '^-f ' "$NFT_LOG" || fail "an empty kill-switch DNS batch reached nft: $(cat "$NFT_LOG")"
@@ -131,7 +131,7 @@ SH
 # full tmpfs does, and write() and close() report success the same way.
 : >"$WORK/nft.log"
 if PATH="$WORK/bin:$PATH" NFT_LOG="$WORK/nft.log" PROKOP_NFT_BATCH_FILE=/dev/full \
-  ucode -L "$LIB" "$LIB/nft/apply.uc" nft-add-file-chunks-to-set "$WORK/subnets.txt" ProkopTable prokop_subnets ips '' 5000; then
+  "$PROKOP_RUST_CORE" router-v1 nft/apply "$LIB" nft-add-file-chunks-to-set "$WORK/subnets.txt" ProkopTable prokop_subnets ips '' 5000; then
   fail "appends lost on /dev/full were reported as prepared"
 fi
 

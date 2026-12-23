@@ -188,7 +188,7 @@ manager policy-set interval 6h >/dev/null
 cp "$WORK/state.before-applying" "$PROKOP_AUTOTUNE_STATE_FILE"
 
 # ---- a target edited during the run keeps the edit -------------------------
-printf '%s\n' "PROKOP_LIB='$LIB' ucode -L '$LIB' '$LIB/autotune/manager.uc' target-set ytimg img.youtube.com >/dev/null" >"$WORK/tune/www.youtube.com.hook"
+printf '%s\n' "PROKOP_LIB='$LIB' '$PROKOP_RUST_CORE' router-v1 autotune/manager '$LIB' target-set ytimg img.youtube.com >/dev/null" >"$WORK/tune/www.youtube.com.hook"
 manager run youtube >"$WORK/edited.json"
 [ "$(json_get "$PROKOP_AUTOTUNE_STATE_FILE" targets.ytimg)" = 'null' ] || fail "a result for the old host must not be stored: $(json_get "$PROKOP_AUTOTUNE_STATE_FILE" targets.ytimg)"
 [ "$(json_get "$PROKOP_AUTOTUNE_STATE_FILE" targets.yt.selected)" = '"fake"' ] || fail "other results are stored"
@@ -213,7 +213,7 @@ manager target-set dc discord.com >/dev/null
 
 # ---- interruption: the current target finishes, the run stops -------------
 reset_calls
-STUB_TUNE_SLEEP=1 ucode -L "$LIB" "$LIB/autotune/manager.uc" run all >"$WORK/interrupted.json" &
+STUB_TUNE_SLEEP=1 "$PROKOP_RUST_CORE" router-v1 autotune/manager "$LIB" run all >"$WORK/interrupted.json" &
 run_pid=$!
 for _ in $(seq 50); do [ -s "$WORK/tune/calls.log" ] && break; sleep 0.1; done
 kill -TERM "$run_pid"
