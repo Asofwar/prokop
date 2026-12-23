@@ -284,7 +284,7 @@ for ext in ipk apk; do
         local file=$1 tag=$2
         jq -nc --arg t "$tag" --arg name "${file##*/}" --arg sha "$(digest "$file")" \
             --argjson size "$(wc -c <"$file")" \
-            '{tag_name:$t,prerelease:true,html_url:("https://github.com/Asofwar/prokop/releases/tag/"+$t),
+            '{tag_name:$t,prerelease:($t|contains("-")),html_url:("https://github.com/Asofwar/prokop/releases/tag/"+$t),
               assets:[{name:$name,sha256:$sha,size:$size,browser_download_url:("/releases/"+$t+"/"+$name)}]}'
     }
     reset_case
@@ -299,7 +299,12 @@ for ext in ipk apk; do
         PROKOP_VERSION="$current" "$core" cli prokop_releases >versions
         jq -e --arg rc "$current" '.success and .releases == [{version:$rc,channel:"rc"}]' versions >/dev/null
     fi
-    reject env PROKOP_VERSION=3.0.0 "$core" cli prokop_releases
+    if [[ $current == *-* ]]; then
+        reject env PROKOP_VERSION=3.0.0 "$core" cli prokop_releases
+    else
+        PROKOP_VERSION="$current" "$core" cli prokop_releases >versions
+        jq -e --arg stable "$current" '.success and .releases == [{version:$stable,channel:"stable"}]' versions >/dev/null
+    fi
     reject env PROKOP_VERSION="$previous" "$core" cli component_action prokop install 2.37.0
     assert_set "$previous"
     PROKOP_VERSION="$previous" "$core" cli component_action prokop install "$current" >result || { cat result; exit 1; }
