@@ -50,6 +50,7 @@ Available commands:
     get_ui_capabilities     Get lightweight UI capabilities in JSON format
     get_ui_state            Get lightweight UI service/action state in JSON format
     get_health_status       Get sanitized service and recovery health in JSON format
+    health_repair ACTION    Recheck and repair sing_box or dns_monitor, or dns_config with explicit confirm
     route_probe <host> [source]   Observe HTTPS and QUIC from this router
     node_probe_multi <rule> <node>   Check observation URLs
     scenario <action> [name] [json]   Manage named rule scenarios

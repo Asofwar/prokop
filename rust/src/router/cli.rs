@@ -61,7 +61,7 @@ mod tests {
         for &(name, module, ..) in COMMANDS {
             assert!(names.insert(name) && supported(module), "{name}: {module}");
         }
-        assert_eq!(names.len(), 124);
+        assert_eq!(names.len(), 125);
     }
     #[test]
     fn removal_contract() {
@@ -78,7 +78,7 @@ service_action_status latency_test_status component_action_status subscription_u
 component_update_check_cache prokop_releases autotune_status autotune_target autotune_groups
 autotune_list_domains autotune_run_status validate_nfqws_strategy_json
 validate_nfqws2_strategy_json validate_byedpi_strategy_json notify_status";
-        let refused="profile_save profile_activate profile_remove smart_detect_run
+        let refused="health_repair profile_save profile_activate profile_remove smart_detect_run
 route_probe scenario node_probe_multi node_probe_check node_probe_lease node_probe_release
 start main restart reload enable dns_failover_apply
 list_update list_update_if_due list_update_async subscription_update subscription_update_async subscription_update_if_due

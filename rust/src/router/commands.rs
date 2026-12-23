@@ -50,6 +50,7 @@ pub(super) const COMMANDS: &[(&str, &str, &str, usize, bool)] = &[
     ("get_ui_capabilities", "service/ui", "get-ui-capabilities", 0, true),
     ("get_ui_state", "service/ui", "get-ui-state", 0, true),
     ("get_health_status", "diagnostics/health", "get", 0, true),
+    ("health_repair", "diagnostics/health", "repair", 2, false),
     ("get_history", "diagnostics/health", "history", 0, true),
     ("route_probe", "diagnostics/route_trace", "probe", 2, false),
     ("node_probe_multi", "singbox/node_probe", "multi", 2, false),

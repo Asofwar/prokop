@@ -810,6 +810,28 @@ function createSettingsContent(sections, capabilities) {
 
   o = sections.service.option(
     form.Flag,
+    "self_heal_sing_box",
+    _("Self-Heal: start a stopped sing-box"),
+    _(
+      "Only when Prokop should be running and no sing-box process exists. Check the configuration before starting. External timeouts never trigger this action.",
+    ),
+  );
+  o.default = "0";
+  o.rmempty = true;
+
+  o = sections.service.option(
+    form.Flag,
+    "self_heal_dns_monitor",
+    _("Self-Heal: resume DNS monitoring"),
+    _(
+      "Resume a missing monitor without changing the active DNS server. Each automatic action is limited to three attempts per hour. See Diagnostics for results.",
+    ),
+  );
+  o.default = "0";
+  o.rmempty = true;
+
+  o = sections.service.option(
+    form.Flag,
     "enable_yacd",
     _("Enable YACD"),
     `<a href="${main.getClashUIUrl()}" target="_blank">${main.getClashUIUrl()}</a>`,

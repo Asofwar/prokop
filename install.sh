@@ -3,7 +3,7 @@
 # SHA-256 of each standalone installer. Rust owns all installation decisions.
 set -eu
 umask 077
-version=3.0.1
+version=3.0.2
 repo=${PROKOP_RELEASE_REPO:-Asofwar/prokop}
 case "$repo" in */*/*|/*|*/|*..*|*[!a-zA-Z0-9/_-]*) echo "Invalid repository" >&2; exit 2 ;; esac
 base="https://github.com/$repo/releases/download/$version"

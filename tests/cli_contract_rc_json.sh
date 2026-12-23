@@ -117,6 +117,7 @@ get_system_info                | json          | covered: diagnostics_status
 get_ui_capabilities            | json          | run
 get_ui_state                   | json          | run
 get_health_status              | json          | covered: acl_boundary, health tests
+health_repair                  | json          | covered: self_heal
 get_history                    | json          | run
 route_trace                    | json-error    | run: {error: invalid_input} rc 1; covered: route_trace
 device_traffic                 | json          | run; covered: device_traffic

@@ -55,6 +55,7 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     let mut orphaned = 0;
     let mut next = 0;
     let mut checked = 0;
+    let mut repair: Option<std::process::Child> = None;
     // When launched through the compatibility entry point, exit with it.
     let pid = std::process::id().to_string();
     let parent = process::stat_field(&pid, 1);
@@ -80,8 +81,26 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
             continue;
         }
         orphaned = 0;
-        if index % 15 == 0 && read("/etc/config/prokop").contains("scenario_active") {
-            config::scenarios::expire(router);
+        if index % 15 == 0 {
+            let config = read(config_file());
+            if config.contains("scenario_active") {
+                config::scenarios::expire(router);
+            }
+            if repair
+                .as_mut()
+                .is_some_and(|c| !matches!(c.try_wait(), Ok(None)))
+            {
+                repair = None;
+            }
+            if repair.is_none() && config.contains("self_heal_") && diagnostics::heal::due(router) {
+                repair = router
+                    .module("diagnostics/health", &["auto"])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .ok();
+            }
         }
         if index % expiry == 0 && exists(&traffic) {
             router.check("diagnostics/traffic", &["expire"]);

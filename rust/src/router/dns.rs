@@ -447,6 +447,43 @@ impl Dns {
     }
 }
 
+// Use the same exact forwarder and completeness predicates for observation,
+// preconditions and post-checks. A /domain/address entry is not ours.
+pub(super) fn forwarding_state(router: &Router) -> Result<(bool, bool, bool)> {
+    let mut dns = Dns::new(router)?;
+    let configured = dns.forwarded()?;
+    Ok((
+        configured,
+        configured && dns.complete()?,
+        dns.disabled()? || compat::owns_dns(),
+    ))
+}
+
+// The manual repair can only correct a forwarder we already own. In
+// particular it cannot adopt another DNS service or change kill-switch state.
+pub(super) fn repair_forwarder(router: &Router) -> Result<bool> {
+    let mut dns = Dns::new(router)?;
+    dns.edit = dns.db.open("dhcp", &dns.file);
+    require(
+        dns.edit && dns.forwarded()? && !dns.complete()? && !dns.disabled()? && !compat::owns_dns(),
+    )?;
+    dns.configure()?;
+    require(!stop_requested() && !uci::pending("dhcp", "PROKOP_DHCP_SAVEDIR"))?;
+    let restart = || quiet(&env_or("DNSMASQ_INIT", "/etc/init.d/dnsmasq"), &["restart"]);
+    let verified = dns.db.save_verified(|| {
+        restart()
+            && !stop_requested()
+            && Dns::new(router)
+                .and_then(|mut now| now.complete())
+                .unwrap_or(false)
+            && quiet("pidof", &["dnsmasq"])
+    })?;
+    if !verified {
+        require(restart())?;
+    }
+    Ok(verified)
+}
+
 pub(super) fn switch_status(router: &Router) -> Value {
     Dns::new(router)
         .and_then(|mut dns| dns.status())

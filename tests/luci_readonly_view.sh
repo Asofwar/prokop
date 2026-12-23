@@ -28,7 +28,9 @@ function load(file, modules) {
     values.push(modules[name]);
   }
   return new Function(...names, '_', 'E', 'window', 'CustomEvent', source)(
-    ...values, value => value, (tag, attrs, children) => ({ tag, attrs, children }),
+    ...values, value => value, (tag, attrs, children) => ({ tag, attrs, children,
+      insertBefore(node) { this.extra = node; },
+    }),
     { dispatchEvent() {}, setTimeout() {} }, class {});
 }
 
@@ -61,6 +63,7 @@ function stubs(canReadUci, calls, { stale = false } = {}) {
   return {
     view: { extend: value => value }, baseclass, uci, main, shell,
     fs: { exec() { assert.fail("No probe should run when rendering the page"); } },
+    recovery: { render(readonly) { calls.push(`recovery:${readonly}`); return {}; } },
     localDevices: { loadLocalDeviceChoices() {} },
     devicesView: { renderDevicesPanel() {} },
   };
@@ -79,7 +82,8 @@ function stubs(canReadUci, calls, { stale = false } = {}) {
       const calls = [];
       const page = load(file, stubs(false, calls, { stale }));
       assert.equal(await page.load(), true, `${file}: read-only session not detected`);
-      const rendered = page.render();
+      const rendered = page.render(true);
+      if (tab === 'DiagnosticTab') assert(calls.includes('recovery:true'));
       assert.equal(rendered.children[1], tab, `${file}: page content not rendered`);
       if (!stale) {
         assert.equal(calls.filter(call => call === 'readonly:true').length, 1,
@@ -95,6 +99,7 @@ function stubs(canReadUci, calls, { stale = false } = {}) {
     const page = load(file, stubs(true, calls));
     assert.equal(await page.load(), false, `${file}: administrator detected as read-only`);
     page.render();
+    if (tab === 'DiagnosticTab') assert(calls.includes('recovery:true'), 'Missing access defaults to read-only');
     assert(!calls.some(call => call.startsWith('readonly:')), `${file}: administrator switched to read-only`);
     assert(calls.includes(`init:${tab}`), `${file}: controller not initialised`);
   }

@@ -254,7 +254,12 @@ pub(super) fn worker(mut router: &Router) -> u8 {
                 || (state.level() > 0 && time >= state.recovery)
                 || (g.faster && time >= state.fastest)
             {
+                let previous = state.selected_at;
+                let active = state.active.is_some();
                 state.tick(g, &mut router, time);
+                if active && state.selected_at != previous {
+                    diagnostics::Controller::Priority.record(state.choice);
+                }
                 changed = true
             }
         }

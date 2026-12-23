@@ -61,6 +61,31 @@ impl Edit {
         if data == self.before {
             return Ok(true);
         }
+        self.publish(&data, conflict)
+    }
+
+    /// Retain the exact pre-edit bytes in RAM. Only undo our own committed
+    /// version, even if another UCI writer takes over during verification.
+    pub fn verified(mut self, verify: impl FnOnce() -> bool) -> io::Result<bool> {
+        let Data::Uci(pkg) = &mut self.data else {
+            return Err(io::Error::other("requires a file edit"));
+        };
+        if self.failed || !self.changed {
+            return Err(io::Error::other("incomplete UCI edit"));
+        }
+        let after = pkg
+            .export()
+            .ok_or_else(|| io::Error::other("libuci export failed"))?;
+        self.publish(&after, &mut false)?;
+        if verify() {
+            return Ok(true);
+        }
+        let backup = std::mem::replace(&mut self.before, after);
+        self.publish(&backup, &mut false)?;
+        Ok(false)
+    }
+
+    fn publish(&self, data: &[u8], conflict: &mut bool) -> io::Result<bool> {
         let tmp = self.file.with_file_name(format!(".prokop-uci-{}", stamp()));
         // Keep the descriptor (and its flock) alive through the rename.
         let mut held = None;
@@ -69,7 +94,7 @@ impl Edit {
         } else {
             fs::metadata(&self.file)?.mode() & 0o777
         };
-        let result = publish_checked(&self.file, &tmp, &data, mode, false, || {
+        let result = publish_checked(&self.file, &tmp, data, mode, false, || {
             fs::File::open(&tmp)?.sync_all()?;
             let lock = fs::File::open(&self.file)?;
             lock.lock()?;

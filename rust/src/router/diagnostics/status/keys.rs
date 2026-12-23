@@ -117,6 +117,8 @@ pub(super) const SAFE: &[&str] = &[
     "rule",
     "secondary_rule_sets",
     "section",
+    "self_heal_dns_monitor",
+    "self_heal_sing_box",
     "show_dashboard_metadata",
     "shutdown_correctly",
     "sing_box_unprivileged",

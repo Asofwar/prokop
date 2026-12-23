@@ -261,6 +261,13 @@ impl Cursor {
     pub fn changed(&self) -> bool {
         self.edit.as_ref().is_some_and(|e| e.changed)
     }
+    pub fn save_verified(&mut self, verify: impl FnOnce() -> bool) -> Result<bool> {
+        let edit = self.edit.take().ok_or_else(failed)?;
+        let name = edit.name.clone();
+        let result = edit.verified(verify);
+        self.refresh(&name);
+        Ok(result?)
+    }
     pub fn save(&mut self) -> bool {
         self.finish(None)
     }

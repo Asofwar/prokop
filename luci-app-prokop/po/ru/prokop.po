@@ -575,6 +575,12 @@ msgstr "Восстанавливается прерванное обновлен
 msgid "An IP address needs no DNS"
 msgstr "Для IP-адреса DNS не нужен"
 
+msgid "An operation is in progress. Wait for it to finish."
+msgstr "Идёт операция. Дождитесь завершения."
+
+msgid "An update or maintenance operation is in progress. Wait for it to finish."
+msgstr "Идёт обновление или обслуживание. Дождитесь завершения."
+
 msgid "and %d more"
 msgstr "и ещё %d"
 
@@ -661,6 +667,9 @@ msgstr "Применить %s?"
 
 msgid "Apply did not finish: configuration edited"
 msgstr "Применение не завершено: конфигурацию изменили"
+
+msgid "Apply or discard pending DHCP changes first."
+msgstr "Сначала примените или отмените несохранённые изменения DHCP."
 
 msgid "Apply pending changes or wait for tuning to finish."
 msgstr "Примените отложенные изменения или дождитесь завершения настройки."
@@ -1142,11 +1151,20 @@ msgstr "интервал проверки: %s"
 msgid "Check now"
 msgstr "Проверить сейчас"
 
+msgid "Check passed"
+msgstr "Проверка пройдена"
+
+msgid "Check sing-box first."
+msgstr "Сначала проверьте sing-box."
+
 msgid "Check started. Targets are measured in isolation; production traffic is not changed."
 msgstr "Проверка запущена. Цели измеряются изолированно, рабочий трафик не меняется."
 
 msgid "Check targets"
 msgstr "Проверить адреса"
+
+msgid "Check the configuration and start sing-box. New connections may be interrupted during startup."
+msgstr "Проверить конфигурацию и запустить sing-box. При запуске возможен обрыв новых соединений."
 
 msgid "Check the DNS server addresses in Settings or choose another server."
 msgstr "Проверьте адреса DNS-серверов в «Настройках» или выберите другой сервер."
@@ -1379,6 +1397,9 @@ msgstr "Профили конфигурации"
 msgid "Configuration reload"
 msgstr "Перезагрузка конфигурации"
 
+msgid "Configuration restore is in progress. Wait for it to finish."
+msgstr "Идёт восстановление конфигурации. Дождитесь завершения."
+
 msgid "Configuration restored and reloaded"
 msgstr "Конфигурация восстановлена и применена"
 
@@ -1402,6 +1423,9 @@ msgstr "Настройте User-Agent в настройках элемента"
 
 msgid "configured source"
 msgstr "заданный источник"
+
+msgid "Confirm the DNS change first."
+msgstr "Сначала подтвердите изменение DNS."
 
 msgid "Confirm version change"
 msgstr "Подтвердите смену версии"
@@ -1564,6 +1588,9 @@ msgstr "Не удалось запустить проверку"
 
 msgid "Could not start the lists update"
 msgstr "Не удалось запустить обновление списков"
+
+msgid "Could not verify the repair. Check the configuration and logs before retrying."
+msgstr "Исправление не подтверждено. Перед повтором проверьте настройки и журнал."
 
 msgid "could not write {file}"
 msgstr "не удалось записать {file}"
@@ -1808,6 +1835,12 @@ msgstr "Для проверки DNS укажите доменное имя"
 msgid "DNS checks"
 msgstr "Проверки DNS"
 
+msgid "DNS forwarding"
+msgstr "Перенаправление DNS"
+
+msgid "DNS monitoring"
+msgstr "Мониторинг DNS"
+
 msgid "DNS name did not resolve"
 msgstr "DNS не разрешил имя"
 
@@ -1858,6 +1891,9 @@ msgstr "DNS-сервер, который будет использовать р�
 
 msgid "DNS Servers"
 msgstr "DNS-серверы"
+
+msgid "DNS settings differ from the managed configuration."
+msgstr "Настройки DNS отличаются от заданных Prokop."
 
 msgid "DNS Strategy"
 msgstr "Стратегия DNS"
@@ -2522,6 +2558,9 @@ msgstr "Включено аппаратное ускорение: установ
 msgid "has no effect"
 msgstr "ни на что не влияет"
 
+msgid "Health data unavailable. Refresh to check again."
+msgstr "Данные диагностики недоступны. Обновите сведения для повторной проверки."
+
 msgid "Health state unavailable"
 msgstr "Состояние работоспособности недоступно"
 
@@ -2578,6 +2617,9 @@ msgstr "История: от %d до %d записей. Снимки: от %d д
 
 msgid "Host"
 msgstr "Хост"
+
+msgid "Hourly attempt limit reached."
+msgstr "Достигнут часовой лимит попыток."
 
 msgid "Hourly limit reached"
 msgstr "Достигнут лимит переключений в час"
@@ -2891,6 +2933,9 @@ msgstr "Неверный URL Shadowsocks: не должен содержать �
 msgid "Invalid Shadowsocks URL: must start with ss://"
 msgstr "Неверный URL Shadowsocks: должен начинаться с ss://"
 
+msgid "Invalid sing-box configuration. Check the configuration and logs."
+msgstr "Конфигурация sing-box не прошла проверку. Проверьте настройки и журнал."
+
 msgid "Invalid SOCKS URL: invalid host and port"
 msgstr "Некорректный SOCKS URL: некорректные хост и порт"
 
@@ -3173,6 +3218,9 @@ msgstr "Большой файл сайта"
 msgid "Last activity"
 msgstr "Последняя активность"
 
+msgid "Last attempt"
+msgstr "Последняя попытка"
+
 msgid "Last change"
 msgstr "Последнее изменение"
 
@@ -3214,6 +3262,9 @@ msgstr "Последняя перезагрузка: %s"
 
 msgid "Last successful update: %s"
 msgstr "Последнее успешное обновление: %s"
+
+msgid "Last switch"
+msgstr "Последнее переключение"
 
 msgid "Last update"
 msgstr "Последнее обновление"
@@ -3518,6 +3569,9 @@ msgstr "Новый сценарий"
 msgid "New version %s is available for %s"
 msgstr "Доступна новая версия %s для %s"
 
+msgid "Next attempt after"
+msgstr "Следующая попытка возможна после"
+
 msgid "Next scheduled check"
 msgstr "Следующая плановая проверка"
 
@@ -3640,6 +3694,9 @@ msgstr "Команда ip не найдена в PATH; Prokop используе
 
 msgid "no longer supported: the configuration cannot be applied while the rule is enabled"
 msgstr "больше не поддерживается: пока правило включено, конфигурацию применить не удастся"
+
+msgid "No matching DNS pool to monitor."
+msgstr "Нет подходящей группы DNS для мониторинга."
 
 msgid "No measurements yet."
 msgstr "Измерений пока нет."
@@ -3872,6 +3929,9 @@ msgstr "Наблюдение после изменения"
 msgid "observation after a change %s"
 msgstr "наблюдение после изменения: %s"
 
+msgid "Observation only. Enable individual Self-Heal actions in Settings under Service."
+msgstr "Режим наблюдения. Выбрать автоматические действия можно в разделе «Настройки → Служебные»."
+
 msgid "Observation passed"
 msgstr "Наблюдение пройдено"
 
@@ -3964,6 +4024,9 @@ msgstr "Проходит только TLS 1.2"
 
 msgid "Only TLS 1.3 gets through"
 msgstr "Проходит только TLS 1.3"
+
+msgid "Only when Prokop should be running and no sing-box process exists. Check the configuration before starting. External timeouts never trigger this action."
+msgstr "Prokop проверит конфигурацию и запустит sing-box, только если служба должна работать, а процесс отсутствует. Тайм-ауты внешних запросов запуск не вызывают."
 
 msgid "Only: %d"
 msgstr "Только: %d"
@@ -4066,6 +4129,9 @@ msgstr "Результат неизвестен"
 
 msgid "Output Network Interface"
 msgstr "Выходной сетевой интерфейс"
+
+msgid "Outside Prokop control. Check the service settings."
+msgstr "Prokop не управляет этой настройкой. Проверьте параметры службы."
 
 msgid "Overview"
 msgstr "Обзор"
@@ -4253,6 +4319,9 @@ msgstr "пробы: %d из %d"
 msgid "procd's jail (ujail): TorrServer sees only its program, its data, its disk cache and what it needs to resolve names and check certificates. A disk cache folder changed in TorrServer is seen after TorrServer restarts. If the jail cannot be set up, TorrServer does not start"
 msgstr "Изоляция procd (ujail): TorrServer видит только свою программу, свои данные, кэш на диске и то, что нужно для DNS и проверки сертификатов. Новую папку кэша, заданную в TorrServer, он увидит после перезапуска. Если изоляцию не удаётся настроить, TorrServer не запускается"
 
+msgid "Process missing"
+msgstr "Процесс не запущен"
+
 msgid "Profile"
 msgstr "Профиль"
 
@@ -4300,6 +4369,9 @@ msgstr "Prokop занят другой операцией: изменение п
 
 msgid "Prokop is busy with another service action, so the change is not applied yet; apply it again when that action finishes."
 msgstr "Prokop занят другим действием со службой, поэтому изменение ещё не применено; примените его снова, когда это действие завершится."
+
+msgid "Prokop is inactive. Check its status on Overview."
+msgstr "Prokop не запущен. Проверьте состояние на странице обзора."
 
 msgid "Prokop is running"
 msgstr "Prokop работает"
@@ -4405,6 +4477,9 @@ msgstr "Prokop не остановлен: на роутере работает �
 
 msgid "Prokop was removed, but this is still in place: %s. See the removal log in /tmp/prokop-uninstall.*/output.log."
 msgstr "Prokop удалён, но осталось: %s. Подробности в журнале /tmp/prokop-uninstall.*/output.log."
+
+msgid "Prokop was stopped manually. Start it from Overview when needed."
+msgstr "Prokop остановлен вручную. При необходимости запустите его на странице обзора."
 
 msgid "Prokop will change the strategy of existing DPI rules by itself, only after several confirmations in a row, with a production check and automatic rollback."
 msgstr "Prokop будет сам менять стратегию существующих DPI-правил — только после нескольких подтверждений подряд, с проверкой в рабочем режиме и автоматическим откатом."
@@ -4517,6 +4592,9 @@ msgstr "Причина"
 msgid "Received"
 msgstr "Получено"
 
+msgid "Recent repairs and switches in RAM"
+msgstr "Исправления и переключения в памяти роутера"
+
 msgid "Recommendation confirmed"
 msgstr "Рекомендация подтверждена"
 
@@ -4549,6 +4627,9 @@ msgstr "Состояние восстановления недоступно"
 
 msgid "Refill"
 msgstr "Сброс"
+
+msgid "Refresh"
+msgstr "Обновить"
 
 msgid "Refresh health"
 msgstr "Обновить состояние узлов"
@@ -4621,6 +4702,12 @@ msgstr "Удаление Prokop…"
 
 msgid "Removing user settings…"
 msgstr "Удаление пользовательских настроек…"
+
+msgid "Repair"
+msgstr "Исправить"
+
+msgid "Repair result unavailable. Check the current status before retrying."
+msgstr "Результат исправления недоступен. Перед повтором проверьте текущее состояние."
 
 msgid "Repeat the check in two minutes to confirm."
 msgstr "Для подтверждения повторите проверку через две минуты."
@@ -4700,11 +4787,17 @@ msgstr "Восстановление не завершено: конфигура
 msgid "Restore did not finish: the service was busy and only queued the reload. The DPI guard stays active; restore again when the service is idle."
 msgstr "Восстановление не завершено: служба была занята и лишь поставила перезагрузку в очередь. Защита DPI остаётся активной; повторите восстановление, когда служба освободится."
 
+msgid "Restore DNS settings and restart dnsmasq? Prokop keeps a backup in RAM and rolls back on failure if nobody else edited the file. DNS may be briefly unavailable."
+msgstr "Восстановить настройки DNS и перезапустить dnsmasq? Prokop сохранит копию в памяти и при сбое вернёт её, если за это время файл не изменился. DNS может ненадолго стать недоступен."
+
 msgid "Restore failed; check the recovery state before retrying"
 msgstr "Восстановление не удалось; проверьте состояние восстановления перед повтором"
 
 msgid "Restore failed; previous configuration and runtime recovered"
 msgstr "Восстановление не удалось; прежняя конфигурация и работающий сервис возвращены"
+
+msgid "Restore managed settings and restart dnsmasq. DNS requests may briefly fail."
+msgstr "Вернуть настройки Prokop и перезапустить dnsmasq. Возможен краткий перерыв в работе DNS."
 
 msgid "Restore normal mode"
 msgstr "Вернуть обычный режим"
@@ -4772,6 +4865,12 @@ msgstr "Восстановление предыдущей конфигураци
 msgid "Result"
 msgstr "Результат"
 
+msgid "Resume a missing monitor without changing the active DNS server. Each automatic action is limited to three attempts per hour. See Diagnostics for results."
+msgstr "Запуск отсутствующего процесса мониторинга с сохранением текущего DNS-сервера. Для каждого действия доступно три попытки в час. Результаты видны в диагностике."
+
+msgid "Resume checks without resetting the active DNS server. Normal failover may then switch DNS."
+msgstr "Возобновить проверки с текущим DNS-сервером. После этого штатная автоматика может переключить DNS."
+
 msgid "Resume updates"
 msgstr "Продолжить обновление"
 
@@ -4798,6 +4897,9 @@ msgstr "Повторите проверку. Если ошибка повтор�
 
 msgid "Retry this check"
 msgstr "Повторить эту проверку"
+
+msgid "Returned to a higher priority"
+msgstr "Возврат на более высокий приоритет"
 
 msgid "Roll back"
 msgstr "Откатить"
@@ -5000,6 +5102,9 @@ msgstr "Поиск"
 msgid "Search domains"
 msgstr "Поиск домена"
 
+msgid "seconds"
+msgstr "с"
+
 msgid "Secret of the Clash API controller used by YACD and the Prokop pages. Required: it is generated on installation and protects the controller with or without WAN access."
 msgstr "Секрет контроллера Clash API, который используют YACD и страницы Prokop. Обязателен: создаётся при установке и защищает контроллер независимо от доступа через WAN."
 
@@ -5093,6 +5198,21 @@ msgstr "Выбор"
 msgid "Selector and URLTest outbounds must contain a non-empty outbounds array"
 msgstr "Selector и URLTest outbound должны содержать непустой массив outbounds"
 
+msgid "Self-Heal"
+msgstr "Самовосстановление"
+
+msgid "Self-Heal is active for the selected checks. DNS settings always require confirmation."
+msgstr "Для отмеченных проверок включено самовосстановление. Изменение настроек DNS всегда требует подтверждения."
+
+msgid "Self-Heal is disabled for this action."
+msgstr "Самовосстановление для этого действия выключено."
+
+msgid "Self-Heal: resume DNS monitoring"
+msgstr "Самовосстановление мониторинга DNS"
+
+msgid "Self-Heal: start a stopped sing-box"
+msgstr "Самовосстановление при остановке sing-box"
+
 msgid "Send a message to Telegram or a webhook when Prokop rolls back a change, a connection stops answering, or a subscription fails or ends"
 msgstr "Присылать сообщение в Telegram или на webhook, когда Prokop откатывает изменения, подключение перестаёт отвечать или подписка не обновляется либо заканчивается"
 
@@ -5174,6 +5294,9 @@ msgstr "Действия со службой"
 msgid "Service list"
 msgstr "Список сервисов"
 
+msgid "Service recovery"
+msgstr "Восстановление служб"
+
 msgid "Service reload failed, previous configuration restored"
 msgstr "Перезагрузка службы не удалась, прежняя конфигурация восстановлена"
 
@@ -5222,6 +5345,9 @@ msgstr "Показано %d из %d"
 msgid "Shown: the %d addresses with the most traffic of %d."
 msgstr "Показаны %d адресов с наибольшим трафиком из %d."
 
+msgid "sing-box"
+msgstr "sing-box"
+
 msgid "Sing-box autostart disabled"
 msgstr "Автостарт sing-box отключен"
 
@@ -5263,6 +5389,9 @@ msgstr "Версия Sing-box совместима (новее 1.12.4)"
 
 msgid "Site, IP, device or rule"
 msgstr "Сайт, IP, устройство или правило"
+
+msgid "Skipped"
+msgstr "Пропущено"
 
 msgid "Slow transfer"
 msgstr "Низкая скорость загрузки"
@@ -5402,6 +5531,9 @@ msgstr "Резервный DNS при сбое sing-box"
 msgid "Start"
 msgstr "Запустить"
 
+msgid "Start failed. Check the service log."
+msgstr "Запуск не удался. Проверьте журнал службы."
+
 msgid "Start Prokop"
 msgstr "Запустить Prokop"
 
@@ -5425,6 +5557,9 @@ msgstr "Состояние"
 
 msgid "State unavailable"
 msgstr "Состояние недоступно"
+
+msgid "State unconfirmed. Check the service log."
+msgstr "Состояние не подтверждено. Проверьте журнал службы."
 
 msgid "Status"
 msgstr "Состояние"
@@ -5527,6 +5662,15 @@ msgstr "Поддержка"
 
 msgid "Support report contains confidential information. Do not share it in public chats."
 msgstr "Отчёт содержит конфиденциальную информацию. Не публикуйте его в открытых чатах."
+
+msgid "Switched after a failure"
+msgstr "Переключение после сбоя"
+
+msgid "Switched after an application check failed"
+msgstr "Переключение после отказа приложения"
+
+msgid "Switched to a faster node"
+msgstr "Выбран более быстрый узел"
 
 msgid "Synchronized"
 msgstr "Синхронизированы"
@@ -5732,6 +5876,9 @@ msgstr "Проверка не завершилась"
 msgid "The check failed."
 msgstr "Проверка завершилась ошибкой."
 
+msgid "The check failed. Previous DNS settings restored."
+msgstr "Проверка не пройдена. Прежние настройки DNS восстановлены."
+
 msgid "The check gave no usable result."
 msgstr "Проверка не дала пригодного результата."
 
@@ -5773,6 +5920,9 @@ msgstr "Clash API sing-box недоступен."
 
 msgid "The client IP only affects the calculation. A missing connection does not prove direct access."
 msgstr "IP клиента влияет только на расчёт. Отсутствие записи о соединении не подтверждает прямой выход."
+
+msgid "The command finished, but the check is still failing. Check the service log."
+msgstr "Команда выполнена, но проблема осталась. Проверьте журнал службы."
 
 msgid "The confidence of the recommendation is below the policy minimum."
 msgstr "Уверенность рекомендации ниже минимума политики."
@@ -5899,6 +6049,9 @@ msgstr "брандмауэр отклонил собранные правила"
 
 msgid "The first bootstrap DNS server must be an IP address."
 msgstr "Первый Bootstrap DNS-сервер должен быть IP-адресом."
+
+msgid "The follow-up check passed."
+msgstr "Повторная проверка пройдена."
 
 msgid "The header has no value"
 msgstr "У заголовка нет значения"
@@ -6334,6 +6487,9 @@ msgstr "служба занята"
 
 msgid "The service is busy with another operation (list or subscription update, reload or start). Nothing was changed; try again when it finishes."
 msgstr "Служба занята другой операцией (обновление списков или подписки, перезагрузка или запуск). Ничего не изменено; повторите, когда она завершится."
+
+msgid "The service state or configuration changed. Check again."
+msgstr "Состояние службы или настройки изменились. Повторите проверку."
 
 msgid "the sing-box cache file could not be handed to the user"
 msgstr "не удалось передать пользователю файл кэша sing-box"
@@ -6869,6 +7025,9 @@ msgstr "До 8 доменов; проверяются именно они."
 msgid "Up to five targets, e.g. https://example.org/file 200,206. Run in Diagnostics. Priority and URLTest selection stays unchanged."
 msgstr "До пяти адресов, например https://example.org/file 200,206. Запуск в разделе «Диагностика». Проверка не меняет выбор Priority и URLTest."
 
+msgid "Up to three attempts per action per hour. DNS and Priority switching use their own rules."
+msgstr "Для каждого исправления доступны три попытки в час. Переключения DNS и Priority работают по своим правилам."
+
 msgid "Update"
 msgstr "Обновить"
 
@@ -7010,6 +7169,9 @@ msgstr "Ошибки валидации:"
 msgid "Value cannot be empty"
 msgstr "Значение не может быть пустым"
 
+msgid "Verification incomplete"
+msgstr "Проверка не завершена"
+
 msgid "Verifying checksums"
 msgstr "Проверка контрольных сумм"
 
@@ -7030,6 +7192,9 @@ msgstr "VPN kill-switch"
 
 msgid "Waiting"
 msgstr "В очереди"
+
+msgid "Waiting before the next attempt."
+msgstr "Пауза перед следующей попыткой."
 
 msgid "Waiting for a configuration change of Prokop to finish before removing it…"
 msgstr "Ожидание конца изменения конфигурации Prokop перед удалением…"

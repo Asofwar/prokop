@@ -613,6 +613,13 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
             true
         }
         "sing-box-service-running" => is_core(&rt.pid()),
+        // An API timeout or a young procd instance is not a stopped process.
+        "sing-box-absent" => {
+            let list = service_list();
+            list.is_object()
+                && service(&list).is_empty()
+                && core_processes().is_some_and(|p| p.is_empty())
+        }
         "sing-box-process-count" => {
             println!("{}", count(""));
             true

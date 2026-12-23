@@ -99,20 +99,6 @@ impl Ui<'_> {
                 .iter()
                 .any(|op| id.module(self.router, "service/lifecycle", op, false, false))
     }
-    fn dns(&self) -> Result<(bool, bool, bool)> {
-        let mut cursor = self.router.cursor()?;
-        let configured = cursor
-            .get("dhcp.@dnsmasq[0].server")?
-            .contains(&dns_address());
-        let complete = configured
-            && cursor.get("dhcp.@dnsmasq[0].noresolv")? == "1"
-            && cursor.get("dhcp.@dnsmasq[0].cachesize")? == "0";
-        Ok((
-            configured,
-            complete,
-            yes(&cursor.get(&format!("{}.settings.dont_touch_dhcp", uci::package()))?),
-        ))
-    }
     pub(super) fn running(&self) -> bool {
         state::running(self.router)
     }
@@ -156,7 +142,7 @@ impl Ui<'_> {
                 _ => status_text(running, auto),
             }
         };
-        let (dns, complete, manual) = self.dns().unwrap_or_default();
+        let (dns, complete, manual) = dns::forwarding_state(self.router).unwrap_or_default();
         let stop = running
             || runtime.number("owned_sing_box_processes", 0) > 0
             || dns

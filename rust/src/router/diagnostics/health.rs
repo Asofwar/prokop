@@ -85,8 +85,12 @@ fn ui(router: &Router) -> Value {
     }
     ui::current(router)
 }
-fn current(router: &Router) -> Value {
-    let ui = ui(router);
+pub(super) fn current(router: &Router, fresh: bool) -> Value {
+    let ui = if fresh {
+        ui::current(router)
+    } else {
+        ui(router)
+    };
     let table = |name: &str| quiet("nft", &["-t", "list", "table", "inet", name]);
     let runtime = table("ProkopTableDpiGuard")
         || quiet(
@@ -107,19 +111,32 @@ fn current(router: &Router) -> Value {
     .join("pending")
     .exists();
     json!({"ui":ui,"runtime_guard":runtime,"restore_guard":restore,"transaction":restore&&snapshots::busy(router),
-        "package_pending":pending,"events":history::recent(),"reload_busy":lock::busy(reload_dir())||list_running(router),
+        "package_pending":pending,"events":history::recent(),"reload_busy":(!fresh && lock::busy(reload_dir())) || list_running(router),
         "bridge_netfilter":nft::bridge::status()})
 }
 pub(in crate::router) fn read_health(router: &Router) -> Value {
-    view(&current(router))
+    view(&current(router, false))
 }
 pub(in crate::router) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     let input = match arg(args, 0) {
         "record" | "history" | "prune" | "clear" => return history::action(router, args),
         "fixture" => bounded_json(arg(args, 1), 32768),
-        "get" => current(router),
+        "repair" => {
+            let answer = heal::repair(router, arg(args, 1), arg(args, 2))?;
+            println!("{}", json_text(&answer));
+            return Ok(0);
+        }
+        "auto" => {
+            heal::automatic(router);
+            return Ok(0);
+        }
+        "get" => current(router, false),
         _ => return Ok(1),
     };
-    println!("{}", json_text(&view(&input)));
+    let mut value = view(&input);
+    if arg(args, 0) == "get" {
+        value["self_heal"] = heal::status(router, &input);
+    }
+    println!("{}", json_text(&value));
     Ok(0)
 }

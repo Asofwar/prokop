@@ -202,6 +202,12 @@ impl Health {
                 state.main_index = c.index
             }
             self.failures[n] = 0;
+            let controller = if n == 0 {
+                diagnostics::Controller::Bootstrap
+            } else {
+                diagnostics::Controller::Dns
+            };
+            controller.record(c.reason);
             log(
                 "info",
                 &format!(
@@ -222,6 +228,20 @@ fn process(router: &Router) -> process::Worker<'_> {
         "PROKOP_DNS_FAILOVER_PID_FILE",
         "dns-failover.pid",
     )
+}
+
+// Never create or reset a selection as part of a monitor repair.
+pub(super) fn monitor_running(router: &Router) -> bool {
+    process(router).running("worker").is_some()
+}
+pub(super) fn monitor_expected(cfg: &Value) -> bool {
+    Selection::load(cfg, &read_json(state_file()), true).is_ok_and(|s| s.multiple())
+}
+pub(super) fn resume_monitor(router: &Router) -> bool {
+    !stop_requested()
+        && !monitor_running(router)
+        && router.settings().is_ok_and(|cfg| monitor_expected(&cfg))
+        && process(router).start().is_ok()
 }
 
 fn progress_file() -> String {

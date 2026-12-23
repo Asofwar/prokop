@@ -3,6 +3,7 @@
 "require fs";
 "require view.prokop.main as main";
 "require view.prokop.shell as shell";
+"require view.prokop.recovery as recovery";
 "require view.prokop.local_devices as localDevices";
 
 const text = (v) => document.createTextNode(String(v ?? "—"));
@@ -142,6 +143,7 @@ const EntryPoint = {
       _("Diagnostics"),
       main.DiagnosticTab.render(),
     );
+    page.insertBefore(recovery.render(readonly !== false), page.lastChild);
     if (readonly === false) page.insertBefore(probes(), page.lastChild);
     return page;
   },

@@ -154,6 +154,8 @@ export const UCI_SAFE_OPTIONS = new Set([
   'node_prefix',
   'node_probe',
   'notify_enabled',
+  'self_heal_dns_monitor',
+  'self_heal_sing_box',
   'notify_on_node',
   'notify_on_rollback',
   'notify_on_subscription',
