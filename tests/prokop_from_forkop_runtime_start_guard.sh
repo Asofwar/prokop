@@ -100,8 +100,8 @@ export PROKOP_UI_ACTION_TRACKED=1
 export TMP_SING_BOX_FOLDER="$WORK_DIR/singbox-tmp"
 : >"$WORK_DIR/prokop.config"
 
-version="$(sed -n 's/^version = "\([^"]*\)".*/\1/p' "$ROOT_DIR/rust/Cargo.toml" | head -n1)"
-INSTALL_HINT="Run the Prokop installer to migrate: wget -qO- 'https://github.com/Asofwar/prokop/releases/download/$version/install.sh' | sh"
+# shellcheck disable=SC2016 # The message contains a command for the router.
+INSTALL_HINT='Run the Prokop installer to migrate: installer=$(wget -O- https://asofwar.github.io/prokop/install.sh) && sh -c "$installer"'
 
 reset_case() {
   rm -rf "$LEGACY_ROOT" "$RUN" "$WORK_DIR/tables"/*
@@ -115,7 +115,10 @@ reset_case() {
 legacy() {
   mkdir -p "$LEGACY_ROOT/etc/init.d" "$LEGACY_ROOT/var/run/forkop"
   case "$1" in
-    running) printf '#!/bin/sh\n[ "$1" != status ] || exit 0\nexit 1\n' >"$LEGACY_ROOT/etc/init.d/forkop" ;;
+    running)
+      # shellcheck disable=SC2016 # The init script checks its own argument.
+      printf '#!/bin/sh\n[ "$1" != status ] || exit 0\nexit 1\n' >"$LEGACY_ROOT/etc/init.d/forkop"
+      ;;
     stopped) printf '#!/bin/sh\nexit 1\n' >"$LEGACY_ROOT/etc/init.d/forkop" ;;
   esac
   [ ! -e "$LEGACY_ROOT/etc/init.d/forkop" ] || chmod 0755 "$LEGACY_ROOT/etc/init.d/forkop"
@@ -139,7 +142,7 @@ refused_quietly() {
   fi
   [ ! -e "$RUN/start.explicit" ] || fail "$1 was recorded as an explicit start"
   [ ! -e "$RUN/start.in-progress" ] || fail "$1 left a start in progress"
-  [ ! -e "$RUN/start.retry" ] && [ ! -e "$RUN/start-retry.pid" ] || fail "$1 scheduled a retry"
+  [[ ! -e "$RUN/start.retry" && ! -e "$RUN/start-retry.pid" ]] || fail "$1 scheduled a retry"
 }
 
 # 1. The old runtime table exists (left by just the runtime state of the old
@@ -201,8 +204,8 @@ reset_case
 legacy running table
 touch "$WORK_DIR/tables/ProkopTable"
 lifecycle stop || true
-grep -Fq 'dns/apply restore' "$EVENTS" && grep -Eq '^service/state stop-' "$EVENTS" ||
-  fail "a stop of Prokop's own runtime must stop it"
+grep -Fq 'dns/apply restore' "$EVENTS" || fail "a stop of Prokop's own runtime must restore DNS"
+grep -Eq '^service/state stop-' "$EVENTS" || fail "a stop of Prokop's own runtime must stop it"
 
 # 6. init.d: the start a package install makes is refused before it records
 #    anything, and its waiting caller gets the failure.
@@ -225,6 +228,6 @@ reset_case
 legacy stopped
 if FAKE_START_FAILURE=legacy_runtime_active initd start-service manual "$$"; then fail "the failed start succeeded"; fi
 grep -Fq 'retry suppressed: Forkop is still active' "$WORK_DIR/syslog" || fail "the suppressed retry must name the old product"
-[ ! -e "$RUN/start.retry" ] && [ ! -e "$RUN/start-retry.pid" ] || fail "a start refused for the old product was retried"
+[[ ! -e "$RUN/start.retry" && ! -e "$RUN/start-retry.pid" ]] || fail "a start refused for the old product was retried"
 
 printf 'prokop_from_forkop_runtime_start_guard: PASS\n'

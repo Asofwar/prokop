@@ -179,26 +179,29 @@ impl Action<'_> {
             };
             return self.v2_transition(&platform, transition, archive, hash, options.verify);
         }
-        let files = self.source_set(
-            &platform,
-            TAG,
-            options.bundle,
-            options.hash,
-            options.offline,
-        )?;
-        println!(
-            "Verified {} packages for {} ({})",
-            files.len(),
-            platform.arch,
-            self.ext()
-        );
+        let target_set = || -> Outcome<_> {
+            let files = self.source_set(
+                &platform,
+                TAG,
+                options.bundle,
+                options.hash,
+                options.offline,
+            )?;
+            println!(
+                "Verified {} packages for {} ({})",
+                files.len(),
+                platform.arch,
+                self.ext()
+            );
+            Ok(files)
+        };
         if options.verify {
-            return Ok(());
+            return target_set().map(drop);
         }
         if uci::pending(&uci::package(), "PROKOP_UPGRADE_UCI_SAVEDIR") {
             return Err("Save or discard pending Prokop changes before installation".into());
         }
-        let [_, raw, _, language] = self.installed_set()?;
+        let [core, raw, app, language] = self.installed_set()?;
         let current = Version::from_installed(&raw, self.ext());
         let pending = import::pending()?;
         let import = if pending.is_some() {
@@ -212,11 +215,31 @@ impl Action<'_> {
         if current.is_some() && import.is_some() {
             return Err("Multiple active installations. Keep the Prokop configuration or import the other configuration separately".into());
         }
+        let online = options.bundle.is_empty() && pending.is_none();
+        if online && current.as_deref().and_then(Version::parse) > Version::parse(TAG) {
+            return Err(format!("Installed Prokop {raw} is newer than {TAG}. Use a verified local bundle to downgrade."));
+        }
         let clean = raw.is_empty() && import.is_none() && pending.is_none();
+        let variant = self.variant(options, clean, current.is_some())?;
+        if online
+            && current.as_deref() == Some(TAG)
+            && core == raw
+            && app == raw
+            && (language == raw || (language.is_empty() && options.language != "ru"))
+            && options.previous.is_empty()
+            && options.mirror.is_none()
+            && env::var_os("PROKOP_MIRROR_BASE_URL").is_none()
+        {
+            // A previous run can have installed the full package set before
+            // a dependency download failed. Retry just the missing step.
+            self.install_variant(variant)?;
+            println!("Prokop {TAG} is already installed. LuCI → Services → Prokop");
+            return Ok(());
+        }
+        let files = target_set()?;
         let ru = !language.is_empty()
             || self.russian(options, clean)
             || pending.as_ref().is_some_and(|s| s.ru);
-        let variant = self.variant(options, clean, current.is_some())?;
         let old = if let Some(v) = current.as_deref().filter(|_| pending.is_none()) {
             self.source_set(
                 &platform,
@@ -250,6 +273,7 @@ impl Action<'_> {
         }
         if let Some(tag) = current.as_deref().filter(|_| pending.is_none()) {
             self.change_set(tag, TAG, &files, &old, ru)?;
+            self.install_variant(variant)?;
         } else {
             let source = match pending {
                 Some(active) => Some(active),
@@ -307,8 +331,9 @@ impl Action<'_> {
         ru || (clean && matches!(lang.as_str(), "" | "auto"))
     }
     fn variant(&self, options: &Options<'_>, clean: bool, updating: bool) -> Outcome<&'static str> {
-        if updating
+        if (updating && !options.bundle.is_empty())
             || executable(SB_BIN)
+            || which("sing-box").is_some()
             || ["sing-box", "sing-box-extended", "sing-box-tiny"]
                 .iter()
                 .any(|p| self.installed(p))
@@ -319,7 +344,7 @@ impl Action<'_> {
             return Err("Install sing-box before offline installation".into());
         }
         let mut choice = options.variant.to_owned();
-        if clean && choice.is_empty() {
+        if (clean || updating) && choice.is_empty() {
             choice = ask("sing-box [1 — tiny, 2 — stable, 3 — extended] ").unwrap_or_default();
         }
         let mut variant = match choice.as_str() {
@@ -338,6 +363,14 @@ impl Action<'_> {
             }
         }
         Ok(variant)
+    }
+    fn install_variant(&mut self, variant: &'static str) -> Outcome<()> {
+        if !variant.is_empty() {
+            self.name = "sing_box";
+            self.op = variant;
+            self.sing_box()?;
+        }
+        Ok(())
     }
     fn conflict(&mut self) -> Outcome<()> {
         let conflicts = ["luci-app-passwall", "luci-app-passwall2", "nextdns"];
@@ -374,7 +407,7 @@ impl Action<'_> {
         mut import: Option<import::Import>,
         ru: bool,
         upgrading: bool,
-        variant: &str,
+        variant: &'static str,
     ) -> Outcome<()> {
         let files: Vec<_> = files[..if ru { 4 } else { 3 }]
             .iter()
@@ -410,15 +443,7 @@ impl Action<'_> {
             if let Some(state) = &import {
                 state.apply(self)?;
             }
-            if !variant.is_empty() {
-                self.name = "sing_box";
-                self.op = match variant {
-                    "install_stable" => "install_stable",
-                    "install_extended" => "install_extended",
-                    _ => "install_tiny",
-                };
-                self.sing_box()?;
-            }
+            self.install_variant(variant)?;
             let ready = ["check-requirements", "validate-runtime"]
                 .iter()
                 .all(|mode| self.ok("config/validator", &[mode]));

@@ -22,7 +22,7 @@ if [[ $(cat RELEASE_VERSION) != "$version" ]]; then
     echo "Mismatched RELEASE_VERSION for $version" >&2
     exit 2
 fi
-if [[ $(sed -n 's/^version=//p' install.sh) != "$version" ]]; then
+if ! grep -Fxq 'version=' install.sh || ! grep -Fq 'hash=@CORE_SHA256@' install.sh; then
     echo "Mismatched install.sh for $version" >&2
     exit 2
 fi
@@ -218,7 +218,8 @@ for arch in "${arches[@]}"; do
     install -m755 "${workers[$arch]}" "$tmp/bundles/$name"
     printf '    %s) hash=%s ;;\n' "$arch" "$(sha256sum "$tmp/bundles/$name" | cut -d' ' -f1)"
 done >"$tmp/digests"
-awk -v entries="$tmp/digests" '
+awk -v version="$version" -v entries="$tmp/digests" '
+    /^version=$/ { print "version=" version; next }
     /hash=@CORE_SHA256@/ {
         while ((getline entry < entries) > 0) print entry
         print "    *) echo \"Unsupported OpenWrt architecture: $arch\" >&2; exit 2 ;;"

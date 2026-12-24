@@ -13,9 +13,9 @@ stage=$(mktemp -d "$output/.channel.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 "${PYTHON_BIN:-python3}" "$root/ops/hosting/build-release-catalog.py" \
     "$version" "$artifacts" "$stage/prokop/updates/releases.json" \
-    --copy-to "$stage/prokop/releases/$version" --base-url "$base"
+    --copy-to "$stage/prokop/releases/$version" --base-url "$base" \
+    --channel-installer "$stage/prokop/install.sh"
 
-cp "$stage/prokop/releases/$version/install.sh" "$stage/prokop/install.sh"
 printf '%s\n' "$version" >"$stage/prokop/LATEST"
 archive="prokop-timeweb-$version.tar.gz"
 tar -C "$stage" -czf "$stage/$archive" prokop

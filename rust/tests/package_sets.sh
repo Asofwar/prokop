@@ -25,6 +25,7 @@ if [ -f query-failed ] && { [ "$1" = list ] || [ "$1" = list-installed ]; }; the
 case "$1" in
     print-architecture) echo "arch $ARCH 100"; exit;;
     --print-arch) echo "$ARCH"; exit;;
+    update) echo update >>events; exit 1;;
     list-installed) for p in installed/*; do printf '%s - %s\n' "${p##*/}" "$(cat "$p")"; done; exit;;
     info) test -f "installed/$3"; exit;;
     list)
@@ -311,4 +312,35 @@ for ext in ipk apk; do
     jq -e '.success and .changed == 1' result >/dev/null || { cat result; exit 1; }
     assert_set "$current"
     echo "LuCI release catalog and component action for $ext passed"
+    # A second online installation must not need a bundle or interrupt service.
+    : >events
+    echo 1.13.21-r2 >installed/sing-box-tiny
+    touch up
+    mv releases.json hidden.json
+    "$core" install --sing-box stable >result || { cat result; exit 1; }
+    grep -Fq "Prokop $current is already installed" result
+    test ! -s events
+    test -e up
+    assert_set "$current"
+    # Resume the missing sing-box step even when all Prokop packages are current.
+    rm installed/sing-box-tiny
+    reject "$core" install --sing-box tiny
+    grep -Fq 'Failed to update package lists' result
+    test "$(cat events)" = update
+    test -e up
+    assert_set "$current"
+    : >events
+    # An incomplete installation still needs the archive.
+    rm installed/luci-app-prokop
+    reject "$core" install --sing-box tiny
+    grep -q 'No verified' result
+    # An older channel must never implicitly downgrade a newer installation.
+    for p in "${pkgs[@]}"; do internal 3.99.0 >"installed/$p"; done
+    reject "$core" install
+    grep -q 'newer' result
+    test ! -s events
+    test -e up
+    assert_set 3.99.0
+    mv hidden.json releases.json
+    echo "Online $ext repeat and downgrade guards passed"
 done

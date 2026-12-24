@@ -9,7 +9,7 @@ mkdir -p "$WORK/bin" "$PROKOP_RUNTIME_STATE_DIR"
 build="$ROOT/build.sh"
 tag="$(cat "$ROOT/RELEASE_VERSION")"
 grep -Fqx "version = \"$tag\"" "$ROOT/rust/Cargo.toml"
-grep -Fxq "version=$tag" "$ROOT/install.sh"
+grep -Fxq 'version=' "$ROOT/install.sh"
 # Check the tag before reading binaries or contacting package servers.
 mkdir "$WORK/rust"
 cp "$ROOT"/rust/{Cargo.toml,versions.sh,package.sh} "$WORK/rust/"

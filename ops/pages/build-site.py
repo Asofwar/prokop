@@ -30,6 +30,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import sys
 import tempfile
@@ -39,7 +40,6 @@ import urllib.request
 from pathlib import Path
 
 FORK_REPO = "Asofwar/prokop"
-FORK_RELEASE_BASE = "https://asofwar.github.io/prokop"
 API_URL = "https://api.github.com"
 DEFAULT_LIMIT = 8
 # Pages caps a published site at 1 GB. Reserve space for the index, metadata and root installer.
@@ -176,7 +176,8 @@ def fetch_release(release, repository, assets_dir, release_dir):
 
 def index_page(version, base_url, repository):
     page = f"https://github.com/{repository}"
-    fallback = f"{page}/releases/latest/download/{INSTALLER}"
+    url = shlex.quote(f"{base_url}/{INSTALLER}")
+    command = f'installer=$(wget -O- {url}) && sh -c "$installer"'
     escape = html.escape
     return f"""<!doctype html>
 <html lang="ru">
@@ -187,19 +188,20 @@ def index_page(version, base_url, repository):
 <title>Prokop — установка</title>
 <style>
 body {{ font-family: system-ui, sans-serif; line-height: 1.5; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }}
-pre {{ padding: .75rem 1rem; overflow-x: auto; border: 1px solid rgba(127, 127, 127, .4); border-radius: 6px; }}
+pre {{ padding: .75rem 1rem; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid rgba(127, 127, 127, .4); border-radius: 6px; }}
+code {{ user-select: all; }}
 </style>
 </head>
 <body>
 <h1>Prokop</h1>
 <p>Текущая версия <strong>{escape(version)}</strong></p>
 <h2>Установка и обновление</h2>
-<p>Выполните на роутере с OpenWrt (по SSH):</p>
-<pre><code>wget -qO- {escape(base_url)}/{INSTALLER} | sh</code></pre>
-<p>Установщик также доступен в GitHub Releases.</p>
-<pre><code>wget -qO- {escape(fallback)} | sh</code></pre>
-<p>Зеркало зависимостей по умолчанию выключено. Для своего зеркала укажите адрес.
-<code>… | sh -s -- --mirror https://ваше-зеркало</code></p>
+<p>Сохраните резервную копию настроек, подключитесь к OpenWrt по SSH от root и выполните команду.</p>
+<pre><code>{escape(command)}</code></pre>
+<p>Каждый запуск выбирает последний стабильный выпуск, определяет архитектуру и менеджер пакетов
+и проверяет SHA-256. Для обновления с 3.x используйте ту же команду.</p>
+<p>После первой установки проверьте настройки в <strong>Службы → Prokop</strong> и включите службу.</p>
+<p><a href="{escape(page)}/blob/main/docs/fork-distribution.md">Параметры установки, переход с 2.x и восстановление</a></p>
 <p>Исходный код, релизы и обратная связь на
 <a href="{escape(page)}">{escape(page)}</a></p>
 </body>
@@ -243,7 +245,7 @@ def build_site(site, releases, arguments):
             print(f"WARNING: skipping {error}", file=sys.stderr, flush=True)
     print("Publishing " + ", ".join(digests), flush=True)
 
-    shutil.copyfile(site / "releases" / version / INSTALLER, site / INSTALLER)
+    catalog.write_channel_installer(site / INSTALLER, arguments.base_url)
     (site / "updates").mkdir()
     catalog.write_json(site / "updates" / "latest.json",
                        catalog.release_entry(version, arguments.base_url, digests[version]))
@@ -265,7 +267,7 @@ def parse_arguments():
     parser.add_argument("--repository",
                         default=os.environ.get("PROKOP_RELEASE_REPO") or FORK_REPO)
     parser.add_argument("--base-url",
-                        default=os.environ.get("PROKOP_RELEASE_BASE_URL") or FORK_RELEASE_BASE)
+                        default=os.environ.get("PROKOP_RELEASE_BASE_URL") or catalog.FORK_RELEASE_BASE)
     parser.add_argument("--limit", type=int, default=DEFAULT_LIMIT,
                         help=f"newest complete releases to publish (default {DEFAULT_LIMIT})")
     parser.add_argument("--api-url", default=os.environ.get("GITHUB_API_URL") or API_URL)
@@ -278,8 +280,8 @@ def parse_arguments():
     if not REPOSITORY.fullmatch(arguments.repository):
         parser.error(f"invalid repository: {arguments.repository}")
     arguments.base_url = arguments.base_url.rstrip("/")
-    if not re.fullmatch(r"https://[^\s/]+(/\S*)?", arguments.base_url):
-        parser.error("--base-url must be an http:// or https:// URL")
+    if not catalog.CHANNEL_URL.fullmatch(arguments.base_url):
+        parser.error("expected HTTPS release channel")
     if arguments.limit < 1:
         parser.error("--limit must be at least 1")
     arguments.api_url = arguments.api_url.rstrip("/")

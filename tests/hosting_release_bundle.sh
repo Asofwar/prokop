@@ -116,7 +116,10 @@ fi
 
 [[ "$(cat "$WORK_DIR/output/prokop/LATEST")" == "$VERSION" ]] ||
   fail "LATEST does not contain the release version"
-cmp "$WORK_DIR/artifacts/install.sh" "$WORK_DIR/output/prokop/install.sh" || fail "install.sh was not included"
+cmp "$WORK_DIR/artifacts/install.sh" "$WORK_DIR/output/prokop/releases/$VERSION/install.sh" ||
+  fail "the versioned installer changed"
+grep -Fq "channel=$BASE_URL" "$WORK_DIR/output/prokop/install.sh" ||
+  fail "the installer must follow the selected channel"
 [[ -s "$WORK_DIR/output/prokop/releases/$VERSION/SHA256SUMS" ]] ||
   fail "SHA256SUMS was not generated"
 [[ -s "$WORK_DIR/output/prokop-timeweb-$VERSION.tar.gz" ]] ||

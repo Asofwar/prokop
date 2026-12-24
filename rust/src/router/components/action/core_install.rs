@@ -310,7 +310,8 @@ impl Action<'_> {
         let dir = self.path(&format!("feed-{name}"));
         fs::create_dir(&dir).ok()?;
         let mut cmd = if self.apk {
-            command("apk", &["fetch", "-o", &dir, &format!("{name}={latest}")])
+            // apk-tools 3.0.5 fetch takes a name. Check the resolved version before stopping services.
+            command("apk", &["fetch", "-o", &dir, name])
         } else {
             let mut cmd = command("opkg", &["download", name]);
             cmd.current_dir(&dir);
@@ -326,6 +327,7 @@ impl Action<'_> {
         let mut files = fs::read_dir(dir).ok()?;
         let path = files.next()?.ok()?.path();
         if files.next().is_some()
+            || (self.apk && path.file_name()?.to_str()? != format!("{name}-{latest}.apk"))
             || !fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0)
         {
             return None;

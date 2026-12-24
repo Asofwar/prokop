@@ -512,14 +512,13 @@ pub(super) fn config_file() -> String {
     env_or("PROKOP_CONFIG_FILE", &package_config(&uci::package()))
 }
 pub(super) fn installer() -> String {
-    let tag = env!("CARGO_PKG_VERSION");
     let base = env_or("PROKOP_RELEASE_BASE_URL", "");
     let url = if base.starts_with("https://") {
-        format!("{}/releases/{tag}/install.sh", base.trim_end_matches('/'))
+        quoted(&format!("{}/install.sh", base.trim_end_matches('/')))
     } else {
-        format!("https://github.com/Asofwar/prokop/releases/download/{tag}/install.sh")
+        "https://asofwar.github.io/prokop/install.sh".into()
     };
-    format!("wget -qO- {} | sh", quoted(&url))
+    format!("installer=$(wget -O- {url}) && sh -c \"$installer\"")
 }
 pub(super) use updates::list_running;
 

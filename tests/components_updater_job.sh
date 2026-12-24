@@ -198,7 +198,9 @@ case "${1:-}" in
     exit 0
     ;;
   fetch)
-    printf 'apk' >"$3/${4%%=*}-${4#*=}.apk"
+    # OpenWrt apk-tools 3.0.5 rejects name=version for fetch.
+    case "$4" in sing-box|sing-box-tiny) ;; *) exit 1 ;; esac
+    printf 'apk' >"$3/$4-${FAKE_FETCH_VERSION:-1.2.3-r1}.apk"
     ;;
   *)
     exit 1
@@ -206,16 +208,24 @@ case "${1:-}" in
 esac
 SH
 chmod +x "$package_runtime_bin/apk"
-set +e
-PATH="$package_runtime_bin:$PATH" \
-PROKOP_LIB="$package_runtime_lib" \
-PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/apk-package-runtime" \
-PROKOP_SERVICE_INIT="$WORK_DIR/missing-init" \
-FAKE_APK_LOG="$WORK_DIR/apk.log" \
-"$PROKOP_RUST_CORE" router-v1 "$ACTION_MODULE" "$package_runtime_lib" component-action sing_box install_stable >/dev/null
-set -e
-grep -Eq '^apk fetch -o .*/feed-sing-box sing-box=1\.2\.3-r1$' "$WORK_DIR/apk.log" ||
-  fail "B7: APK stable action must download the exact package before the change: $(cat "$WORK_DIR/apk.log")"
+run_apk_feed() {
+  : >"$WORK_DIR/apk.log"
+  PATH="$package_runtime_bin:$PATH" \
+  PROKOP_LIB="$package_runtime_lib" \
+  PROKOP_RUNTIME_STATE_DIR="$WORK_DIR/apk-package-runtime" \
+  PROKOP_SERVICE_INIT="$WORK_DIR/missing-init" \
+  FAKE_APK_LOG="$WORK_DIR/apk.log" \
+  "$PROKOP_RUST_CORE" router-v1 "$ACTION_MODULE" "$package_runtime_lib" component-action sing_box "$1" >"$WORK_DIR/apk.out" 2>&1
+}
+FAKE_FETCH_VERSION=1.2.4-r1 run_apk_feed install_tiny && fail "accepted a different apk version"
+grep -Eq '^apk fetch -o .*/feed-sing-box-tiny sing-box-tiny$' "$WORK_DIR/apk.log" ||
+  fail "the tiny package must be fetched by name: $(cat "$WORK_DIR/apk.log")"
+if grep -Eq '^apk (add|fix|del) ' "$WORK_DIR/apk.log"; then
+  fail "the package changed between query and download: $(cat "$WORK_DIR/apk.log")"
+fi
+run_apk_feed install_stable || : # The fixture has no executable to validate.
+grep -Eq '^apk fetch -o .*/feed-sing-box sing-box$' "$WORK_DIR/apk.log" ||
+  fail "the stable package must be fetched by name: $(cat "$WORK_DIR/apk.log")"
 # UPD-14: the fetched file is installed (apk checks its signature: no
 # --allow-untrusted); only then is the package named without a version,
 # which drops the file pin from /etc/apk/world so apk upgrade keeps

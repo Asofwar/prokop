@@ -13,7 +13,9 @@
 | 1 | `install.sh` с контрольными суммами всех бинарников |
 | 1 | `SHA256SUMS` для остальных 79 файлов |
 
-Список архитектур находится в [rust/targets.txt](../../rust/targets.txt). При отдельной установке генератора положите копию `targets.txt` рядом с ним. Пакетный архив содержит четыре пакета и второй манифест SHA-256. В корне канала лежат `install.sh` из последней стабильной версии, `LATEST`, `updates/latest.json` и `updates/releases.json` с полем `format` равным 3. Файлы старых выпусков, перечисленных в каталоге, должны оставаться по прежним URL.
+Список архитектур находится в [rust/targets.txt](../../rust/targets.txt). При отдельной установке генератора положите копию `targets.txt` рядом с ним. Пакетный архив содержит четыре пакета и второй манифест SHA-256.
+
+GitHub Pages и архив статического сайта используют общий [установщик](../../install.sh) в корне канала. При каждом запуске он читает `LATEST` и получает контрольные суммы из `releases/<версия>/SHA256SUMS`. Генератор прописывает в нём выбранный HTTPS-адрес. Внутри `releases/<версия>/` остаётся исходный установщик релиза с фиксированным номером и хешами. Файлы выпусков из `updates/latest.json` и `updates/releases.json` должны оставаться по прежним URL.
 
 ## GitHub Pages
 
@@ -29,7 +31,7 @@ uv run --no-project python ops/pages/build-site.py \
     --output "$out/site" --limit 8
 version=$(cat "$out/site/LATEST")
 (cd "$out/site/releases/$version" && sha256sum -c SHA256SUMS)
-cmp "$out/site/install.sh" "$out/site/releases/$version/install.sh"
+cmp "$out/site/install.sh" install.sh
 jq -e '.format == 3 and (.releases | length > 0)' "$out/site/updates/releases.json"
 ```
 
@@ -57,4 +59,5 @@ tar -tzf "$out/prokop-timeweb-$version.tar.gz"
 bash tests/hosting_release_bundle.sh
 bash tests/fork_pages_site.sh
 bash tests/fork_pages_workflow.sh
+bash tests/latest_installer.sh
 ```

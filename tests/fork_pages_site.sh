@@ -139,8 +139,8 @@ actual_files="$(cd "$SITE" && find . -type f | sed 's#^\./##' | sort)"
 }
 
 [[ "$(cat "$SITE/LATEST")" == "3.10.0" ]] || fail "LATEST is not the newest X.Y.Z release"
-cmp -s "$SITE/install.sh" "$WORK_DIR/assets/3.10.0/install.sh" ||
-  fail "install.sh is not the newest release's install.sh asset"
+cmp -s "$SITE/install.sh" "$ROOT_DIR/install.sh" ||
+  fail "the stable channel must serve the rolling installer"
 for version in 3.10.0 3.2.1; do
   (cd "$SITE/releases/$version" && sha256sum --quiet -c SHA256SUMS) ||
     fail "SHA256SUMS of $version does not match its packages"
@@ -151,11 +151,25 @@ for version in 3.10.0 3.2.1; do
 done
 
 grep -Fq '<meta charset="utf-8">' "$SITE/index.html" || fail "index.html does not declare UTF-8"
-grep -Fq "wget -qO- $BASE_URL/install.sh | sh" "$SITE/index.html" ||
-  fail "index.html lacks the one-line install command"
-grep -Fq "wget -qO- https://github.com/$REPOSITORY/releases/latest/download/install.sh | sh" \
-  "$SITE/index.html" || fail "index.html lacks the GitHub Releases alternative"
+"$PYTHON_BIN" - "$SITE/index.html" "$ROOT_DIR/README.md" <<'PY'
+import html
+import re
+import sys
+from pathlib import Path
+
+page, readme = (Path(file).read_text(encoding="utf-8") for file in sys.argv[1:])
+commands = [html.unescape(cmd) for cmd in re.findall(r"<pre><code>(.*?)</code></pre>", page, re.S)]
+assert len(commands) == 1 and commands[0] in readme
+assert "https://asofwar.github.io/prokop/install.sh" in commands[0]
+PY
 grep -Fq 'Установка' "$SITE/index.html" || fail "index.html is not the Russian page"
+
+if build "$WORK_DIR/invalid-channel" --base-url 'https://example.org/path?ref=test' \
+    >"$WORK_DIR/invalid-channel.log" 2>&1; then
+  fail "the installer would append release paths to a query string"
+fi
+grep -Fq 'expected HTTPS release channel' "$WORK_DIR/invalid-channel.log" ||
+  fail "the invalid base URL must be rejected before generating the installer"
 
 # The metadata is exactly what the static hosting bundle writes for the same
 # packages: compare with prepare-release.sh, file for file.
@@ -163,6 +177,8 @@ for version in 3.10.0 3.2.1; do
   PROKOP_RELEASE_BASE_URL="$BASE_URL" PROKOP_RELEASE_REPO="$REPOSITORY" \
     "$PREPARE" "$version" "$WORK_DIR/assets/$version" "$WORK_DIR/bundle-$version" >/dev/null
 done
+cmp -s "$SITE/install.sh" "$WORK_DIR/bundle-3.10.0/prokop/install.sh" ||
+  fail "the static bundle and Pages publish different installers"
 cmp -s "$SITE/updates/latest.json" "$WORK_DIR/bundle-3.10.0/prokop/updates/latest.json" ||
   fail "latest.json differs from the one prepare-release.sh writes"
 "$PYTHON_BIN" - "$SITE/updates/releases.json" \

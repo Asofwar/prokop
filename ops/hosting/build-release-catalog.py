@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import sys
 import tarfile
@@ -15,6 +16,8 @@ import urllib.request
 from pathlib import Path
 
 FORK_REPO = "Asofwar/prokop"
+FORK_RELEASE_BASE = "https://asofwar.github.io/prokop"
+CHANNEL_URL = re.compile(r"https://[^\s/?#@]+(/[^\s?#]*)?")
 VERSION = re.compile(r"3\.(0|[1-9][0-9]{0,9})\.(0|[1-9][0-9]{0,9})")
 TARGETS = Path(__file__).resolve().parents[2] / "rust" / "targets.txt"
 if not TARGETS.is_file():
@@ -27,6 +30,17 @@ if (not ARCHES or len(set(ARCHES)) != len(ARCHES)
 EXTENSIONS = ("ipk", "apk")
 MAX_SIZE = 64 * 1024 * 1024
 TIMEOUT = 20
+
+
+def write_channel_installer(destination, base_url):
+    """Only the root launcher follows LATEST. Never edit a signed release asset."""
+    source = Path(__file__).resolve().parents[2] / "install.sh"
+    template = source.read_text(encoding="utf-8")
+    default = f"    channel={FORK_RELEASE_BASE}\n"
+    if template.count(default) != 1 or "\nversion=\n" not in template:
+        raise ValueError("expected the unversioned Prokop installer")
+    script = template.replace(default, f"    channel={shlex.quote(base_url)}\n")
+    destination.write_text(script, encoding="utf-8", newline="\n")
 
 
 def package_names(version):
@@ -199,6 +213,7 @@ def main():
     parser.add_argument("--offline", action="store_true",
                         default=os.environ.get("PROKOP_RELEASE_CATALOG_OFFLINE") == "1")
     parser.add_argument("--copy-to", type=Path)
+    parser.add_argument("--channel-installer", type=Path)
     parser.add_argument("--unpack", type=Path)
     parser.add_argument("--local-releases", type=Path)
     args = parser.parse_args()
@@ -206,8 +221,10 @@ def main():
     base = args.base_url.rstrip("/")
     if not VERSION.fullmatch(version) or max(map(int, version.split("."))) > 4294967295:
         parser.error("expected stable 3.x.y version")
-    if base and not re.fullmatch(r"https://[^\s/?#@]+(/[^\s?#]*)?", base):
+    if base and not CHANNEL_URL.fullmatch(base):
         parser.error("expected HTTPS release channel")
+    if args.channel_installer and not base:
+        parser.error("the channel installer requires --base-url")
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", args.repository):
         parser.error("invalid release repository")
     source = args.release_dir
@@ -233,6 +250,8 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     write_json(args.output.with_name("latest.json"), latest)
     count = write_catalog(args.output, entries)
+    if args.channel_installer:
+        write_channel_installer(args.channel_installer, base)
     print(f"Release catalog: {count} version(s)")
 
 
