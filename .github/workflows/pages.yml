@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5.0.0
+      - uses: actions/checkout@v7.0.1
 
       - name: Build the site from GitHub releases
         shell: bash
@@ -39,7 +39,7 @@ jobs:
         run: python3 ops/pages/build-site.py --output "$RUNNER_TEMP/prokop-site"
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v5.0.0
+        uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: ${{ runner.temp }}/prokop-site
 

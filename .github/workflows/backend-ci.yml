@@ -53,8 +53,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5.0.0
-      - uses: actions/setup-node@v5.0.0
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: '22'
       - name: Check the Rust workspace
@@ -86,13 +86,13 @@ jobs:
               *) bash "$file" "$native" ;;
             esac
           done
-      - uses: actions/upload-artifact@v4.6.2
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: prokop-test-tools
           path: rust/target/test-tools/*
           if-no-files-found: error
           retention-days: 1
-      - uses: actions/upload-artifact@v4.6.2
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: prokop-core-linux-musl
           path: rust/target/*-unknown-linux-musl*/release/prokop-core
@@ -113,18 +113,18 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5.0.0
+        uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
 
       # Several tests evaluate LuCI views in node and need its navigator global (Node >= 21).
       - name: Setup Node.js
-        uses: actions/setup-node@v5.0.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: '22'
 
       - name: Download the test worker
-        uses: actions/download-artifact@v8.0.1
+        uses: actions/download-artifact@v8
         with:
           name: prokop-test-tools
           path: ${{ runner.temp }}/prokop-test-tools
@@ -189,7 +189,7 @@ jobs:
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v7.0.1
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: backend-test-results-${{ matrix.shard }}
           path: ${{ runner.temp }}/backend-test-results/
@@ -209,14 +209,14 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5.0.0
+        uses: actions/checkout@v7.0.1
         with:
           sparse-checkout: |
             .github/scripts
             tests
 
       - name: Download test results
-        uses: actions/download-artifact@v8.0.1
+        uses: actions/download-artifact@v8
         with:
           pattern: backend-test-results-*
           path: ${{ runner.temp }}/backend-test-results
