@@ -50,7 +50,7 @@ jobs:
       commitish: ${{ steps.version.outputs.commitish }}
       release_notes: ${{ steps.version.outputs.release_notes }}
     steps:
-      - uses: actions/checkout@v5.0.0
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
       - id: version
@@ -101,10 +101,10 @@ jobs:
     timeout-minutes: 30
     needs: [preparation, backend-checks]
     steps:
-      - uses: actions/checkout@v5.0.0
+      - uses: actions/checkout@v7.0.1
 
       - name: Download tested Rust binaries
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: prokop-core-linux-musl
           path: rust/target
@@ -161,7 +161,7 @@ jobs:
           ./ops/hosting/prepare-release.sh "$VERSION" "$PWD/filtered-bin/release" "$PWD/filtered-bin/hosting"
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4.6.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: release-files-${{ needs.preparation.outputs.version }}
           path: ./filtered-bin/release/*
@@ -169,7 +169,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload static hosting bundle
-        uses: actions/upload-artifact@v4.6.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: timeweb-files-${{ needs.preparation.outputs.version }}
           path: ./filtered-bin/hosting/prokop-timeweb-${{ needs.preparation.outputs.version }}.tar.gz
@@ -194,19 +194,19 @@ jobs:
         run: mkdir -p ./filtered-bin/release ./filtered-bin/hosting
 
       - name: Download release artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-files-${{ needs.preparation.outputs.version }}
           path: ./filtered-bin/release
 
       - name: Download static hosting bundle
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: timeweb-files-${{ needs.preparation.outputs.version }}
           path: ./filtered-bin/hosting
 
       - name: Release
-        uses: softprops/action-gh-release@v2.4.0
+        uses: softprops/action-gh-release@v3.1.0
         with:
           files: |
             ./filtered-bin/release/*

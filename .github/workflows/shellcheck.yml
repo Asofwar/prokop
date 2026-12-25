@@ -46,7 +46,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5.0.0
+        uses: actions/checkout@v7.0.1
 
       # The hosted image ships ShellCheck; install it only if an image ever drops it.
       - name: Check ShellCheck

@@ -39,12 +39,12 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5.0.0
+        uses: actions/checkout@v7.0.1
 
       # The project has no packageManager field, so it uses the Yarn 1 the
       # hosted image ships; setup-node caches Yarn's download cache by lockfile.
       - name: Setup Node.js
-        uses: actions/setup-node@v5.0.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: '22'
           cache: yarn
