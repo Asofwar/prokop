@@ -139,7 +139,7 @@ export function renderChoiceDuration(section: Prokop.OutboundGroup) {
       E(
         'option',
         { value: option, selected: option === chosen ? true : undefined },
-        label,
+        asText(label),
       ),
     ),
   ) as HTMLSelectElement;

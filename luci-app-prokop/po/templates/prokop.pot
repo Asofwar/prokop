@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROKOP\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-25 17:37+0300\n"
-"PO-Revision-Date: 2026-12-25 17:37+0300\n"
+"POT-Creation-Date: 2026-12-25 17:40+0300\n"
+"PO-Revision-Date: 2026-12-25 17:40+0300\n"
 "Last-Translator: Asofwar <7397608+Asofwar@users.noreply.github.com>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "Language: \n"
@@ -101,9 +101,9 @@ msgstr ""
 #: src/prokop/tabs/autotune/model.ts:854
 #: src/prokop/tabs/dashboard/initController.ts:1133
 #: src/prokop/tabs/dashboard/overview.ts:383
-#: src/prokop/tabs/diagnostic/checks/runSectionsCheck.ts:153
 #: src/prokop/tabs/dashboard/partials/renderSections.ts:433
 #: src/prokop/tabs/dashboard/partials/renderSections.ts:633
+#: src/prokop/tabs/diagnostic/checks/runSectionsCheck.ts:153
 msgid "%d ms"
 msgstr ""
 
@@ -1754,12 +1754,12 @@ msgstr ""
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/diagnostics.js:28
 #: src/prokop/tabs/autotune/initController.ts:1094
 #: src/prokop/tabs/autotune/initController.ts:1330
+#: src/prokop/tabs/dashboard/overview.ts:268
 #: src/prokop/tabs/diagnostic/connectivityMatrix.ts:115
 #: src/prokop/tabs/diagnostic/dpiPlayground.ts:48
 #: src/prokop/tabs/diagnostic/serviceCheck.ts:364
 #: src/prokop/tabs/diagnostic/siteCheck.ts:269
 #: src/prokop/tabs/diagnostic/statusLabels.ts:28
-#: src/prokop/tabs/dashboard/overview.ts:268
 msgid "Checking…"
 msgstr ""
 
@@ -1880,9 +1880,9 @@ msgstr ""
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:3817
 #: src/partials/modal/renderModal.ts:284
 #: src/prokop/tabs/autotune/initController.ts:884
-#: src/prokop/tabs/history/initController.ts:318
 #: src/prokop/tabs/dashboard/initController.ts:1347
 #: src/prokop/tabs/dashboard/initController.ts:1748
+#: src/prokop/tabs/history/initController.ts:318
 #: src/prokop/tabs/updates/releaseSelector.ts:139
 msgid "Close"
 msgstr ""
@@ -2231,13 +2231,13 @@ msgstr ""
 msgid "Could not load configuration snapshots"
 msgstr ""
 
+#: src/prokop/tabs/history/initController.ts:334
 #: src/prokop/tabs/diagnostic/initController.ts:593
 #: src/prokop/tabs/diagnostic/initController.ts:597
 #: src/prokop/tabs/diagnostic/initController.ts:633
 #: src/prokop/tabs/diagnostic/initController.ts:637
 #: src/prokop/tabs/diagnostic/initController.ts:673
 #: src/prokop/tabs/diagnostic/initController.ts:677
-#: src/prokop/tabs/history/initController.ts:334
 msgid "Could not load data"
 msgstr ""
 
@@ -4747,10 +4747,10 @@ msgstr ""
 msgid "Last update"
 msgstr ""
 
-#: src/prokop/methods/shell/index.ts:725
-#: src/prokop/methods/shell/index.ts:746
 #: src/prokop/tabs/dashboard/initController.ts:1092
 #: src/prokop/tabs/dashboard/latencyJob.ts:9
+#: src/prokop/methods/shell/index.ts:725
+#: src/prokop/methods/shell/index.ts:746
 msgid "Latency test failed"
 msgstr ""
 
@@ -4902,13 +4902,13 @@ msgstr ""
 #: src/prokop/tabs/autotune/render.ts:26
 #: src/prokop/tabs/autotune/render.ts:30
 #: src/prokop/tabs/autotune/render.ts:34
-#: src/prokop/tabs/diagnostic/initController.ts:743
+#: src/prokop/tabs/dashboard/overview.ts:515
+#: src/prokop/tabs/dashboard/render.ts:16
 #: src/prokop/tabs/history/render.ts:14
 #: src/prokop/tabs/history/render.ts:20
 #: src/prokop/tabs/history/render.ts:34
 #: src/prokop/tabs/history/render.ts:39
-#: src/prokop/tabs/dashboard/overview.ts:515
-#: src/prokop/tabs/dashboard/render.ts:16
+#: src/prokop/tabs/diagnostic/initController.ts:743
 msgid "Loading…"
 msgstr ""
 
@@ -5147,9 +5147,9 @@ msgstr ""
 
 #: src/prokop/ui/status.ts:34
 #: src/prokop/ui/status.ts:113
-#: src/prokop/tabs/diagnostic/statusLabels.ts:24
 #: src/prokop/tabs/history/model.ts:79
 #: src/prokop/tabs/history/model.ts:82
+#: src/prokop/tabs/diagnostic/statusLabels.ts:24
 msgid "Needs attention"
 msgstr ""
 
@@ -5349,8 +5349,8 @@ msgstr ""
 msgid "No events of this kind"
 msgstr ""
 
-#: src/prokop/tabs/history/initController.ts:233
 #: src/prokop/tabs/dashboard/overviewCards.ts:339
+#: src/prokop/tabs/history/initController.ts:233
 msgid "No events recorded yet"
 msgstr ""
 
@@ -5399,8 +5399,8 @@ msgstr ""
 msgid "No recovery needed"
 msgstr ""
 
-#: src/prokop/tabs/history/model.ts:152
 #: src/prokop/tabs/dashboard/overview.ts:410
+#: src/prokop/tabs/history/model.ts:152
 msgid "No reload recorded yet"
 msgstr ""
 
@@ -5648,12 +5648,12 @@ msgid "Not responding"
 msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/killswitch.js:376
+#: src/prokop/tabs/dashboard/overview.ts:253
 #: src/prokop/tabs/diagnostic/diagnostic.store.ts:140
 #: src/prokop/tabs/diagnostic/initController.ts:109
 #: src/prokop/tabs/diagnostic/initController.ts:333
 #: src/prokop/tabs/diagnostic/initController.ts:388
 #: src/prokop/tabs/diagnostic/initController.ts:461
-#: src/prokop/tabs/dashboard/overview.ts:253
 msgid "Not running"
 msgstr ""
 
@@ -6277,8 +6277,8 @@ msgstr ""
 
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/recovery.js:10
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9639
-#: src/prokop/tabs/diagnostic/checks/getDnsCheckPresentation.ts:58
 #: src/prokop/tabs/dashboard/partials/renderSections.ts:394
+#: src/prokop/tabs/diagnostic/checks/getDnsCheckPresentation.ts:58
 msgid "Priority"
 msgstr ""
 
@@ -7378,9 +7378,9 @@ msgstr ""
 #: ../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:3826
 #: src/prokop/tabs/autotune/initController.ts:563
 #: src/prokop/tabs/autotune/initController.ts:822
+#: src/prokop/tabs/dashboard/initController.ts:1479
 #: src/prokop/tabs/history/initController.ts:476
 #: src/prokop/tabs/history/initController.ts:613
-#: src/prokop/tabs/dashboard/initController.ts:1479
 msgid "Save"
 msgstr ""
 
@@ -7697,8 +7697,8 @@ msgstr ""
 msgid "Servers whose country is not known yet"
 msgstr ""
 
-#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:118
 #: src/prokop/tabs/history/model.ts:191
+#: src/prokop/tabs/diagnostic/renderDiagnostic.ts:118
 msgid "Service"
 msgstr ""
 
@@ -10093,7 +10093,6 @@ msgstr ""
 msgid "unique UCI identifier"
 msgstr ""
 
-#: src/prokop/helpers/singBoxVariant.ts:28
 #: src/prokop/services/systemInfo.service.ts:10
 #: src/prokop/services/systemInfo.service.ts:11
 #: src/prokop/services/systemInfo.service.ts:12
@@ -10103,6 +10102,7 @@ msgstr ""
 #: src/prokop/services/systemInfo.service.ts:22
 #: src/prokop/services/systemInfo.service.ts:38
 #: src/prokop/services/systemInfo.service.ts:39
+#: src/prokop/helpers/singBoxVariant.ts:28
 #: src/prokop/tabs/diagnostic/initController.ts:741
 #: src/prokop/tabs/updates/initController.ts:483
 msgid "unknown"

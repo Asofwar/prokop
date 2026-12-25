@@ -83,7 +83,7 @@ function typeScriptViolations() {
   const checker = program.getTypeChecker();
   const violations = [];
   for (const file of program.getSourceFiles()) {
-    const name = path.relative(ROOT, file.fileName);
+    const name = path.relative(ROOT, file.fileName).replaceAll('\\', '/');
     if (!name.startsWith('src/') || /\.test\.|\/tests\//.test(name)) continue;
     const visit = (node) => {
       if (ts.isCallExpression(node)) {

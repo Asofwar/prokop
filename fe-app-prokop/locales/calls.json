@@ -145,9 +145,9 @@
       "src/prokop/tabs/autotune/model.ts:854",
       "src/prokop/tabs/dashboard/initController.ts:1133",
       "src/prokop/tabs/dashboard/overview.ts:383",
-      "src/prokop/tabs/diagnostic/checks/runSectionsCheck.ts:153",
       "src/prokop/tabs/dashboard/partials/renderSections.ts:433",
-      "src/prokop/tabs/dashboard/partials/renderSections.ts:633"
+      "src/prokop/tabs/dashboard/partials/renderSections.ts:633",
+      "src/prokop/tabs/diagnostic/checks/runSectionsCheck.ts:153"
     ]
   },
   {
@@ -2965,12 +2965,12 @@
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/page/diagnostics.js:28",
       "src/prokop/tabs/autotune/initController.ts:1094",
       "src/prokop/tabs/autotune/initController.ts:1330",
+      "src/prokop/tabs/dashboard/overview.ts:268",
       "src/prokop/tabs/diagnostic/connectivityMatrix.ts:115",
       "src/prokop/tabs/diagnostic/dpiPlayground.ts:48",
       "src/prokop/tabs/diagnostic/serviceCheck.ts:364",
       "src/prokop/tabs/diagnostic/siteCheck.ts:269",
-      "src/prokop/tabs/diagnostic/statusLabels.ts:28",
-      "src/prokop/tabs/dashboard/overview.ts:268"
+      "src/prokop/tabs/diagnostic/statusLabels.ts:28"
     ]
   },
   {
@@ -3172,9 +3172,9 @@
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:3817",
       "src/partials/modal/renderModal.ts:284",
       "src/prokop/tabs/autotune/initController.ts:884",
-      "src/prokop/tabs/history/initController.ts:318",
       "src/prokop/tabs/dashboard/initController.ts:1347",
       "src/prokop/tabs/dashboard/initController.ts:1748",
+      "src/prokop/tabs/history/initController.ts:318",
       "src/prokop/tabs/updates/releaseSelector.ts:139"
     ]
   },
@@ -3772,13 +3772,13 @@
     "call": "Could not load data",
     "key": "Could not load data",
     "places": [
+      "src/prokop/tabs/history/initController.ts:334",
       "src/prokop/tabs/diagnostic/initController.ts:593",
       "src/prokop/tabs/diagnostic/initController.ts:597",
       "src/prokop/tabs/diagnostic/initController.ts:633",
       "src/prokop/tabs/diagnostic/initController.ts:637",
       "src/prokop/tabs/diagnostic/initController.ts:673",
-      "src/prokop/tabs/diagnostic/initController.ts:677",
-      "src/prokop/tabs/history/initController.ts:334"
+      "src/prokop/tabs/diagnostic/initController.ts:677"
     ]
   },
   {
@@ -8049,10 +8049,10 @@
     "call": "Latency test failed",
     "key": "Latency test failed",
     "places": [
-      "src/prokop/methods/shell/index.ts:725",
-      "src/prokop/methods/shell/index.ts:746",
       "src/prokop/tabs/dashboard/initController.ts:1092",
-      "src/prokop/tabs/dashboard/latencyJob.ts:9"
+      "src/prokop/tabs/dashboard/latencyJob.ts:9",
+      "src/prokop/methods/shell/index.ts:725",
+      "src/prokop/methods/shell/index.ts:746"
     ]
   },
   {
@@ -8303,13 +8303,13 @@
       "src/prokop/tabs/autotune/render.ts:26",
       "src/prokop/tabs/autotune/render.ts:30",
       "src/prokop/tabs/autotune/render.ts:34",
-      "src/prokop/tabs/diagnostic/initController.ts:743",
+      "src/prokop/tabs/dashboard/overview.ts:515",
+      "src/prokop/tabs/dashboard/render.ts:16",
       "src/prokop/tabs/history/render.ts:14",
       "src/prokop/tabs/history/render.ts:20",
       "src/prokop/tabs/history/render.ts:34",
       "src/prokop/tabs/history/render.ts:39",
-      "src/prokop/tabs/dashboard/overview.ts:515",
-      "src/prokop/tabs/dashboard/render.ts:16"
+      "src/prokop/tabs/diagnostic/initController.ts:743"
     ]
   },
   {
@@ -8722,9 +8722,9 @@
     "places": [
       "src/prokop/ui/status.ts:34",
       "src/prokop/ui/status.ts:113",
-      "src/prokop/tabs/diagnostic/statusLabels.ts:24",
       "src/prokop/tabs/history/model.ts:79",
-      "src/prokop/tabs/history/model.ts:82"
+      "src/prokop/tabs/history/model.ts:82",
+      "src/prokop/tabs/diagnostic/statusLabels.ts:24"
     ]
   },
   {
@@ -9065,8 +9065,8 @@
     "call": "No events recorded yet",
     "key": "No events recorded yet",
     "places": [
-      "src/prokop/tabs/history/initController.ts:233",
-      "src/prokop/tabs/dashboard/overviewCards.ts:339"
+      "src/prokop/tabs/dashboard/overviewCards.ts:339",
+      "src/prokop/tabs/history/initController.ts:233"
     ]
   },
   {
@@ -9151,8 +9151,8 @@
     "call": "No reload recorded yet",
     "key": "No reload recorded yet",
     "places": [
-      "src/prokop/tabs/history/model.ts:152",
-      "src/prokop/tabs/dashboard/overview.ts:410"
+      "src/prokop/tabs/dashboard/overview.ts:410",
+      "src/prokop/tabs/history/model.ts:152"
     ]
   },
   {
@@ -9553,12 +9553,12 @@
     "key": "Not running",
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/killswitch.js:376",
+      "src/prokop/tabs/dashboard/overview.ts:253",
       "src/prokop/tabs/diagnostic/diagnostic.store.ts:140",
       "src/prokop/tabs/diagnostic/initController.ts:109",
       "src/prokop/tabs/diagnostic/initController.ts:333",
       "src/prokop/tabs/diagnostic/initController.ts:388",
-      "src/prokop/tabs/diagnostic/initController.ts:461",
-      "src/prokop/tabs/dashboard/overview.ts:253"
+      "src/prokop/tabs/diagnostic/initController.ts:461"
     ]
   },
   {
@@ -10617,8 +10617,8 @@
     "places": [
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/recovery.js:10",
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:9639",
-      "src/prokop/tabs/diagnostic/checks/getDnsCheckPresentation.ts:58",
-      "src/prokop/tabs/dashboard/partials/renderSections.ts:394"
+      "src/prokop/tabs/dashboard/partials/renderSections.ts:394",
+      "src/prokop/tabs/diagnostic/checks/getDnsCheckPresentation.ts:58"
     ]
   },
   {
@@ -12507,9 +12507,9 @@
       "../luci-app-prokop/htdocs/luci-static/resources/view/prokop/section.js:3826",
       "src/prokop/tabs/autotune/initController.ts:563",
       "src/prokop/tabs/autotune/initController.ts:822",
+      "src/prokop/tabs/dashboard/initController.ts:1479",
       "src/prokop/tabs/history/initController.ts:476",
-      "src/prokop/tabs/history/initController.ts:613",
-      "src/prokop/tabs/dashboard/initController.ts:1479"
+      "src/prokop/tabs/history/initController.ts:613"
     ]
   },
   {
@@ -13054,8 +13054,8 @@
     "call": "Service",
     "key": "Service",
     "places": [
-      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:118",
-      "src/prokop/tabs/history/model.ts:191"
+      "src/prokop/tabs/history/model.ts:191",
+      "src/prokop/tabs/diagnostic/renderDiagnostic.ts:118"
     ]
   },
   {
@@ -17181,7 +17181,6 @@
     "call": "unknown",
     "key": "unknown",
     "places": [
-      "src/prokop/helpers/singBoxVariant.ts:28",
       "src/prokop/services/systemInfo.service.ts:10",
       "src/prokop/services/systemInfo.service.ts:11",
       "src/prokop/services/systemInfo.service.ts:12",
@@ -17191,6 +17190,7 @@
       "src/prokop/services/systemInfo.service.ts:22",
       "src/prokop/services/systemInfo.service.ts:38",
       "src/prokop/services/systemInfo.service.ts:39",
+      "src/prokop/helpers/singBoxVariant.ts:28",
       "src/prokop/tabs/diagnostic/initController.ts:741",
       "src/prokop/tabs/updates/initController.ts:483"
     ]
