@@ -13,6 +13,7 @@ import { confirmAction } from '../../ui/confirmAction';
 import { formatDateTime } from '../../ui/time';
 import { renderStartServiceAction } from '../shared/startService';
 import { isReadonlyMode } from '../../services/accessMode.service';
+import { rememberDevice } from '../../helpers/chosenDevice';
 import { prokopPageUrl, readPageParams } from '../../helpers/navigation';
 import { isActiveLuciTab } from '../../helpers/isActiveLuciTab';
 import {
@@ -1277,6 +1278,8 @@ function renderConnectionDetailsPanel() {
                 {
                   class: 'btn cbi-button',
                   href: prokopPageUrl('diagnostics', { host }),
+                  click: () =>
+                    rememberDevice(getConnectionSourceIp(connection)),
                 },
                 _('Check address in Diagnostics'),
               ),

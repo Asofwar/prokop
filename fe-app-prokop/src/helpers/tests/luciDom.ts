@@ -10,6 +10,7 @@ export interface FakeLuciNode {
   text?: string;
   innerHTML?: string;
   appendChild(child: FakeLuciNode): FakeLuciNode;
+  replaceChildren(...children: FakeLuciNode[]): void;
   addEventListener(): void;
   setAttribute(name: string, value: string): void;
 }
@@ -23,6 +24,9 @@ function node(tag: string, attrs: Record<string, unknown> = {}): FakeLuciNode {
     appendChild(child) {
       this.children.push(child);
       return child;
+    },
+    replaceChildren(...items) {
+      this.children = items;
     },
     addEventListener() {},
     setAttribute(name, value) {
@@ -58,6 +62,11 @@ export function luciE(
   attrs?: Record<string, unknown> | null,
   children?: unknown,
 ) {
+  // LuCI passes a function to addEventListener under this very name, and
+  // writes false as an attribute, whose presence already means true.
+  for (const [name, value] of Object.entries(attrs ?? {}))
+    if (value === false || (typeof value === 'function' && /^on/.test(name)))
+      throw new Error(`E(<${tag}>): "${name}" does not work in LuCI`);
   const element = node(tag, attrs ?? {});
   luciAppend(element, children);
   return element;

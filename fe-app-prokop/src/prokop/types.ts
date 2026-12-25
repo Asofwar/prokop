@@ -782,6 +782,8 @@ export namespace Prokop {
     HISTORY_RETENTION_SET = 'history_retention_set',
     CONNECTIVITY_TEST = 'connectivity_test',
     SERVICE_PROBE = 'service_probe',
+    TEMPORARY_NODE = 'temporary_node',
+    GROUP_PREVIEW = 'group_preview',
     VALIDATE_NFQWS_STRATEGY_JSON = 'validate_nfqws_strategy_json',
     VALIDATE_NFQWS2_STRATEGY_JSON = 'validate_nfqws2_strategy_json',
     VALIDATE_BYEDPI_STRATEGY_JSON = 'validate_byedpi_strategy_json',
@@ -894,8 +896,48 @@ export namespace Prokop {
     subscriptionMetadata?: SubscriptionMetadata[];
     // R2: the pin guard moved the rule off a dead server chosen by hand.
     pinGuardSwitch?: PinGuardSwitch;
+    // #36: a choice of a server that the router ends by itself.
+    temporaryChoice?: TemporaryChoice;
+    // Devices the rule is limited to, or leaves out.
+    clients?: string[];
+    excludedClients?: string[];
     subscriptionNotices?: SubscriptionNotice[];
     outbounds: Outbound[];
+  }
+
+  // An unsaved URLTest or Priority group of the rule editor (group_preview).
+  // A URLTest group is one level; `current` is the level being edited.
+  export interface GroupDraft {
+    kind: 'urltest' | 'priority';
+    group?: string;
+    levels: Record<string, unknown>[];
+    current?: number;
+  }
+
+  // Servers are named by their position in GroupPreview.nodes.
+  export interface GroupPreviewLevel {
+    name: string;
+    direct: boolean;
+    before: number[] | null;
+    after: number[];
+    left_out: Record<string, number[]>;
+    unknown_countries: number;
+    inactive: Record<string, string>;
+  }
+
+  export interface GroupPreview {
+    success: boolean;
+    message?: string;
+    cached?: boolean;
+    nodes?: string[];
+    levels?: GroupPreviewLevel[];
+  }
+
+  export interface TemporaryChoice {
+    nodeName: string;
+    previousName: string;
+    until: number;
+    previousMissing: boolean;
   }
 
   export interface PinGuardSwitch {
@@ -907,7 +949,12 @@ export namespace Prokop {
   // What the generator tells about a subscription source
   // (singbox/generator push_subscription_notice): counts only.
   export interface SubscriptionNotice {
-    kind: 'node_limit' | 'large_source' | 'placeholders' | 'certificate_pin';
+    kind:
+      | 'node_limit'
+      | 'large_source'
+      | 'placeholders'
+      | 'certificate_pin'
+      | 'rate_limited';
     sourceIndex?: number;
     sourceSection?: string;
     count?: number;
@@ -915,6 +962,7 @@ export namespace Prokop {
     total?: number;
     dropped?: number;
     suggested?: number;
+    retryAt?: number;
   }
 
   export interface LatencyActionProgress {
@@ -1004,6 +1052,8 @@ export namespace Prokop {
     cmd_opts?: string;
     selector_proxy_links?: string[];
     subscription_urls?: string[];
+    source_ip_cidr?: string[];
+    excluded_source_ip_cidr?: string[];
     interfaces?: string[];
     outbound_jsons?: string[];
     subscription_url_settings?: string;

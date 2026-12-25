@@ -159,10 +159,13 @@ fn priority(s: &Value, name: &str, protected: bool) -> Check {
             }
             continue;
         }
-        mode(level, name, Some(&group))?;
-        filters(level, name, true)?;
+        self::level(level, name, &group)?;
     }
     Ok(())
+}
+pub(in crate::router) fn level(level: &Value, name: &str, group: &str) -> Check {
+    mode(level, name, Some(group))?;
+    filters(level, name, true)
 }
 pub(super) fn check(section: &Value, name: &str) -> Check {
     let data = &section["__inputs"];

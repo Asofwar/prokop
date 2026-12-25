@@ -6,7 +6,7 @@ mod network;
 mod reload_flow;
 mod rollback;
 mod selectors;
-pub(super) use selectors::remember;
+pub(super) use selectors::{remember, selectable};
 mod start;
 mod stop;
 pub(super) mod workers;

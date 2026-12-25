@@ -3217,6 +3217,21 @@ function validatePriorityLevelItemsBeforeSave(groupId, values, option) {
   return true;
 }
 
+// The levels of a group as the editor has them now, for the server preview.
+function priorityLevelDrafts(groupId, values, option) {
+  return normalizeDynamicListItems(values).map((value) =>
+    Object.assign(
+      {},
+      priorityLevelSettingsForValidation(groupId, value, option),
+      {
+        id: isExistingChildItem(groupId, value, "priority_level", "group")
+          ? value
+          : "",
+      },
+    ),
+  );
+}
+
 function addPriorityLevelItemOptions(itemSection, options = {}) {
   const parentSectionForItem =
     typeof options.parentSectionId === "function"
@@ -3681,7 +3696,18 @@ function pendingChildSettings(option, section_id, value, defaults) {
   return store[value];
 }
 
-function renderStackedJsonSettingsModal(title, map, onSave) {
+// The values the settings form shows, hidden fields included: the server
+// preview names the conditions behind a toggle that is off.
+function liveFormSettings(map) {
+  return Object.fromEntries(
+    map.children[0].children.map((option) => [
+      option.option,
+      option.formvalue("settings"),
+    ]),
+  );
+}
+
+function renderStackedJsonSettingsModal(title, map, onSave, onRender) {
   const modal = document.querySelector("#modal_overlay > .modal.cbi-modal");
   const activeMap = modal ? modal.querySelector(".cbi-map:not(.hidden)") : null;
   const buttonRow = modal ? modal.querySelector("div.button-row") : null;
@@ -3692,6 +3718,10 @@ function renderStackedJsonSettingsModal(title, map, onSave) {
   }
 
   return map.render().then((nodes) => {
+    if (typeof onRender === "function") {
+      onRender(nodes);
+    }
+
     const titleNode = E("span", [title ? ` » ${title}` : ""]);
     const originalButtonClass = buttonRow.getAttribute("class") || "";
     const originalButtonNodes = Array.from(buttonRow.childNodes);
@@ -3870,6 +3900,18 @@ function showChildItemSettingsModal(section_id, itemValue, option, settings) {
         settings.afterSave(value, nextInputValue, nextSettings, existing);
       }
     },
+    typeof settings.previewDraft === "function"
+      ? (nodes) =>
+          main.attachGroupPreview(
+            nodes,
+            settings.previewRule || section_id,
+            () =>
+              settings.previewDraft(
+                liveFormSettings(map),
+                existing ? value : "",
+              ),
+          )
+      : null,
   );
 }
 
@@ -3926,6 +3968,10 @@ function showUrlTestSettingsModal(
     keys: urlTestSettingsKeys(),
     defaults: defaultUrlTestSettings,
     addOptions: addUrlTestItemOptions,
+    previewDraft: (live, id) => ({
+      kind: "urltest",
+      levels: [Object.assign({}, live, { id })],
+    }),
     title: (name) => {
       const normalized = `${name || ""}`.trim();
       return !normalized || /^urltest-[a-z0-9]+-\d+$/.test(normalized)
@@ -3969,6 +4015,15 @@ function showPriorityLevelSettingsModal(
       addPriorityLevelItemOptions(itemSection, {
         parentSectionId: () => context.parentSectionId || "",
       }),
+    previewRule: context.parentSectionId,
+    previewDraft: (live, id) => {
+      const values = normalizeDynamicListItems(widget.getValue());
+      const levels = priorityLevelDrafts(groupId, values, option);
+      const position = context.adding ? -1 : values.indexOf(`${itemValue}`);
+      const current = position < 0 ? levels.length : position;
+      levels[current] = Object.assign({}, live, { id });
+      return { kind: "priority", group: groupId, levels, current };
+    },
     title: (name) => {
       const normalized = `${name || ""}`.trim();
       return normalized
@@ -4022,12 +4077,24 @@ function showPriorityGroupSettingsModal(
     return null;
   }
 
+  let levelList;
+
   return showChildItemSettingsModal(section_id, groupId, option, {
     typeName: "priority_group",
     valueOption: "name",
     keys: priorityGroupSettingsKeys(),
     defaults: defaultPriorityGroupSettings(),
-    addOptions: addPriorityGroupItemOptions,
+    addOptions: (itemSection, options) => {
+      addPriorityGroupItemOptions(itemSection, options);
+      levelList = itemSection.children.find(
+        (child) => child.option === "priority_level",
+      );
+    },
+    previewDraft: (live) => ({
+      kind: "priority",
+      group: groupId,
+      levels: priorityLevelDrafts(groupId, live.priority_level, levelList),
+    }),
     title: (name) => {
       if (context.adding) {
         return _("Priority settings");

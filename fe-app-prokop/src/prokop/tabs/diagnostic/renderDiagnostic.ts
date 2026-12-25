@@ -62,6 +62,15 @@ function renderDpiValidator() {
 
 const HELP_URL = 'https://github.com/Asofwar/prokop#readme';
 
+function renderDeviceField(id: string) {
+  return E('label', { class: 'fkp-diag-field' }, [
+    E('span', {}, _('Device')),
+    E('select', { id, class: 'cbi-input-select' }, [
+      E('option', { value: '' }, _('Any device')),
+    ]),
+  ]);
+}
+
 function renderSiteCheck() {
   return card(
     'site-check',
@@ -80,12 +89,7 @@ function renderSiteCheck() {
             maxLength: 253,
           }),
         ]),
-        E('label', { class: 'fkp-diag-field' }, [
-          E('span', {}, _('Device')),
-          E('select', { id: 'site-check-device', class: 'cbi-input-select' }, [
-            E('option', { value: '' }, _('Any device')),
-          ]),
-        ]),
+        renderDeviceField('site-check-device'),
         E(
           'button',
           {
@@ -106,7 +110,7 @@ function renderServiceCheck() {
     'service-check',
     _('Check a service'),
     _(
-      'The router asks several addresses of the service, each on its own path, and checks the HTTP code against the codes that confirm the service. No key or cookie is sent and the node of a rule is not switched.',
+      'The router asks several addresses of the service, each on its own path, and checks the HTTP code against the codes that confirm the service. No key or cookie is sent and the node of a rule is not switched. For a chosen device the route by the rules and its open connections are shown apart.',
     ),
     [
       E('div', { class: 'fkp-route__form' }, [
@@ -120,6 +124,7 @@ function renderServiceCheck() {
             ),
           ),
         ]),
+        renderDeviceField('service-check-device'),
         E(
           'button',
           {

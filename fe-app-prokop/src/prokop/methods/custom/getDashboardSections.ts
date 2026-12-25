@@ -53,10 +53,19 @@ type PinGuardEvent = {
   time: number;
 };
 
+type TemporaryNode = {
+  node?: string;
+  previous?: string;
+  until?: number;
+  problem?: string | null;
+};
+
 type SingBoxRuntimeMetadata = {
   urltestGroups: Record<string, UrlTestCacheGroup>;
   clashControllerHosts: string[];
   pinGuardEvents: Record<string, PinGuardEvent>;
+  subscriptionPauses: Record<string, number>;
+  temporaryNodes: Record<string, TemporaryNode>;
 };
 
 type PriorityCacheLevel = {
@@ -870,6 +879,26 @@ export function getPinGuardSwitch(
   };
 }
 
+// The temporary choice of this selector while it is in force, or the reason
+// why it could not end.
+export function getTemporaryChoice(
+  selector: ClashProxyEntry | undefined,
+  choices: Record<string, TemporaryNode>,
+  outbounds: Prokop.Outbound[],
+): Prokop.TemporaryChoice | undefined {
+  const choice = selector ? choices[selector.code] : undefined;
+  if (!selector || !choice?.node || !choice.previous) return undefined;
+  if (selector.value.now !== choice.node && !choice.problem) return undefined;
+  const nameOf = (code: string) =>
+    outbounds.find((outbound) => outbound.code === code)?.displayName || code;
+  return {
+    nodeName: nameOf(choice.node),
+    previousName: nameOf(choice.previous),
+    until: Number(choice.until) || 0,
+    previousMissing: Boolean(choice.problem),
+  };
+}
+
 async function readRuntimeMetadata(): Promise<SingBoxRuntimeMetadata> {
   const response = await ProkopShellMethods.getDashboardRuntimeMetadata();
   return response.success
@@ -882,8 +911,19 @@ async function readRuntimeMetadata(): Promise<SingBoxRuntimeMetadata> {
           response.data.clashControllerHosts,
         ),
         pinGuardEvents: parsePinGuardEvents(response.data.pinGuardEvents),
+        subscriptionPauses: response.data.subscriptionPauses ?? {},
+        temporaryNodes: (response.data.temporaryNodes ?? {}) as Record<
+          string,
+          TemporaryNode
+        >,
       }
-    : { urltestGroups: {}, clashControllerHosts: [], pinGuardEvents: {} };
+    : {
+        urltestGroups: {},
+        clashControllerHosts: [],
+        pinGuardEvents: {},
+        subscriptionPauses: {},
+        temporaryNodes: {},
+      };
 }
 
 function mergeUrlTestGroups(
@@ -1337,6 +1377,7 @@ const SUBSCRIPTION_NOTICE_KINDS = new Set([
   'large_source',
   'placeholders',
   'certificate_pin',
+  'rate_limited',
 ]);
 
 // R1, R6, adjacent 9: the notices of the sources this rule has now. Shown
@@ -1345,10 +1386,26 @@ export function getSubscriptionNotices(
   section: Prokop.ConfigSection,
   sourceCount: number,
   dashboardCache?: DashboardSectionCache,
+  pauses: Record<string, number> = {},
 ) {
-  const notices = Array.isArray(dashboardCache?.subscriptionNotices)
-    ? dashboardCache.subscriptionNotices
+  const notices: Prokop.SubscriptionNotice[] = Array.isArray(
+    dashboardCache?.subscriptionNotices,
+  )
+    ? [...dashboardCache.subscriptionNotices]
     : [];
+  // A pause comes from the running updater, not from the generated cache.
+  for (let sourceIndex = 1; sourceIndex <= sourceCount; sourceIndex++) {
+    const sourceSection = `${section['.name']}-subscription-${sourceIndex}`;
+    const retryAt = pauses[sourceSection];
+    if (retryAt) {
+      notices.push({
+        kind: 'rate_limited',
+        sourceIndex,
+        sourceSection,
+        retryAt,
+      });
+    }
+  }
   const visible = notices.filter(
     (notice) =>
       notice &&
@@ -1442,6 +1499,7 @@ export async function getDashboardSections(): Promise<IGetDashboardSectionsRespo
                 section,
                 subscriptionSourceCount,
                 dashboardCache,
+                runtimeMetadata.subscriptionPauses,
               )
             : undefined;
           const cachedProxyLinks = new Map<string, string>();
@@ -1476,6 +1534,13 @@ export async function getDashboardSections(): Promise<IGetDashboardSectionsRespo
               runtimeMetadata.pinGuardEvents,
               outbounds,
             ),
+            temporaryChoice: getTemporaryChoice(
+              selector,
+              runtimeMetadata.temporaryNodes,
+              outbounds,
+            ),
+            clients: uciListValues(section.source_ip_cidr),
+            excludedClients: uciListValues(section.excluded_source_ip_cidr),
             subscriptionNotices,
             outbounds,
           };

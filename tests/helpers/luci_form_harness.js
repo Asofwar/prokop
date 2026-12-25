@@ -359,6 +359,7 @@ function createStagedUciStore(config, initial) {
 class FakeNode {
   constructor(tag, attrs, children) {
     this.nodeName = `${tag || "div"}`.toUpperCase();
+    this.nodeType = 1;
     this.attrs = Object.assign({}, attrs || {});
     this.childNodes = [];
     this.parentNode = null;
@@ -410,6 +411,10 @@ class FakeNode {
     if (index >= 0) this.childNodes.splice(index, 1);
     if (node instanceof FakeNode) node.parentNode = null;
     return node;
+  }
+  replaceChildren(...nodes) {
+    this.childNodes.slice().forEach((node) => this.removeChild(node));
+    this.append(...nodes);
   }
   setAttribute(name, value) {
     this.attrs[name] = `${value}`;

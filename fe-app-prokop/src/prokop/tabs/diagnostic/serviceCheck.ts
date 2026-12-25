@@ -1,8 +1,9 @@
 import { asText } from '../../../helpers/asText';
 import { ProkopShellMethods } from '../../methods';
 import { Prokop } from '../../types';
-import { renderProvenance } from '../../ui/status';
-import type { SiteRow } from './siteCheck';
+import { formatDateTime } from '../../ui/time';
+import { initDeviceSelect, type LoadDevices } from './deviceSelect';
+import { renderRow, routeRow, type SiteRow } from './siteCheck';
 import type { StatusTone } from './statusLabels';
 
 // "Check a service" (#27): ready targets of a service, each asked on its own
@@ -15,6 +16,18 @@ export const SERVICE_PROFILES: { id: string; label: string }[] = [
   { id: 'youtube', label: 'YouTube' },
   { id: 'openai', label: 'OpenAI' },
 ];
+
+interface DeviceConnection {
+  chains?: string[];
+  start?: string;
+  metadata?: {
+    sourceIP?: string;
+    host?: string;
+    sniffHost?: string;
+    network?: string;
+    destinationPort?: string | number;
+  };
+}
 
 function codes(list: number[]) {
   return list.join(', ');
@@ -187,26 +200,109 @@ export function serviceTargetVerdict(target: Prokop.ServiceProbeTarget): {
   }
 }
 
-function renderRow(row: SiteRow) {
+// The connection of this very device to the name, the latest of those that
+// sing-box has open now; it does not keep closed ones.
+export function deviceConnection(
+  data: unknown,
+  device: string,
+  host: string,
+): DeviceConnection | undefined {
+  const list = (data as { connections?: DeviceConnection[] } | undefined)
+    ?.connections;
+  return (Array.isArray(list) ? list : [])
+    .filter(
+      ({ metadata, chains }) =>
+        metadata?.sourceIP === device &&
+        (metadata.sniffHost || metadata.host || '').toLowerCase() === host &&
+        chains?.length,
+    )
+    .sort((a, b) => startedAt(b) - startedAt(a))[0];
+}
+
+function startedAt(connection: DeviceConnection) {
+  return Date.parse(connection.start || '') || 0;
+}
+
+// What the configuration assigns to the device and what the device really
+// does. Only these two describe one client, so only they are compared; the
+// request of the router is a client of its own.
+export function deviceRows(
+  trace: Prokop.RouteTrace | undefined,
+  connection: DeviceConnection | undefined,
+): SiteRow[] {
+  const outbound =
+    trace?.outbound.provenance === 'simulated'
+      ? String(trace.outbound.value || '')
+      : '';
+  const route: SiteRow = trace
+    ? routeRow(trace)
+    : {
+        label: '',
+        value: _('Rule not calculated'),
+        note: _('The route check did not complete. Try again.'),
+        provenance: 'unknown',
+        tone: 'neutral',
+      };
+  const expected = {
+    ...route,
+    label: _('Expected route'),
+    note: [route.note, outbound && `${_('Outbound')}: ${outbound}`]
+      .filter(Boolean)
+      .join('. '),
+  };
+  if (!connection)
+    return [
+      expected,
+      {
+        label: _('Device connection'),
+        value: _('No open connection now'),
+        note: _('Open the service on the device and repeat the check.'),
+        provenance: 'unknown',
+        tone: 'neutral',
+      },
+    ];
+
+  const chains = connection.chains || [];
+  const { network, destinationPort } = connection.metadata || {};
+  // The route is calculated for TCP 443; rules may treat QUIC differently.
+  const comparable =
+    network?.toLowerCase() === 'tcp' && String(destinationPort) === '443';
+  const differs = comparable && outbound && !chains.includes(outbound);
+  const opened = startedAt(connection);
   return [
-    E('dt', {}, asText(row.label)),
-    E('dd', {}, [
-      E('span', { class: 'fkp-site__value' }, [
-        E(
-          'span',
-          row.tone === 'neutral' ? {} : { class: `fkp-diag-text--${row.tone}` },
-          asText(row.value),
-        ),
-        ' ',
-        renderProvenance(row.provenance),
-      ]),
-      row.note ? E('small', {}, asText(row.note)) : '',
-    ]),
+    expected,
+    {
+      label: _('Device connection'),
+      value: chains.join(' → '),
+      note: [
+        opened && _('Opened: %s').replace('%s', formatDateTime(opened / 1000)),
+        !comparable &&
+          _('Not TCP 443, so it is not compared with the expected route'),
+        differs &&
+          _(
+            'Differs from the expected route. A connection keeps the route it was opened with: reopen the service on the device and repeat the check',
+          ),
+      ]
+        .filter(Boolean)
+        .join('. '),
+      provenance: 'observed',
+      tone: differs ? 'warning' : 'neutral',
+    },
   ];
 }
 
-export function renderServiceResult(result: Prokop.ServiceProbeResult) {
-  return result.targets.map((target) => {
+function facts(rows: SiteRow[]) {
+  return E('dl', { class: 'fkp-route__facts' }, rows.flatMap(renderRow));
+}
+
+export function renderServiceResult(
+  result: Prokop.ServiceProbeResult,
+  device?: {
+    label: string;
+    rows: SiteRow[][];
+  },
+) {
+  const targets = result.targets.map((target, index) => {
     const verdict = serviceTargetVerdict(target);
     return E('div', { class: 'fkp-service__target' }, [
       E('h4', {}, [
@@ -217,42 +313,90 @@ export function renderServiceResult(result: Prokop.ServiceProbeResult) {
           asText(verdict.text),
         ),
       ]),
-      E(
-        'dl',
-        { class: 'fkp-route__facts' },
-        serviceTargetRows(target).flatMap(renderRow),
-      ),
+      ...(device
+        ? [
+            E('h5', {}, asText(device.label)),
+            facts(device.rows[index]),
+            E('h5', {}, _('Request of the router itself')),
+          ]
+        : []),
+      facts(serviceTargetRows(target)),
     ]);
   });
+  const notes = [
+    device &&
+      _(
+        'The router is a separate client: its route may differ from the route of the device, and this is not an error.',
+      ),
+    result.profile === 'youtube' &&
+      _(
+        'Only the site, a thumbnail and the API were checked. The speed of video was not measured.',
+      ),
+  ].filter(Boolean) as string[];
+  return [
+    ...targets,
+    ...notes.map((note) => E('p', { class: 'fkp-diag-hint' }, asText(note))),
+  ];
 }
 
-export function initServiceCheck() {
+export function initServiceCheck(loadDevices?: LoadDevices) {
   const button = document.getElementById(
     'service-check-run',
   ) as HTMLButtonElement | null;
   const select = document.getElementById(
     'service-check-profile',
   ) as HTMLSelectElement | null;
+  const deviceSelect = document.getElementById(
+    'service-check-device',
+  ) as HTMLSelectElement | null;
   const container = document.getElementById('service-check-result');
   if (!button || !select || !container || button.onclick) return;
 
-  select.onchange = () => container.replaceChildren();
+  const clear = () => container.replaceChildren();
+  select.onchange = clear;
+  initDeviceSelect(deviceSelect, loadDevices, clear);
   button.onclick = async () => {
     const profile = select.value;
+    const device = deviceSelect?.value || '';
+    const label = deviceSelect?.selectedOptions?.[0]?.textContent || device;
+    const stale = () =>
+      select.value !== profile || (deviceSelect?.value || '') !== device;
     container.textContent = _('Checking…');
     button.disabled = true;
     try {
       const response = await ProkopShellMethods.serviceProbe(profile);
-      if (select.value !== profile) return;
+      if (stale()) return;
       if (!response.success || !Array.isArray(response.data?.targets)) {
         container.textContent = _(
           'The service check did not complete. Try again.',
         );
         return;
       }
-      container.replaceChildren(...renderServiceResult(response.data));
+      const result = response.data;
+      if (!device) {
+        container.replaceChildren(...renderServiceResult(result));
+        return;
+      }
+      const [connections, ...traces] = await Promise.all([
+        ProkopShellMethods.getClashApiConnections(),
+        ...result.targets.map(({ host }) =>
+          ProkopShellMethods.routeTrace(host, device, 'TCP', '443'),
+        ),
+      ]);
+      if (stale()) return;
+      const open = connections.success ? connections.data : undefined;
+      const rows = result.targets.map(({ host }, index) => {
+        const trace = traces[index];
+        return deviceRows(
+          trace.success && trace.data?.target ? trace.data : undefined,
+          deviceConnection(open, device, host),
+        );
+      });
+      container.replaceChildren(
+        ...renderServiceResult(result, { label, rows }),
+      );
     } catch (_error) {
-      if (select.value === profile)
+      if (!stale())
         container.textContent = _(
           'The service check did not complete. Try again.',
         );

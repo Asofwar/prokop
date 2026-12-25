@@ -246,6 +246,8 @@ impl Client {
                 "clash-close-all-connections-result",
             ),
         };
+        let manual = method == "PUT" && origin != "auto";
+        let _held = manual.then(priority::temporary::hold);
         let mut cmd = self.curl(5);
         cmd.args([
             "-X",
@@ -261,8 +263,9 @@ impl Client {
         if value["success"] != true {
             return Err(value);
         }
-        if method == "PUT" && origin != "auto" {
-            lifecycle::remember(key, tag)
+        if manual {
+            lifecycle::remember(key, tag);
+            priority::temporary::forget(key)
         }
         Ok(value)
     }

@@ -1,14 +1,14 @@
 # RU translations for PROKOP package.
 # Copyright (C) 2026 THE PROKOP COPYRIGHT HOLDER
 # This file is distributed under the same license as the PROKOP package.
-# Claude, 2026.
+# Asofwar, 2026.
 #
 msgid ""
 msgstr ""
 "Project-Id-Version: PROKOP\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-19 17:32+0000\n"
-"PO-Revision-Date: 2026-12-19 17:32+0000\n"
+"POT-Creation-Date: 2026-12-25 20:37+0300\n"
+"PO-Revision-Date: 2026-12-25 20:37+0300\n"
 "Last-Translator: Asofwar\n"
 "Language-Team: none\n"
 "Language: ru\n"
@@ -245,8 +245,14 @@ msgstr "0–5; 0 отключает автоматические изменен�
 msgid "1–8 domains, spread evenly over the list; a domain without an address is replaced by the next one."
 msgstr "1–8 доменов, равномерно по списку; домен без адреса заменяется следующим."
 
+msgid "2 hours"
+msgstr "2 часа"
+
 msgid "3–7 attempts per strategy and target in each check."
 msgstr "3–7 попыток на стратегию и цель в каждой проверке."
+
+msgid "30 minutes"
+msgstr "30 минут"
 
 msgid "50 connections per torrent, disconnect after 30 seconds"
 msgstr "50 соединений на торрент, отключение через 30 секунд"
@@ -440,6 +446,9 @@ msgstr "Добавить адрес"
 msgid "Add at least one DNS server"
 msgstr "Добавьте хотя бы один DNS-сервер"
 
+msgid "Add at least one level first."
+msgstr "Сначала добавьте хотя бы один уровень."
+
 msgid "Add domain to pending changes"
 msgstr "Добавить домен в ожидающие изменения"
 
@@ -473,6 +482,9 @@ msgstr "Добавьте URL или локальные пути к списка�
 msgid "Add…"
 msgstr "Добавить…"
 
+msgid "Added"
+msgstr "Добавятся"
+
 msgid "Additional marking rules found"
 msgstr "Найдены дополнительные правила маркировки"
 
@@ -503,14 +515,23 @@ msgstr "Дополнительные настройки"
 msgid "After a change Prokop keeps checking it for %s; a strategy that fails twice in a row is rolled back."
 msgstr "После изменения Prokop проверяет стратегию ещё %s; стратегия, которая дважды подряд не прошла проверку, откатывается."
 
+msgid "after the change"
+msgstr "после изменения"
+
 msgid "All"
 msgstr "Все"
 
 msgid "All check results"
 msgstr "Все результаты проверки"
 
+msgid "all devices"
+msgstr "все устройства"
+
 msgid "All devices"
 msgstr "Все устройства"
+
+msgid "all devices except %s"
+msgstr "все устройства, кроме %s"
 
 msgid "All events"
 msgstr "Все события"
@@ -556,6 +577,9 @@ msgstr "Обеспечивает доступ к YACD из WAN. Убедитес
 
 msgid "Allows limiting the list of servers for URLTest"
 msgstr "Позволяет ограничить список серверов для URLTest"
+
+msgid "Already in a higher level"
+msgstr "Уже на более высоком уровне"
 
 msgid "Always"
 msgstr "Всегда"
@@ -1241,8 +1265,14 @@ msgstr "Проверки выполняются на роутере и не по
 msgid "Checks that the parameters are valid. It does not test site reachability or bypass effectiveness."
 msgstr "Проверяет корректность параметров. Не проверяет доступность сайтов и эффективность обхода."
 
+msgid "Choice lasts"
+msgstr "Выбор действует"
+
 msgid "Choose a list of a DPI rule."
 msgstr "Выберите список DPI-правила."
+
+msgid "Choose a server below: later the rule returns to %s. It applies to: %s."
+msgstr "Выберите сервер ниже: потом правило вернётся к «%s». Для кого: %s."
 
 msgid "Choose a supported privacy profile or explicitly turn it off."
 msgstr "Выберите поддерживаемый профиль или отключите защиту для этого правила."
@@ -1607,6 +1637,9 @@ msgstr "Считать трафик по устройствам"
 msgid "Counting traffic per device is off: Settings, Network, Count traffic per device."
 msgstr "Подсчёт трафика по устройствам выключен: «Настройки», «Сеть», «Считать трафик по устройствам»."
 
+msgid "Country is not known yet"
+msgstr "Страна пока неизвестна"
+
 msgid "Counts how much each device on the source interfaces sends and receives, for Monitoring > Devices. The counters start from zero when Prokop starts"
 msgstr "Считает, сколько отправляет и получает каждое устройство на исходных интерфейсах, для раздела «Мониторинг» → «Устройства». Счётчики начинаются с нуля при запуске Prokop"
 
@@ -1727,6 +1760,9 @@ msgstr "Устройство"
 msgid "Device address"
 msgstr "Адрес устройства"
 
+msgid "Device connection"
+msgstr "Соединение устройства"
+
 msgid "Device filter"
 msgstr "Фильтр по устройствам"
 
@@ -1768,6 +1804,9 @@ msgstr "Диагностика"
 
 msgid "Diagnostics has not been run yet"
 msgstr "Диагностика ещё не запускалась"
+
+msgid "Differs from the expected route. A connection keeps the route it was opened with: reopen the service on the device and repeat the check"
+msgstr "Отличается от ожидаемого маршрута. Соединение остаётся на маршруте, с которым его открыли: откройте сервис на устройстве заново и повторите проверку"
 
 msgid "direct"
 msgstr "напрямую"
@@ -1924,6 +1963,9 @@ msgstr "Не применять эту секцию к указанным лок
 
 msgid "Do not fragment"
 msgstr "Не фрагментировать"
+
+msgid "Do not match the conditions"
+msgstr "Не подходят под условия"
 
 msgid "Do not test servers from these countries."
 msgstr "Не тестировать серверы из этих стран."
@@ -2101,6 +2143,9 @@ msgstr "Такой тег JSON outbound уже используется"
 
 msgid "Duplicate value"
 msgstr "Дублирующееся значение"
+
+msgid "Duplicates of another server"
+msgstr "Дубли других серверов"
 
 msgid "Duration"
 msgstr "Длительность"
@@ -2312,6 +2357,9 @@ msgstr "Исключить из этого уровня серверы с одн
 msgid "Exclude servers with one of the selected transports from this level."
 msgstr "Исключить из этого уровня серверы с одним из выбранных транспортов."
 
+msgid "Excluded by the conditions"
+msgstr "Исключены условиями"
+
 msgid "Excluded devices"
 msgstr "Исключённые устройства"
 
@@ -2326,6 +2374,9 @@ msgstr "Ожидаемые коды HTTP: %s"
 
 msgid "Expected HTTP status"
 msgstr "Ожидаемый HTTP-код"
+
+msgid "Expected route"
+msgstr "Ожидаемый маршрут"
 
 msgid "Expecting: %s"
 msgstr "Ожидается: %s"
@@ -2467,6 +2518,9 @@ msgstr "Критическая"
 
 msgid "file %s of %s"
 msgstr "файл %s из %s"
+
+msgid "Filled in, but not applied"
+msgstr "Заполнено, но не действует"
 
 msgid "Find domains in recent error logs"
 msgstr "Найти домены в недавних ошибках"
@@ -2624,6 +2678,9 @@ msgstr "Достигнут часовой лимит попыток."
 msgid "Hourly limit reached"
 msgstr "Достигнут лимит переключений в час"
 
+msgid "How long the choice lasts"
+msgstr "Сколько действует выбор"
+
 msgid "How often higher priority levels are checked while a lower level is active"
 msgstr "Как часто проверять верхние уровни приоритета, пока активен нижний уровень"
 
@@ -2698,6 +2755,9 @@ msgstr "Выполняется"
 
 msgid "In snapshot"
 msgstr "В снимке"
+
+msgid "in total"
+msgstr "всего"
 
 msgid "In use: sing-box does not answer; names of VPN sections stay blocked, other names use the regular DNS"
 msgstr "Используется: sing-box не отвечает, имена VPN-секций остаются заблокированными, остальные идут через обычный DNS"
@@ -3136,6 +3196,9 @@ msgstr "Блокируется правилом."
 
 msgid "It is excluded from Prokop routing."
 msgstr "Исключена из маршрутизации Prokop."
+
+msgid "It is looked up when the settings are applied, so the result may differ."
+msgstr "Страну определяют при применении настроек, поэтому итог может отличаться."
 
 msgid "It is not in a DPI rule."
 msgstr "Не входит в DPI-правило."
@@ -3662,6 +3725,9 @@ msgstr "нет данных"
 msgid "No data"
 msgstr "Нет данных"
 
+msgid "No data: the rule has no servers in the applied configuration yet. Save and apply it first."
+msgstr "Нет данных: в применённой конфигурации у правила ещё нет серверов. Сначала сохраните и примените его."
+
 msgid "No DNS records for this name"
 msgstr "Для этого имени нет DNS-записей"
 
@@ -3703,6 +3769,9 @@ msgstr "Измерений пока нет."
 
 msgid "No new connections yet. Open the site or app you want to check."
 msgstr "Новых соединений пока нет. Откройте сайт или приложение, которое хотите проверить."
+
+msgid "No open connection now"
+msgstr "Сейчас открытых соединений нет"
 
 msgid "No other marking rules found"
 msgstr "Другие правила маркировки не найдены"
@@ -3881,8 +3950,14 @@ msgstr "Не поддерживается"
 msgid "Not synchronized: TLS and Reality connections and subscription downloads may fail while the time is wrong. Check NTP in System → System."
 msgstr "Не синхронизированы: пока время неверное, соединения TLS и Reality и загрузка подписок могут не работать. Проверьте NTP в разделе Система → Система."
 
+msgid "Not TCP 443, so it is not compared with the expected route"
+msgstr "Это не TCP 443, поэтому с ожидаемым маршрутом не сравнивается"
+
 msgid "not used"
 msgstr "не используется"
+
+msgid "not used with the chosen server filtering"
+msgstr "не используется при выбранной фильтрации серверов"
 
 msgid "Nothing found"
 msgstr "Ничего не найдено"
@@ -4016,6 +4091,9 @@ msgstr "В конфигурацию попадают только первые �
 msgid "Only the newest %d history records are kept; older ones are deleted."
 msgstr "Останутся только последние записи истории (%d), более старые будут удалены."
 
+msgid "Only the site, a thumbnail and the API were checked. The speed of video was not measured."
+msgstr "Проверены только сайт, миниатюра и API. Скорость видео не измерялась."
+
 msgid "Only the specified servers."
 msgstr "Только указанные серверы."
 
@@ -4052,8 +4130,14 @@ msgstr "Открыть правила"
 msgid "Open settings"
 msgstr "Открыть настройки"
 
+msgid "Open the service on the device and repeat the check."
+msgstr "Откройте сервис на устройстве и повторите проверку."
+
 msgid "Open TorrServer"
 msgstr "Открыть TorrServer"
+
+msgid "Opened: %s"
+msgstr "Открыто: %s"
 
 msgid "Operation failed"
 msgstr "Операция не выполнена"
@@ -4282,6 +4366,9 @@ msgstr "подготовка изолированной проверки"
 
 msgid "Preview changes"
 msgstr "Посмотреть изменения"
+
+msgid "Preview servers"
+msgstr "Показать состав"
 
 msgid "Priority"
 msgstr "Приоритет"
@@ -4694,6 +4781,9 @@ msgstr "Исключить из уровня указанные серверы."
 msgid "Remove…"
 msgstr "Удалить…"
 
+msgid "Removed"
+msgstr "Уйдут"
+
 msgid "Removing"
 msgstr "Удаление"
 
@@ -4714,6 +4804,9 @@ msgstr "Для подтверждения повторите проверку ч
 
 msgid "Request"
 msgstr "Запрос"
+
+msgid "Request of the router itself"
+msgstr "Запрос самого роутера"
 
 msgid "Require a username and password for the local mixed proxy"
 msgstr "Требовать логин и пароль для локального смешанного прокси"
@@ -4897,6 +4990,9 @@ msgstr "Повторите проверку. Если ошибка повтор�
 
 msgid "Retry this check"
 msgstr "Повторить эту проверку"
+
+msgid "Return now"
+msgstr "Вернуть сейчас"
 
 msgid "Returned to a higher priority"
 msgstr "Возврат на более высокий приоритет"
@@ -5282,6 +5378,15 @@ msgstr "Сервер недоступен"
 msgid "server_port must be a number from 1 to 65535"
 msgstr "server_port должен быть числом от 1 до 65535"
 
+msgid "Servers now"
+msgstr "Серверов сейчас"
+
+msgid "Servers taken"
+msgstr "Войдут"
+
+msgid "Servers whose country is not known yet"
+msgstr "Серверов с неизвестной пока страной"
+
 msgid "Service"
 msgstr "Служба"
 
@@ -5344,6 +5449,9 @@ msgstr "Показано %d из %d"
 
 msgid "Shown: the %d addresses with the most traffic of %d."
 msgstr "Показаны %d адресов с наибольшим трафиком из %d."
+
+msgid "Shows which servers of the applied configuration the group would take. Nothing is saved or restarted."
+msgstr "Показывает, какие серверы применённой конфигурации войдут в группу. Ничего не сохраняется и не перезапускается."
 
 msgid "sing-box"
 msgstr "sing-box"
@@ -5765,6 +5873,9 @@ msgstr "Telegram не принял текст сообщения"
 msgid "Telegram refused the request"
 msgstr "Telegram отклонил запрос"
 
+msgid "Temporary choice: %s until %s, then back to %s. It applies to: %s."
+msgstr "Временный выбор: «%s» до %s, затем снова «%s». Для кого: %s."
+
 msgid "Temporary storage is unavailable."
 msgstr "Временное хранилище недоступно."
 
@@ -6053,6 +6164,9 @@ msgstr "Первый Bootstrap DNS-сервер должен быть IP-адр�
 msgid "The follow-up check passed."
 msgstr "Повторная проверка пройдена."
 
+msgid "The group has no servers: Prokop will refuse this configuration."
+msgstr "В группе нет серверов: Prokop не примет такую конфигурацию."
+
 msgid "The header has no value"
 msgstr "У заголовка нет значения"
 
@@ -6176,6 +6290,12 @@ msgstr "Устаревшие условия нельзя конвертиров�
 msgid "The legacy settings are converted. Save the rule to keep the change."
 msgstr "Устаревшие настройки конвертированы. Сохраните правило, чтобы сохранить изменение."
 
+msgid "the level is a direct connection"
+msgstr "уровень работает напрямую"
+
+msgid "The level is empty: traffic goes to the next one."
+msgstr "Уровень пуст: трафик пойдёт на следующий."
+
 msgid "The limit of manual snapshots is reached. Delete one in History first."
 msgstr "Достигнут лимит ручных снимков. Сначала удалите один из них в Истории."
 
@@ -6251,8 +6371,14 @@ msgstr "Уведомление скрыто, больше в правиле ни
 msgid "The package is removed from the router."
 msgstr "Пакет будет удалён с роутера."
 
+msgid "The preview failed"
+msgstr "Не удалось показать состав"
+
 msgid "The previous automatic change is still under observation; the next one waits for it."
 msgstr "Предыдущее автоматическое изменение ещё под наблюдением; следующее ждёт его окончания."
+
+msgid "The previous choice is gone: choose a server or a group"
+msgstr "Прежнего выбора больше нет: выберите сервер или группу"
 
 msgid "the previous DNS block list stays in place"
 msgstr "предыдущий список блокировки DNS остаётся"
@@ -6289,6 +6415,9 @@ msgstr "прозрачный прокси Prokop"
 
 msgid "The Prokop update failed. The previous version and settings were restored."
 msgstr "Обновить Prokop не удалось. Восстановлены прежняя версия и настройки."
+
+msgid "The provider limits requests (HTTP 429). The servers received earlier stay in use; automatic updates resume after %s."
+msgstr "Провайдер ограничил запросы (HTTP 429). Полученные ранее серверы продолжают работать; автообновление возобновится после %s."
 
 msgid "The recommendation is not confirmed yet."
 msgstr "Рекомендация ещё не подтверждена."
@@ -6341,8 +6470,8 @@ msgstr "Маршрут рассчитывается по конфигураци�
 msgid "the route of an IPv6 address is not calculated"
 msgstr "маршрут для адреса IPv6 не рассчитывается"
 
-msgid "The router asks several addresses of the service, each on its own path, and checks the HTTP code against the codes that confirm the service. No key or cookie is sent and the node of a rule is not switched."
-msgstr "Роутер запрашивает несколько адресов сервиса, каждый по своему пути, и сравнивает код HTTP с кодами, которые подтверждают работу сервиса. Ключи и cookies не передаются, узел правила не переключается."
+msgid "The router asks several addresses of the service, each on its own path, and checks the HTTP code against the codes that confirm the service. No key or cookie is sent and the node of a rule is not switched. For a chosen device the route by the rules and its open connections are shown apart."
+msgstr "Роутер запрашивает несколько адресов сервиса, каждый по своему пути, и сравнивает код HTTP с кодами, которые подтверждают работу сервиса. Ключи и cookies не передаются, узел правила не переключается. Для выбранного устройства отдельно показаны маршрут по правилам и его открытые соединения."
 
 msgid "The router clock is behind (earlier than the release of this version). Autotune measures, applies and judges nothing until NTP sets the time."
 msgstr "Часы роутера отстают (показывают время раньше выхода этой версии). Пока NTP не установит время, автоподбор ничего не замеряет, не применяет и не оценивает."
@@ -6382,6 +6511,9 @@ msgstr "Роутер не сообщает этапы этого действи�
 
 msgid "The router does not route this address through FakeIP, so Prokop cannot check a strategy change for it."
 msgstr "Роутер направляет этот адрес не через FakeIP, поэтому Prokop не может проверить для него смену стратегии."
+
+msgid "The router is a separate client: its route may differ from the route of the device, and this is not an error."
+msgstr "Роутер — отдельный клиент: его маршрут может отличаться от маршрута устройства, и это не ошибка."
 
 msgid "The router management service is unavailable."
 msgstr "Служба управления роутером недоступна."
@@ -6593,8 +6725,14 @@ msgstr "Цель недоступна ни одним способом; возм
 msgid "The targets work without bypass."
 msgstr "Цели работают без обхода."
 
+msgid "The temporary choice is over, but the previous one, %s, is gone after an update. The current choice stays: choose a server or a group."
+msgstr "Временный выбор закончился, но прежнего — «%s» — после обновления больше нет. Текущий выбор остаётся: выберите сервер или группу."
+
 msgid "The test could not run"
 msgstr "Проверку не удалось запустить"
+
+msgid "the toggle is off"
+msgstr "переключатель выключен"
 
 msgid "The TorrServer program was changed outside Prokop; Prokop left it as it is"
 msgstr "Программа TorrServer изменена не через Prokop; Prokop оставил её как есть"
@@ -7018,6 +7156,12 @@ msgstr "Нестабильно"
 
 msgid "Unstable without bypass; a stable strategy was found."
 msgstr "Без обхода нестабильно; найдена стабильная стратегия."
+
+msgid "Until a set time"
+msgstr "До указанного времени"
+
+msgid "Until changed"
+msgstr "Пока не изменю"
 
 msgid "Up to 8 domains; exactly these are checked."
 msgstr "До 8 доменов; проверяются именно они."

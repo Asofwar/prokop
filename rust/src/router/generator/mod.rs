@@ -8,6 +8,7 @@ mod country;
 pub(super) mod dns;
 mod groups;
 mod nodes;
+pub(super) mod preview;
 mod proxies;
 mod routes;
 pub(super) mod sets;

@@ -5,11 +5,13 @@ mod bootstrap;
 mod download;
 mod metadata;
 pub(super) mod parser;
+mod pause;
 mod storage;
 mod update;
 use super::*;
 use crate::subscription::valid;
 use metadata::Metadata;
+pub(super) use pause::pauses;
 use std::cell::OnceCell;
 use storage::{nonempty, safe, source_id, Keep, Paths, Profile};
 
@@ -75,6 +77,7 @@ struct Session<'a> {
     targets: Vec<String>,
     client: download::Client,
     scheduled: bool,
+    manual: bool,
     list_proxy_only: bool,
 }
 impl<'a> Session<'a> {
@@ -89,6 +92,7 @@ impl<'a> Session<'a> {
             targets,
             client,
             scheduled: false,
+            manual: false,
             list_proxy_only: false,
         })
     }
@@ -277,10 +281,14 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
                 }
                 "update-source" => return session.update_one(params),
                 "update-request" => {
-                    session.scheduled = a(0) != "1";
+                    session.manual = a(0) == "1";
+                    session.scheduled = !session.manual;
                     session.request(a(1), a(2))?;
                 }
-                "prefetch-request" => session.prefetch(a(0) == "1", a(1), a(2), Path::new(a(3)))?,
+                "prefetch-request" => {
+                    session.manual = a(0) == "1";
+                    session.prefetch(session.manual, a(1), a(2), Path::new(a(3)))?;
+                }
                 "prepare-caches" => {
                     return session.prepare(
                         field_or(params, 0, "startup"),

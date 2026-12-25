@@ -10,6 +10,7 @@ import {
   type PathKind,
 } from '../monitoring/connectionView';
 import { probe, resultView, type RowResult } from './connectivityMatrix';
+import { initDeviceSelect, type LoadDevices } from './deviceSelect';
 import type { StatusTone } from './statusLabels';
 
 // "Check a site": one address answers "why does X not open" with the route
@@ -203,7 +204,7 @@ export function siteConclusion(trace: Prokop.RouteTrace, result: RowResult) {
     .join(' ');
 }
 
-function renderRow(row: SiteRow) {
+export function renderRow(row: SiteRow) {
   return [
     E('dt', {}, asText(row.label)),
     E('dd', {}, [
@@ -236,9 +237,7 @@ export function routeTraceFailureText(response: {
   return _('The route check did not complete. Try again.');
 }
 
-export function initSiteCheck(
-  loadDevices?: () => Promise<Record<string, string>>,
-) {
+export function initSiteCheck(loadDevices?: LoadDevices) {
   const button = document.getElementById(
     'site-check-run',
   ) as HTMLButtonElement | null;
@@ -251,17 +250,7 @@ export function initSiteCheck(
   const container = document.getElementById('site-check-result');
   if (!button || !input || !container || button.onclick) return;
 
-  void loadDevices?.()
-    .then((devices) => {
-      if (!device) return;
-      for (const [ip, name] of Object.entries(devices || {}))
-        device.appendChild(
-          E('option', { value: ip }, asText(`${name || ip} (${ip})`)),
-        );
-    })
-    .catch(() => {
-      /* the selector keeps "Any device" */
-    });
+  initDeviceSelect(device, loadDevices, () => container.replaceChildren());
 
   input.onkeydown = (event) => {
     if (event.key === 'Enter') button.click();
@@ -275,6 +264,8 @@ export function initSiteCheck(
       return;
     }
     const source = device?.value || '';
+    const stale = () =>
+      input.value.trim() !== target || (device?.value || '') !== source;
     container.textContent = _('Checking…');
     button.disabled = true;
     try {
@@ -282,7 +273,7 @@ export function initSiteCheck(
         ProkopShellMethods.routeTrace(target, source, 'TCP', '443'),
         probe({ host: target, type: 'HTTPS', port: '443' }),
       ]);
-      if (input.value.trim() !== target) return;
+      if (stale()) return;
       if (!trace.success || !trace.data?.target) {
         container.textContent = routeTraceFailureText(trace);
         return;
@@ -318,7 +309,7 @@ export function initSiteCheck(
           : []),
       );
     } catch (_error) {
-      if (input.value.trim() === target)
+      if (!stale())
         container.textContent = routeTraceFailureText({ success: false });
     } finally {
       button.disabled = false;

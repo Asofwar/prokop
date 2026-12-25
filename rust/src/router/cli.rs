@@ -61,7 +61,7 @@ mod tests {
         for &(name, module, ..) in COMMANDS {
             assert!(names.insert(name) && supported(module), "{name}: {module}");
         }
-        assert_eq!(names.len(), 125);
+        assert_eq!(names.len(), 127);
     }
     #[test]
     fn removal_contract() {
@@ -74,12 +74,13 @@ get_status get_outbound_metadata get_subscription_metadata get_sing_box_status g
 get_zapret2_status get_byedpi_status get_system_info get_ui_capabilities get_ui_state
 get_health_status get_history get_readonly_config_sections get_dashboard_runtime_metadata
 route_trace device_traffic connectivity_test service_probe service_probe_list global_check support_report config_snapshot_list config_snapshot_diff
+group_preview
 service_action_status latency_test_status component_action_status subscription_update_status get_list_update_status
 component_update_check_cache prokop_releases autotune_status autotune_target autotune_groups
 autotune_list_domains autotune_run_status validate_nfqws_strategy_json
 validate_nfqws2_strategy_json validate_byedpi_strategy_json notify_status";
         let refused="health_repair profile_save profile_activate profile_remove smart_detect_run
-route_probe scenario node_probe_multi node_probe_check node_probe_lease node_probe_release
+route_probe scenario temporary_node node_probe_multi node_probe_check node_probe_lease node_probe_release
 start main restart reload enable dns_failover_apply
 list_update list_update_if_due list_update_async subscription_update subscription_update_async subscription_update_if_due
 service_action_async latency_test_async ui_action_ack neutralize_zapret_defaults

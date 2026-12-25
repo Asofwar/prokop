@@ -384,6 +384,7 @@ export const styles = `
 .fkp-route__facts dt { font-weight: bold; }
 .fkp-route__facts dd { margin: 0; display: grid; gap: 2px; }
 .fkp-service__target h4 { margin: 12px 0 4px; font-size: 1em; }
+.fkp-service__target h5 { margin: 8px 0 4px; font-size: 1em; font-weight: normal; color: var(--text-color-medium, gray); }
 .fkp-route__facts small { color: var(--text-color-medium, gray); }
 
 @media (max-width: ${BREAKPOINTS.phone}px) {

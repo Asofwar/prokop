@@ -262,6 +262,8 @@ export const ProkopShellMethods = {
       urltestGroups: Record<string, unknown>;
       clashControllerHosts?: unknown;
       pinGuardEvents?: unknown;
+      subscriptionPauses?: Record<string, number>;
+      temporaryNodes?: unknown;
     }>(Prokop.AvailableMethods.GET_DASHBOARD_RUNTIME_METADATA),
   checkSingBox: async () =>
     callBaseMethod<Prokop.SingBoxCheckResult>(
@@ -307,6 +309,21 @@ export const ProkopShellMethods = {
       group,
       proxy,
     ]),
+  // Choose a node for a while, or end that choice now (seconds left out).
+  temporaryNode: async (selector: string, node?: string, seconds?: number) =>
+    callBaseMethod<{ success: boolean; until?: number; error?: string }>(
+      Prokop.AvailableMethods.TEMPORARY_NODE,
+      node ? ['set', selector, node, String(seconds)] : ['return', selector],
+      '/usr/bin/prokop',
+      { allowNonZeroWithStdout: true },
+    ),
+  groupPreview: async (rule: string, draft: Prokop.GroupDraft) =>
+    callBaseMethod<Prokop.GroupPreview>(
+      Prokop.AvailableMethods.GROUP_PREVIEW,
+      [rule, JSON.stringify(draft)],
+      '/usr/bin/prokop',
+      { allowNonZeroWithStdout: true },
+    ),
   closeClashApiConnection: async (connectionId: string) =>
     callBaseMethod<unknown>(Prokop.AvailableMethods.CLASH_API, [
       Prokop.AvailableClashAPIMethods.CLOSE_CONNECTION,

@@ -42,6 +42,10 @@ const server = https.createServer(tls, (req, res) => {
     fs.appendFileSync('hits', req.url + '\n');
     if (req.url === '/sub') return res.writeHead(302, {Location: '/feed'}).end();
     if (req.url !== '/feed') return res.writeHead(404).end();
+    if (fs.existsSync('limited')) {
+        const until = new Date(Date.now() + 3600e3).toUTCString();
+        return res.writeHead(429, {'Retry-After': until}).end('slow down');
+    }
     const data = fs.readFileSync('source');
     if (!data.length) return res.writeHead(503).end();
     res.writeHead(200, {
@@ -104,5 +108,22 @@ update 0
 if cache update-source vpn 1 "$url"; then echo 'Accepted HTTP 503'; exit 1; fi
 grep -Fxq /feed hits
 [[ $(node_name) == Third/1081 ]]
+
+# 429 after the redirect: one request, and the HTTP date is honoured.
+touch limited
+: >hits
+update 0
+[[ $(tr '\n' ' ' <hits) == '/sub /feed ' ]]
+[[ $(node_name) == Third/1081 ]]
+jq -e --argjson up "$(cut -d. -f1 /proc/uptime)" '.until - $up | . > 3500 and . <= 3601' \
+    "$PROKOP_SUBSCRIPTION_UPDATE_STATE_DIR/vpn-subscription-1.retry" >/dev/null
+: >hits
+update 0
+[[ ! -s hits ]]
+rm limited
+feed 1082 Fourth
+update 1
+[[ $(node_name) == Fourth/1082 ]]
+[[ ! -e $PROKOP_SUBSCRIPTION_UPDATE_STATE_DIR/vpn-subscription-1.retry ]]
 [[ -z $(find "$work/persist" "$TMP_SUBSCRIPTION_FOLDER" -type f -perm /0077 -print -quit) ]]
-echo 'HTTPS subscription, redirect, gzip+Base64, refresh and failed download: PASS'
+echo 'HTTPS subscription, redirect, gzip+Base64, refresh, failed download and rate limit: PASS'

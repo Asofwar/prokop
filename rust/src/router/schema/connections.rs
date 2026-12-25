@@ -422,7 +422,12 @@ fn urltest(id: &str, s: &Value, legacy: Option<&Value>) -> Value {
     result
 }
 
-fn filters(id: &str, s: &Value, legacy: Option<&Value>, level: bool) -> Value {
+pub(in crate::router) fn filters(
+    id: &str,
+    s: &Value,
+    legacy: Option<&Value>,
+    level: bool,
+) -> Value {
     let display = if level {
         s.opt("name", id)
     } else if legacy.is_some() {

@@ -236,14 +236,9 @@ export function initConnectivityMatrix() {
     const type = E(
       'select',
       { class: 'cbi-input-select' },
-      TYPES.map((kind) =>
-        E(
-          'option',
-          { value: kind, selected: row.target.type === kind },
-          asText(kind),
-        ),
-      ),
+      TYPES.map((kind) => E('option', { value: kind }, asText(kind))),
     ) as HTMLSelectElement;
+    type.value = row.target.type;
     const port = E('input', {
       class: 'cbi-input-text',
       value: row.target.port,

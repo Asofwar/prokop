@@ -43,3 +43,19 @@ export function formatDate(timestampSeconds: number) {
     day: '2-digit',
   });
 }
+
+export function formatShortDateTime(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    return undefined;
+  }
+  const date = new Date(seconds * 1000);
+  if (Number.isNaN(date.getTime())) {
+    return undefined;
+  }
+  return date.toLocaleString(uiLocale(), {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}

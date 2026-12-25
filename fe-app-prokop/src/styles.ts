@@ -5,6 +5,7 @@ import { MonitoringTab } from './prokop/tabs/monitoring';
 import { UpdatesTab } from './prokop/tabs/updates';
 import { HistoryTab } from './prokop/tabs/history';
 import { AutotuneTab } from './prokop/tabs/autotune';
+import { GroupPreviewStyles } from './prokop/groupPreview';
 import { PartialStyles } from './partials';
 import { BREAKPOINTS, FoundationStyles } from './prokop/ui';
 import { PROKOP_UCI_PACKAGE as PROKOP_CBI_PREFIX } from './constants';
@@ -17,6 +18,7 @@ ${MonitoringTab.styles}
 ${UpdatesTab.styles}
 ${HistoryTab.styles}
 ${AutotuneTab.styles}
+${GroupPreviewStyles}
 ${PartialStyles}
 
 

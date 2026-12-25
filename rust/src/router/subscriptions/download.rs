@@ -39,6 +39,8 @@ pub(super) struct Client {
     hwid: OnceCell<String>,
     agent: OnceCell<String>,
     prefetched: OnceCell<Value>,
+    /// The wait a provider asked for in the latest 429, in seconds.
+    pub retry: std::cell::Cell<u64>,
 }
 impl Client {
     pub fn new(config: &Value) -> Self {
@@ -52,6 +54,7 @@ impl Client {
             hwid: OnceCell::new(),
             agent: OnceCell::new(),
             prefetched: OnceCell::new(),
+            retry: Default::default(),
         }
     }
     fn device(&self) -> &str {
@@ -181,7 +184,7 @@ impl Client {
             }
             let status = u8::try_from(entry["status"].as_u64()?).ok()?;
             if status != 0 {
-                return proxy.is_empty().then_some(status);
+                return (proxy.is_empty() || status == pause::LIMITED).then_some(status);
             }
             let body = entry.s("body");
             if !safe(&body) || !copy(&dir.join(body), path) {
@@ -313,6 +316,14 @@ impl Client {
             }
             if matches!(status, 5 | 6) {
                 return 6;
+            }
+            // curl -f reports every HTTP error as 22.
+            if let Some(wait) = (status == 22)
+                .then(|| pause::delay(&read(&head.0)))
+                .flatten()
+            {
+                self.retry.set(wait);
+                return pause::LIMITED;
             }
             if status == 63 {
                 break;

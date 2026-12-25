@@ -23,6 +23,7 @@ import {
   renderFlagEmojis,
   renderSections,
 } from './partials';
+import { choiceSeconds, setChoiceDuration } from './partials/temporaryChoice';
 import { fetchServicesInfo } from '../../fetchers/fetchServicesInfo';
 import { getClashApiSecret } from '../../methods/custom/getClashApiSecret';
 import { getClashControllerHosts } from '../../methods/custom/getClashControllerHosts';
@@ -949,9 +950,10 @@ async function handleChooseOutbound(
   if (
     !section?.withTagSelect ||
     sectionsWidget.selectorSwitchingSections[sectionName] ||
-    section.outbounds.some(
-      (outbound) => outbound.code === tag && outbound.selected,
-    )
+    (!section.temporaryChoice &&
+      section.outbounds.some(
+        (outbound) => outbound.code === tag && outbound.selected,
+      ))
   ) {
     return;
   }
@@ -959,16 +961,45 @@ async function handleChooseOutbound(
   setSelectorSwitching(sectionName, tag);
 
   try {
-    const response = await ProkopShellMethods.setClashApiGroupProxy(
-      selector,
-      tag,
-    );
-    if (!response.success) {
+    const seconds = choiceSeconds(sectionName);
+    const response = seconds
+      ? await ProkopShellMethods.temporaryNode(selector, tag, seconds)
+      : await ProkopShellMethods.setClashApiGroupProxy(selector, tag);
+    const refused =
+      response.success &&
+      (response.data as { success?: boolean } | undefined)?.success === false;
+    if (!response.success || refused) {
       showToast(_('Failed to switch the node'), 'error');
+    } else {
+      setChoiceDuration(sectionName, '');
     }
     await fetchDashboardSections({ force: true });
   } catch (error) {
     logger.error('[DASHBOARD]', 'handleChooseOutbound: failed', error);
+    showToast(_('Failed to switch the node'), 'error');
+  } finally {
+    setSelectorSwitching(sectionName);
+  }
+}
+
+async function handleReturnTemporary(sectionName: string, selector: string) {
+  if (store.get().sectionsWidget.selectorSwitchingSections[sectionName]) return;
+  setSelectorSwitching(sectionName, selector);
+  try {
+    const response = await ProkopShellMethods.temporaryNode(selector);
+    const error = response.success ? response.data.error : 'failed';
+    // The timer may have ended by itself a moment ago; that is no failure.
+    if (error && error !== 'no_temporary_choice') {
+      showToast(
+        error === 'previous_missing'
+          ? _('The previous choice is gone: choose a server or a group')
+          : _('Failed to switch the node'),
+        'error',
+      );
+    }
+    await fetchDashboardSections({ force: true });
+  } catch (error) {
+    logger.error('[DASHBOARD]', 'handleReturnTemporary: failed', error);
     showToast(_('Failed to switch the node'), 'error');
   } finally {
     setSelectorSwitching(sectionName);
@@ -1958,6 +1989,9 @@ async function renderSectionsWidget() {
       },
       onChooseOutbound: (sectionName, selector, tag) => {
         void handleChooseOutbound(sectionName, selector, tag);
+      },
+      onReturnTemporary: (sectionName, selector) => {
+        void handleReturnTemporary(sectionName, selector);
       },
       onShowUrlTestInfo: (outbound) => {
         handleShowUrlTestInfo(outbound);

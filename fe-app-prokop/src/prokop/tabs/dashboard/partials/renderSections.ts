@@ -4,7 +4,12 @@ import { renderLoaderCircleIcon24, renderInfoIcon24 } from '../../../../icons';
 import { svgEl } from '../../../../helpers';
 import { prettyBytes } from '../../../../helpers/prettyBytes';
 import { Prokop } from '../../../types';
-import { uiLocale } from '../../../ui/time';
+import { formatShortDateTime, uiLocale } from '../../../ui/time';
+import {
+  fillText,
+  renderChoiceDuration,
+  renderTemporaryChoice,
+} from './temporaryChoice';
 import { renderFlagEmojis } from './renderFlagEmojis';
 import { getOutboundFooterLabel } from './getOutboundFooterLabel';
 
@@ -18,6 +23,7 @@ interface IRenderSectionsProps {
     selector: string,
     tag: string,
   ) => void;
+  onReturnTemporary?: (sectionName: string, selector: string) => void;
   onShowUrlTestInfo: (outbound: Prokop.Outbound) => void;
   onShowPriorityInfo: (outbound: Prokop.Outbound) => void;
   onUpdateSubscription: (section: Prokop.OutboundGroup) => void;
@@ -107,28 +113,12 @@ function formatDate(seconds?: number) {
   });
 }
 
-function formatTime(seconds: number) {
-  if (!Number.isFinite(seconds) || seconds <= 0) {
-    return undefined;
-  }
-  const date = new Date(seconds * 1000);
-  if (Number.isNaN(date.getTime())) {
-    return undefined;
-  }
-  return date.toLocaleString(uiLocale(), {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
 // R2: the pin guard moved this rule off the server chosen by hand.
 export function renderPinGuardSwitch(event?: Prokop.PinGuardSwitch) {
   if (!event) {
     return undefined;
   }
-  const time = formatTime(event.time);
+  const time = formatShortDateTime(event.time);
   const template = time
     ? _(
         'Server %s did not answer three checks in a row, so Prokop switched this rule to %s at %s. Choose the server again when it works.',
@@ -136,10 +126,7 @@ export function renderPinGuardSwitch(event?: Prokop.PinGuardSwitch) {
     : _(
         'Server %s did not answer three checks in a row, so Prokop switched this rule to %s. Choose the server again when it works.',
       );
-  // One pass, so that a server name with %s in it stays as it is.
-  const values = [event.fromName, event.toName, time || ''];
-  let next = 0;
-  const text = template.replace(/%s/g, () => values[next++] ?? '');
+  const text = fillText(template, [event.fromName, event.toName, time || '']);
   return E(
     'div',
     { class: 'fkp_dashboard-page__pin-guard', role: 'status' },
@@ -300,6 +287,10 @@ export function subscriptionNoticeText(
       ),
       [notice.count],
     );
+  } else if (notice.kind === 'rate_limited') {
+    text = _(
+      'The provider limits requests (HTTP 429). The servers received earlier stay in use; automatic updates resume after %s.',
+    ).replace('%s', formatShortDateTime(notice.retryAt || 0) || '—');
   }
 
   if (!text) {
@@ -367,6 +358,7 @@ export function getLatencyTestLabel(
 function renderDefaultState({
   section,
   onChooseOutbound,
+  onReturnTemporary,
   onShowUrlTestInfo,
   onShowPriorityInfo,
   onTestLatency,
@@ -509,7 +501,8 @@ function renderDefaultState({
       withTagSelect &&
       outbound.runtimeAvailable !== false &&
       !selectorSwitching &&
-      !outbound.selected;
+      // Choosing the temporary server again keeps it.
+      (!outbound.selected || Boolean(section.temporaryChoice));
     const className = [
       'fkp_dashboard-page__outbound-grid__item',
       outbound.selected
@@ -651,6 +644,12 @@ function renderDefaultState({
     .map((metadata) => renderSubscriptionMetadata(metadata))
     .filter(Boolean) as HTMLElement[];
   const pinGuardNode = renderPinGuardSwitch(section.pinGuardSwitch);
+  const temporaryNode = renderTemporaryChoice(
+    section,
+    readonly
+      ? undefined
+      : () => onReturnTemporary?.(section.sectionName, section.code),
+  );
   const noticeNodes = (section.subscriptionNotices || [])
     .map((notice) =>
       subscriptionNoticeText(notice, section.subscriptionSourceCount || 0),
@@ -694,34 +693,23 @@ function renderDefaultState({
     );
   const groupedGrid = E('div', { style: 'display: contents' }, renderGroups());
   const drawGroups = () => groupedGrid.replaceChildren(...renderGroups());
-  const grouping = E(
-    'select',
-    {
-      'aria-label': _('Group nodes'),
-      onchange: (event: Event) => {
-        mode = (event.target as HTMLSelectElement).value as OutboundGrouping;
-        try {
-          localStorage.setItem(preference, mode);
-        } catch {
-          /* Storage is optional. */
-        }
-        drawGroups();
-      },
-    },
-    [
-      E('option', { value: 'none', selected: mode === 'none' }, _('All nodes')),
-      E(
-        'option',
-        { value: 'country', selected: mode === 'country' },
-        _('By country'),
-      ),
-      E(
-        'option',
-        { value: 'prefix', selected: mode === 'prefix' },
-        _('By name prefix'),
-      ),
-    ],
-  );
+  const grouping = E('select', { 'aria-label': _('Group nodes') }, [
+    E('option', { value: 'none' }, _('All nodes')),
+    E('option', { value: 'country' }, _('By country')),
+    E('option', { value: 'prefix' }, _('By name prefix')),
+  ]) as HTMLSelectElement;
+  // Properties, not E() attributes: E() would listen to an event named
+  // "onchange", and selected="false" still selects the option.
+  grouping.value = mode;
+  grouping.onchange = () => {
+    mode = grouping.value as OutboundGrouping;
+    try {
+      localStorage.setItem(preference, mode);
+    } catch {
+      /* Storage is optional. */
+    }
+    drawGroups();
+  };
   return E('div', { class: 'fkp_dashboard-page__outbound-section' }, [
     // Title with test latency
     E('div', { class: 'fkp_dashboard-page__outbound-section__title-section' }, [
@@ -785,8 +773,10 @@ function renderDefaultState({
       ),
     ]),
     grouping,
+    ...(withTagSelect ? [renderChoiceDuration(section)] : []),
     E('div', { class: 'fkp_dashboard-page__outbound-grid' }, [
       ...(pinGuardNode ? [pinGuardNode] : []),
+      ...(temporaryNode ? [temporaryNode] : []),
       ...noticeNodes,
       ...metadataNodes,
       groupedGrid,

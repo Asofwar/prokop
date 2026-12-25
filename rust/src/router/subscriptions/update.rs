@@ -11,6 +11,7 @@ pub(super) enum Status {
     Same = 2,
     Skip = 3,
     Superseded = 4,
+    Limited = 5,
 }
 impl Status {
     fn success(self) -> bool {
@@ -23,6 +24,7 @@ struct Summary {
     failed: usize,
     same: usize,
     superseded: usize,
+    limited: usize,
 }
 impl Summary {
     fn record(&mut self, s: Status) {
@@ -31,6 +33,7 @@ impl Summary {
             Status::Failed => self.failed += 1,
             Status::Same => self.same += 1,
             Status::Superseded => self.superseded += 1,
+            Status::Limited => self.limited += 1,
             Status::Skip => (),
         }
     }
@@ -41,6 +44,8 @@ impl Summary {
             Status::Failed
         } else if self.superseded > 0 {
             Status::Superseded
+        } else if self.limited > 0 && self.same == 0 {
+            Status::Limited
         } else {
             Status::Same
         }
@@ -51,6 +56,7 @@ impl Summary {
             (self.updated, "source updated", "sources updated"),
             (self.same, "source unchanged", "sources unchanged"),
             (self.failed, "source failed", "sources failed"),
+            (self.limited, "source paused", "sources paused"),
         ] {
             if n > 0 {
                 labels.push(count(n, one, many));
@@ -144,6 +150,14 @@ impl Session<'_> {
         let stored = file(tmp, id, "json");
         let explicit = !p.expected.agent.is_empty();
         let preferred = read(file(tmp, id, "user_agent"));
+        let limited = |seconds| {
+            log("warn",&format!("The provider of subscription source {} for rule '{name}' limits requests (HTTP 429); no automatic requests for the next {seconds} s",p.index));
+            Ok(Outcome::empty(Status::Limited))
+        };
+        let left = self.paused(p, self.manual);
+        if left > 0 {
+            return limited(left);
+        }
         for (i, request) in self.client.requests(p, &preferred).into_iter().enumerate() {
             let temp = |kind| {
                 Temp(
@@ -160,7 +174,11 @@ impl Session<'_> {
             let heads = Path::new(&headers.0);
             let status = self.client.fetch(&request, proxy, &p.headers, body, heads);
             match status {
-                0 => (),
+                0 => self.resume(p),
+                pause::LIMITED => {
+                    self.pause(p);
+                    return limited(self.paused(p, false));
+                }
                 6 => {
                     log("warn",&format!("Subscription download failed for rule '{name}' because the subscription host could not be resolved; compatibility retries skipped"));
                     break;
@@ -370,7 +388,7 @@ impl Session<'_> {
                 summary.record(outcome.status);
                 if outcome.status.success() {
                     items.extend(metadata::attach(outcome.meta, index, &id));
-                } else if outcome.status == Status::Failed {
+                } else if matches!(outcome.status, Status::Failed | Status::Limited) {
                     items.extend(self.dirs.cached_metadata(&name, index, &id));
                 }
             }
@@ -390,16 +408,18 @@ impl Session<'_> {
                 Status::Superseded => {
                     log("info", &format!("{prefix} was superseded by newer URLs"))
                 }
+                Status::Limited => log("info", &format!("{prefix} postponed: {}", summary.text())),
                 _ => log("warn", &format!("{prefix} failed: {}", summary.text())),
             }
-            if summary.failed > 0 {
+            let failed = summary.failed + summary.limited;
+            if failed > 0 {
                 let label = section.s("label");
                 let _ = notify::enqueue(
                     self.router,
                     "subscription",
                     json!({
                         "kind":"subscription_failed","section":name,"name":if label.is_empty(){&name}else{&label},
-                        "failed":summary.failed,"total":list.len()
+                        "failed":failed,"total":list.len()
                     }),
                 );
             }
@@ -436,7 +456,10 @@ impl Session<'_> {
         }
         println!(
             "{}\t{}\t{}\t{}",
-            summary.updated, summary.failed, summary.same, summary.superseded
+            summary.updated,
+            summary.failed + summary.limited,
+            summary.same,
+            summary.superseded
         );
         Ok(())
     }
@@ -463,22 +486,29 @@ impl Session<'_> {
         if !proxy.is_empty() && !self.running() {
             return;
         }
+        let paused = self.paused(p, self.manual) > 0;
         for request in self.client.requests(p, &self.preferred(p)) {
             let i = list.len() + 1;
             let body = format!("response-{i}");
             let headers = format!("headers-{i}");
             let path = dir.join(&body);
             let head = dir.join(&headers);
-            let status = self
-                .client
-                .fetch(&request, &proxy, &p.headers, &path, &head);
+            let status = if paused {
+                pause::LIMITED
+            } else {
+                self.client
+                    .fetch(&request, &proxy, &p.headers, &path, &head)
+            };
             list.push(json!({
                 "url":request.url,"proxy":proxy,"user_agent":request.agent,"hwid":request.hwid,
                 "request_headers":request.hash,"status":status,
                 "body":if status==0{&body}else{""},
                 "headers":if status==0&&nonempty(&head){&headers}else{""}
             }));
-            if status == 6 {
+            if status == pause::LIMITED {
+                self.pause(p);
+            }
+            if matches!(status, 6 | pause::LIMITED) {
                 break;
             }
             if status != 0 {

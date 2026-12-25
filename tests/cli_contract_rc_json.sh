@@ -59,6 +59,8 @@ priority_health                | json          | fork experiments; covered: fork
 node_probe_multi               | json-status:success | issue #23: rc 1 failed, rc 2 inconclusive; covered: node_probe
 route_probe                    | json-error    | issue #22; covered: prokop_observation
 scenario                       | json-success  | issue #26; covered: scenario_transaction
+temporary_node                 | json-success  | run: {success:false, error} rc 1; covered: temporary_node (issue #36)
+group_preview                  | json-success  | run: {success:false, error} rc 1; covered: group_preview (issue #37)
 node_probe_list                | json          | issue #8; covered: node_probe
 node_probe_check               | json-status:success | issue #8: rc 1 the node failed, rc 2 inconclusive; covered: node_probe
 node_probe_lease               | json-success  | issue #8; covered: node_probe
@@ -487,6 +489,8 @@ expect validate_byedpi_strategy_json 0 "" -- ""
 expect route_trace 1 invalid_input -- "bad host!" "" "" ""
 expect connectivity_test 1 invalid_input -- "bad host!" tcp 443
 expect service_probe 1 unknown_profile -- "../x"
+expect temporary_node 1 invalid_duration -- set main-out node 1
+expect group_preview 1 invalid_input -- main '{}'
 expect service_probe_list 0 "" --
 expect autotune_status 0 "" --
 expect autotune_target 1 invalid_target -- "../x"

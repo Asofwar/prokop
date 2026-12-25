@@ -47,6 +47,10 @@ fn events() -> Value {
         json!({})
     }
 }
+/// The guard, not a person, put the selector where it is.
+pub(super) fn moved(selector: &str, now: &str) -> bool {
+    events()[selector]["to"] == now
+}
 fn save(events: &Value) {
     if events.as_object().is_none_or(|o| o.is_empty()) {
         remove_file(event_file())

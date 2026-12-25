@@ -1142,7 +1142,7 @@ export async function initController(
 
   onMount('diagnostic-status').then(() => {
     initSiteCheck(dependencies.loadLocalDeviceChoices);
-    initServiceCheck();
+    initServiceCheck(dependencies.loadLocalDeviceChoices);
     initConnectivityMatrix();
     initDpiPlayground();
     logger.debug('[DIAGNOSTIC]', 'initController', 'onMount');

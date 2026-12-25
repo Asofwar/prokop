@@ -44,7 +44,7 @@ pub(in crate::router) fn remember(group: &str, tag: &str) {
     kept[group] = tag.into();
     save(&mut kept)
 }
-fn selectable(proxy: &Value, tag: &str) -> bool {
+pub(in crate::router) fn selectable(proxy: &Value, tag: &str) -> bool {
     !tag.is_empty()
         && proxy.s("type").eq_ignore_ascii_case("selector")
         && proxy.items("all").iter().any(|v| text(v) == tag)
@@ -112,6 +112,7 @@ impl Lifecycle<'_> {
                 || priority.contains(group)
                 || group.ends_with("-out-probe")
                 || guarded[group]["to"] == *tag
+                || priority::temporary::owns(group, &text(tag))
                 || kept[group] == *tag
             {
                 continue;

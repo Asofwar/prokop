@@ -4,7 +4,7 @@ use super::*;
 use uci::Cursor;
 mod conditions;
 mod connections;
-pub(super) use connections::{profile_map, Resolver};
+pub(super) use connections::{filters, profile_map, Resolver};
 #[cfg(test)]
 mod contracts;
 mod defaults;

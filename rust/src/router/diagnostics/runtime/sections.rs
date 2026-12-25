@@ -143,6 +143,7 @@ pub(super) fn dashboard(router: &Router) -> Result<Value> {
         }
     }
     Ok(
-        json!({"urltestGroups":groups,"clashControllerHosts":router_hosts(&data),"pinGuardEvents":events}),
+        json!({"urltestGroups":groups,"clashControllerHosts":router_hosts(&data),"pinGuardEvents":events,"subscriptionPauses":subscriptions::pauses(),
+            "temporaryNodes":priority::temporary::active()}),
     )
 }

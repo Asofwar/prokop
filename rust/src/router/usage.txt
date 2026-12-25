@@ -53,6 +53,12 @@ Available commands:
     health_repair ACTION    Recheck and repair sing_box or dns_monitor, or dns_config with explicit confirm
     route_probe <host> [source]   Observe HTTPS and QUIC from this router
     node_probe_multi <rule> <node>   Check observation URLs
+    temporary_node set <selector> <node> <seconds>
+                            Choose a node for a while, then go back to the previous choice
+    temporary_node return <selector>
+                            End a temporary choice now
+    group_preview <rule> <json>
+                            Show the nodes an unsaved URLTest or Priority group would take
     scenario <action> [name] [json]   Manage named rule scenarios
     route_trace             Trace safe observed router routing stages
     node_probe_list [rule]  List the rules with a node probe and the nodes of each

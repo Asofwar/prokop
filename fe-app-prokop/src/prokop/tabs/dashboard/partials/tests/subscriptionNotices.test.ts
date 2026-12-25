@@ -110,6 +110,20 @@ describe('subscription notices on the dashboard', () => {
     expect(text.match(/Certificate not verified/g)).toHaveLength(1);
   });
 
+  it('tells when a rate-limited source is asked again, without its URL', () => {
+    const notices = getSubscriptionNotices(
+      { '.name': 'main', '.type': 'section' } as Prokop.ConfigSection,
+      2,
+      undefined,
+      { 'main-subscription-2': 1798200000, 'other-subscription-1': 1798200000 },
+    );
+    expect(notices).toHaveLength(1);
+    vi.stubGlobal('E', luciE);
+    const text = subscriptionNoticeText(notices![0], 2);
+    expect(text).toMatch(/^Subscription 2: The provider limits requests/);
+    expect(text).toMatch(/resume after .*\d{2}:\d{2}/);
+  });
+
   it('keeps only the notices of the current sources', () => {
     const notices = getSubscriptionNotices(
       { '.name': 'main', '.type': 'section' } as Prokop.ConfigSection,

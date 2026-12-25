@@ -54,6 +54,8 @@ pub(super) const COMMANDS: &[(&str, &str, &str, usize, bool)] = &[
     ("get_history", "diagnostics/health", "history", 0, true),
     ("route_probe", "diagnostics/route_trace", "probe", 2, false),
     ("node_probe_multi", "singbox/node_probe", "multi", 2, false),
+    ("temporary_node", "singbox/temporary_node", "manage", 4, false),
+    ("group_preview", "singbox/group_preview", "preview", 2, true),
     ("scenario", "config/scenarios", "manage", 3, false),
     ("route_trace", "diagnostics/route_trace", "trace", 4, true),
     ("device_policy_status", "diagnostics/alice", "get-alice-devices", 0, true),

@@ -10,6 +10,7 @@ mod rules;
 mod selectors;
 mod settings;
 pub(super) use policies::policies;
+pub(super) use selectors::level;
 type Check = std::result::Result<(), String>;
 const DEVICES: [&str; 3] = [
     "source_ip_cidr",

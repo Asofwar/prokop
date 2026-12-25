@@ -61,15 +61,17 @@ pub(super) fn needs_country(data: &Value) -> bool {
     data.items("urltests")
         .iter()
         .chain(data.items("groups").iter().flat_map(|g| g.items("levels")))
-        .any(|v| {
-            let mode = v.s("filter_mode");
-            !v.on("direct")
-                && v["detect_server_country"] == "country_is"
-                && (matches!(mode.as_str(), "include" | "mixed")
-                    && !v.items("include_countries").is_empty()
-                    || matches!(mode.as_str(), "exclude" | "mixed")
-                        && !v.items("exclude_countries").is_empty())
-        })
+        .any(looks_up_country)
+}
+
+pub(super) fn looks_up_country(v: &Value) -> bool {
+    let mode = v.s("filter_mode");
+    !v.on("direct")
+        && v["detect_server_country"] == "country_is"
+        && (matches!(mode.as_str(), "include" | "mixed")
+            && !v.items("include_countries").is_empty()
+            || matches!(mode.as_str(), "exclude" | "mixed")
+                && !v.items("exclude_countries").is_empty())
 }
 
 fn flag(input: &str) -> String {
@@ -97,7 +99,7 @@ struct Filter {
     attributes: [HashSet<String>; 3],
     has_base: bool,
 }
-const ATTRIBUTES: [&str; 3] = ["protocols", "transports", "securities"];
+pub(super) const ATTRIBUTES: [&str; 3] = ["protocols", "transports", "securities"];
 impl Filter {
     fn new(group: &Value, include: bool) -> Self {
         let side = if include { "include" } else { "exclude" };
@@ -161,7 +163,7 @@ impl Filter {
     }
 }
 
-fn display(meta: &Value, tag: &str) -> String {
+pub(super) fn display(meta: &Value, tag: &str) -> String {
     let name = meta["names"].s(tag);
     if name.is_empty() {
         tag.to_owned()
@@ -170,9 +172,21 @@ fn display(meta: &Value, tag: &str) -> String {
     }
 }
 
-fn filtered(group: &Value, pool: &Pool) -> Vec<String> {
+/// What a group or a Priority level does with a node.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Fate {
+    Member,
+    NotSelected,
+    Excluded,
+    Duplicate,
+    HigherLevel,
+}
+
+/// The fate of every candidate, in their order. The configuration takes the
+/// members; the preview of the rule editor (preview.rs) shows the others too.
+pub(super) fn sorted(group: &Value, pool: &Pool) -> Vec<(String, Fate)> {
     if group.on("direct") {
-        return vec!["direct-out".into()];
+        return vec![("direct-out".into(), Fate::Member)];
     }
     let meta = &pool.state["outboundMetadata"];
     let current = pool.candidates.iter().map(|n| display(meta, n)).collect();
@@ -180,18 +194,44 @@ fn filtered(group: &Value, pool: &Pool) -> Vec<String> {
     let include = matches!(mode.as_str(), "include" | "mixed").then(|| Filter::new(group, true));
     let exclude = matches!(mode.as_str(), "exclude" | "mixed").then(|| Filter::new(group, false));
     let mut seen = HashSet::new();
+    let hit = |f: &Option<Filter>, n: &str| f.as_ref().map(|f| f.matches(n, meta, &current));
     pool.candidates
         .iter()
-        .filter(|n| {
-            include
-                .as_ref()
-                .is_none_or(|f| f.matches(n, meta, &current))
-                && !exclude
-                    .as_ref()
-                    .is_some_and(|f| f.matches(n, meta, &current))
-                && seen.insert(meta["aliases"].opt(n, n))
+        .map(|n| {
+            let fate = if hit(&include, n) == Some(false) {
+                Fate::NotSelected
+            } else if hit(&exclude, n) == Some(true) {
+                Fate::Excluded
+            } else if !seen.insert(meta["aliases"].opt(n, n)) {
+                Fate::Duplicate
+            } else {
+                Fate::Member
+            };
+            (n.clone(), fate)
         })
-        .cloned()
+        .collect()
+}
+
+/// A node belongs to the first level that takes it.
+pub(super) fn sorted_level(
+    level: &Value,
+    pool: &Pool,
+    assigned: &mut HashSet<String>,
+) -> Vec<(String, Fate)> {
+    let mut nodes = sorted(level, pool);
+    for (node, fate) in &mut nodes {
+        if *fate == Fate::Member && !assigned.insert(node.clone()) {
+            *fate = Fate::HigherLevel;
+        }
+    }
+    nodes
+}
+
+fn members(nodes: Vec<(String, Fate)>) -> Vec<String> {
+    nodes
+        .into_iter()
+        .filter(|(_, fate)| *fate == Fate::Member)
+        .map(|(node, _)| node)
         .collect()
 }
 
@@ -218,7 +258,7 @@ impl Generator<'_> {
     }
 
     fn urltest(&mut self, name: &str, g: &Value, pool: &mut Pool) -> Result<(String, Vec<String>)> {
-        let members = filtered(g, pool);
+        let members = members(sorted(g, pool));
         let id = url_tag(name, &g.s("id"));
         let display = g.s("display_name");
         if members.is_empty() {
@@ -257,8 +297,7 @@ impl Generator<'_> {
         let mut members = vec![];
         let mut levels = vec![];
         for level in group.items("levels") {
-            let mut out = filtered(level, pool);
-            out.retain(|v| assigned.insert(v.clone()));
+            let out = self::members(sorted_level(level, pool, &mut assigned));
             levels.push(json!({"id":level["id"],"displayName":level["display_name"],"order":level.number("order",0),"direct":level["direct"],"filter_mode":level["filter_mode"],"detect_server_country":level["detect_server_country"],"outbounds":out}));
             members.extend(out);
         }

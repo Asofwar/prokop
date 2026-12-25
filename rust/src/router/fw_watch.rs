@@ -8,10 +8,13 @@ fn stamp(path: &str) -> Option<(i64, i64, u64, u64)> {
         .ok()
         .map(|m| (m.mtime(), m.mtime_nsec(), m.ino(), m.len()))
 }
-fn check(init: &str, trigger: &str) -> &'static str {
+/// Prokop runs and nothing is restarting it.
+fn settled() -> bool {
     let lock = env_or("PROKOP_RELOAD_LOCK_DIR", "/var/run/prokop.reload.lock");
-    if read(state_dir().join("shutdown_correctly")) != "0\n" || stop_requested() || lock::busy(lock)
-    {
+    read(state_dir().join("shutdown_correctly")) == "0\n" && !stop_requested() && !lock::busy(lock)
+}
+fn check(init: &str, trigger: &str) -> &'static str {
+    if !settled() {
         return "idle";
     }
     let table = env_or("PROKOP_NFT_TABLE", "ProkopTable");
@@ -85,6 +88,9 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
             let config = read(config_file());
             if config.contains("scenario_active") {
                 config::scenarios::expire(router);
+            }
+            if priority::temporary::pending() && settled() {
+                priority::temporary::expire(router);
             }
             if repair
                 .as_mut()

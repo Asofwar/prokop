@@ -276,6 +276,29 @@ export const styles = `
     margin: 0;
 }
 
+.fkp_dashboard-page__temporary-choice,
+.fkp_dashboard-page__choice-duration {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+
+.fkp_dashboard-page__temporary-choice {
+    border-left: 3px solid var(--fkp-tone-warning, #b26a00);
+    border-radius: 4px;
+    padding: 6px 10px;
+    background: var(--background-color-low, rgba(0, 0, 0, 0.04));
+    color: var(--text-color-high);
+}
+
+.fkp_dashboard-page__choice-duration {
+    margin: 6px 0;
+}
+
 .fkp_dashboard-page__pin-guard {
     grid-column: 1 / -1;
     border-left: 3px solid var(--fkp-tone-warning, #b26a00);
