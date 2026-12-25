@@ -165,6 +165,15 @@ if shards["strategy"].get("fail-fast") is not False:
 node = [s for s in shards["steps"] if str(s.get("uses", "")).startswith("actions/setup-node@")]
 if not node or int(str(node[0]["with"]["node-version"]).split(".")[0]) < 21:
     problems.append("backend-ci.yml: shards need Node >= 21 (navigator global)")
+shard_runs = [str(step.get("run", "")) for step in shards["steps"]]
+userns = [i for i, run in enumerate(shard_runs)
+          if "sysctl -w kernel.apparmor_restrict_unprivileged_userns=0" in run
+          and "unshare --user --map-root-user --net --mount nft list ruleset" in run]
+tests_run = [i for i, run in enumerate(shard_runs) if 'bash "$test_file"' in run]
+if not userns or not tests_run or userns[0] >= tests_run[0]:
+    problems.append("backend-ci.yml: shards must allow and prove unprivileged namespaces before the tests")
+if not tests_run or "'^SKIP: " not in shard_runs[tests_run[0]]:
+    problems.append("backend-ci.yml: a shard must not count a skipped test as passed")
 core_steps = jobs["core"]["steps"]
 commands = "\n".join(step.get("run", "") for step in core_steps)
 for check in ("cargo clippy", "cargo test", "cargo fmt", "--features test-fixtures",

@@ -129,6 +129,14 @@ jobs:
           name: prokop-test-tools
           path: ${{ runner.temp }}/prokop-test-tools
 
+      # The image restricts unprivileged user namespaces. Without them the
+      # tests that apply real nft rules or mount over system paths check
+      # nothing, so a runner that cannot provide them fails here.
+      - name: Allow unprivileged user namespaces
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          unshare --user --map-root-user --net --mount nft list ruleset
+
       - name: Run backend tests
         shell: bash
         env:
@@ -163,6 +171,11 @@ jobs:
               status=pass
             else
               status=fail
+            fi
+            # The runner has no sing-box and no esbuild; nothing else may be skipped.
+            if [[ "$status" == pass ]] && grep -qP '^SKIP: (?!.*(sing-box|esbuild))' <<<"$output"; then
+              status=fail
+              output+=$'\nFAIL: a check was skipped in CI (see the SKIP line above)'
             fi
             seconds="$(awk -v a="$started" -v b="$EPOCHREALTIME" 'BEGIN { printf "%.1f", b - a }')"
             printf '%s\t%s\t%s\n' "$test_file" "$status" "$seconds" >>"$results"
