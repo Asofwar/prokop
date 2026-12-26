@@ -9,7 +9,7 @@ if grep -Fiq 'sourceforge' "$workflow"; then
   exit 1
 fi
 
-grep -Fq 'uses: softprops/action-gh-release@v2.4.0' "$workflow"
+grep -Eq '^        uses: softprops/action-gh-release@v[0-9]+\.[0-9]+\.[0-9]+$' "$workflow"
 grep -Fq './ops/hosting/prepare-release.sh "$VERSION"' "$workflow"
 grep -Fq 'name: timeweb-files-${{ needs.preparation.outputs.version }}' "$workflow"
 grep -Fq './filtered-bin/release/*' "$workflow"
