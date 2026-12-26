@@ -4,6 +4,7 @@ mod clash;
 pub(super) use clash::query as clash_query;
 pub(super) mod clock;
 pub(super) mod connectivity;
+pub(super) mod delivery;
 pub(super) mod environment;
 pub(super) mod heal;
 mod health;

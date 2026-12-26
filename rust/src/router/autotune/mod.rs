@@ -4,6 +4,7 @@ mod groups;
 pub(super) mod isolation;
 pub(super) mod manager;
 mod policy;
+pub(super) use policy::valid_path as public_path;
 mod watch;
 use super::interrupt::Interrupt;
 pub(super) mod catalog;

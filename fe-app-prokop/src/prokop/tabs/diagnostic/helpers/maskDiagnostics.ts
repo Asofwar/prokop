@@ -92,6 +92,8 @@ export const UCI_SAFE_OPTIONS = new Set([
   'config_path',
   'config_version',
   'connection_type',
+  'delivery_min_mbps',
+  'delivery_watch',
   'detect_server_country',
   'device_traffic',
   'direct_proxy_enabled',

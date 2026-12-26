@@ -72,6 +72,7 @@ pub(super) const COMMANDS: &[(&str, &str, &str, usize, bool)] = &[
     ("smart_detect_status", "experiments/smart_detect", "status", 0, true),
     ("smart_detect_run", "experiments/smart_detect", "run", 2, false),
     ("device_traffic", "diagnostics/traffic", "get", 0, true),
+    ("delivery_status", "diagnostics/delivery", "status", 0, true),
     ("config_snapshot_create", "config/snapshots", "create", 1, false),
     ("config_snapshot_list", "config/snapshots", "list", 0, true),
     ("config_snapshot_diff", "config/snapshots", "diff", 1, true),

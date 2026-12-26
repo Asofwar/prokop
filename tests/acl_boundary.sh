@@ -91,6 +91,8 @@ for (const command of [
   // Service check: fixed targets per profile, no free host (#27).
   RO + ' service_probe youtube',
   RO + ' service_probe_list',
+  // Observed CDN delivery of rules (#40): names and numbers, no path.
+  RO + ' delivery_status',
   // Environment diagnostics: flags, interface names, clock state only.
   RO + ' check_environment',
 ]) {

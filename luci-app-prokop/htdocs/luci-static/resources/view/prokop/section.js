@@ -9726,6 +9726,123 @@ function createSectionContent(section) {
   o.modalonly = true;
   o.depends({ action: "connection", node_probe: "1" });
 
+  // Issue #40: how one device downloads from single CDN hosts, and the
+  // server compared with its reserves (diagnostics/delivery). It only
+  // observes; off by default.
+  o = section.taboption(
+    "target",
+    form.Flag,
+    "delivery_watch",
+    _("Watch video delivery by CDN host"),
+    _(
+      "Shows in Diagnostics how fast one device downloads from the hosts below. After repeated drops the current server is compared with the reserves by separate requests. Nothing is switched by itself.",
+    ),
+  );
+  o.default = "0";
+  o.rmempty = true;
+  o.modalonly = true;
+  o.depends({ action: "connection", node_probe: "1" });
+
+  const addDeliveryOption = (widget, key, label, description) => {
+    const option = section.taboption("target", widget, key, label, description);
+    option.modalonly = true;
+    option.depends({
+      action: "connection",
+      node_probe: "1",
+      delivery_watch: "1",
+    });
+    return option;
+  };
+
+  o = addDeliveryOption(
+    form.Value,
+    "delivery_device",
+    _("Device to watch"),
+    _("The IP address of the TV or the player."),
+  );
+  o.rmempty = false;
+  o.datatype = 'ipaddr("nomask")';
+  o.load = function (section_id) {
+    const value = uci.get(UCI_PACKAGE, section_id, "delivery_device");
+    // The Rules page loads the options of every rule; only the modal, which
+    // has a parent map, shows this one.
+    if (!this.map.parent) return value;
+    return localDevices.loadLocalDeviceChoices().then((devices) => {
+      // The transfers are matched by address, so a MAC is no choice here.
+      const labels = localDevices.labelLocalDeviceChoices(devices);
+      refreshOptionChoices(
+        this,
+        localDevices
+          .sortLocalDeviceChoiceValues(devices)
+          .map((value) => ({ value, label: labels[value] })),
+      );
+      return value;
+    });
+  };
+
+  o = addDeliveryOption(
+    form.Value,
+    "delivery_host",
+    _("CDN hosts"),
+    _("One host or a mask. Every exact host is judged on its own."),
+  );
+  o.rmempty = false;
+  o.placeholder = "*.googlevideo.com";
+  o.validate = (_id, v) =>
+    /^(\*\.)?([a-z\d]([a-z\d-]{0,61}[a-z\d])?\.)+[a-z\d]([a-z\d-]{0,61}[a-z\d])?$/i.test(
+      v || "",
+    ) ||
+    _("Enter a host such as cdn.example.org or a mask such as *.example.org");
+
+  o = addDeliveryOption(
+    form.Value,
+    "delivery_min_mbps",
+    _("Slow below, Mbit/s"),
+  );
+  o.datatype = "range(1,50)";
+  o.placeholder = "5";
+  o.rmempty = true;
+
+  o = addDeliveryOption(
+    form.DynamicList,
+    "delivery_reserves",
+    _("Reserve servers"),
+    _(
+      "The servers of this rule that may be compared with the current one, the first two that are available. Without them nothing is compared.",
+    ),
+  );
+  o.rmempty = true;
+  o.placeholder = _("-- Select --");
+  o.load = function (section_id) {
+    const values = getConfigListValues(section_id, "delivery_reserves");
+    if (!this.map.parent) return values;
+    return loadOutboundNameChoices(section_id).then(() => {
+      refreshOptionChoices(
+        this,
+        currentOutboundNameChoices(section_id, values),
+      );
+      return values;
+    });
+  };
+  configureLiveDynamicListChoices(o, currentOutboundNameChoices);
+
+  o = addDeliveryOption(
+    form.Value,
+    "delivery_path",
+    _("Public test file on these hosts"),
+    _(
+      "The path of a public file of at least 256 KB, for example /public/sample.bin. A check downloads the same part of it through every server, up to 4 MB each time and 200 MB a day. Without a file the speed of a server is not confirmed. Links of a player are signed for one viewer and are not accepted; no such public file is known on googlevideo.com.",
+    ),
+  );
+  o.rmempty = true;
+  o.placeholder = "/public/sample.bin";
+  o.validate = (_id, v) =>
+    !v ||
+    (/^\/[\w.~/-]{0,200}$/.test(v) && !v.startsWith("/videoplayback")) ||
+    _(
+      "Enter a public path without parameters; links of a player are not accepted",
+    );
+
   // Issue #10: an application check of the nodes for Priority groups and
   // the pin guard (singbox/probe_verdict); off by default.
   o = section.taboption(

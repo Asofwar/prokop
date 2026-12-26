@@ -32,7 +32,10 @@ export function setChoiceDuration(sectionName: string, value: string) {
   durations.set(sectionName, value);
 }
 
-function clientsText({ clients, excludedClients }: Prokop.OutboundGroup) {
+export function clientsText({
+  clients,
+  excludedClients,
+}: Pick<Prokop.OutboundGroup, 'clients' | 'excludedClients'>) {
   if (clients?.length) return clients.join(', ');
   return excludedClients?.length
     ? _('all devices except %s').replace('%s', () => excludedClients.join(', '))

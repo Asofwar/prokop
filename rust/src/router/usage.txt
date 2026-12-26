@@ -69,6 +69,7 @@ Available commands:
     node_probe_release <rule> [lease]
                             End a node probe lease and close its connections
     device_traffic          Get per-device traffic counters in JSON format
+    delivery_status         Get observed CDN delivery and node comparisons in JSON format
     config_snapshot_create Create a manual configuration snapshot
     config_snapshot_list   List snapshot metadata
     config_snapshot_diff   Show masked changes since a snapshot

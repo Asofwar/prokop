@@ -124,6 +124,7 @@ fn handler(module: &str) -> Option<Handler> {
         "core/clock" => diagnostics::clock::action,
         "diagnostics/connectivity" => diagnostics::connectivity::action,
         "diagnostics/service_probe" => diagnostics::service_probe::action,
+        "diagnostics/delivery" => diagnostics::delivery::action,
         "diagnostics/environment" => diagnostics::environment::action,
         "diagnostics/traffic" => diagnostics::traffic::action,
         "diagnostics/alice" => diagnostics::alice::action,

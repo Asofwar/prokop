@@ -1,4 +1,4 @@
-import { defineConfig } from 'tsup';
+import { defineConfig, type Options } from 'tsup';
 import fs from 'fs';
 import path from 'path';
 
@@ -43,6 +43,21 @@ function patchLuciModule(file: string) {
   console.log(`✅ Patched LuCI build: ${file}`);
 }
 
+// The minifier keeps template literals as they are, so the CSS in them loses
+// its comments and indentation here.
+const compactStyles: NonNullable<Options['esbuildPlugins']>[number] = {
+  name: 'compact-styles',
+  setup(build) {
+    build.onLoad({ filter: /[\\/]styles\.ts$/ }, (args) => ({
+      contents: fs
+        .readFileSync(args.path, 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/^\s+/gm, ''),
+      loader: 'ts',
+    }));
+  },
+};
+
 export default defineConfig({
   // `tsup` builds every module; `tsup src/main.ts` only main.js.
   entry: entries,
@@ -59,6 +74,7 @@ export default defineConfig({
   // 2026-10-04 audit, optimization 25: uhttpd serves main.js uncompressed
   // and LuCI parses it on every Prokop page.
   minify: true,
+  esbuildPlugins: [compactStyles],
   esbuildOptions(options) {
     options.legalComments = 'none';
   },

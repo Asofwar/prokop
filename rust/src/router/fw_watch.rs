@@ -9,7 +9,7 @@ fn stamp(path: &str) -> Option<(i64, i64, u64, u64)> {
         .map(|m| (m.mtime(), m.mtime_nsec(), m.ino(), m.len()))
 }
 /// Prokop runs and nothing is restarting it.
-fn settled() -> bool {
+pub(super) fn settled() -> bool {
     let lock = env_or("PROKOP_RELOAD_LOCK_DIR", "/var/run/prokop.reload.lock");
     read(state_dir().join("shutdown_correctly")) == "0\n" && !stop_requested() && !lock::busy(lock)
 }
@@ -33,6 +33,20 @@ fn check(init: &str, trigger: &str) -> &'static str {
         &format!("Firewall: the reload after {table} was gone failed"),
     );
     "failed"
+}
+fn child(router: &Router, module: &str, action: &str) -> Option<std::process::Child> {
+    router
+        .module(module, &[action])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()
+}
+fn ended(child: &mut Option<std::process::Child>) -> bool {
+    child
+        .as_mut()
+        .is_none_or(|c| !matches!(c.try_wait(), Ok(None)))
 }
 fn setting(key: &str, default: u64) -> u64 {
     decimal(&env_or(&format!("PROKOP_FW_WATCH_{key}"), "")).unwrap_or(default)
@@ -59,6 +73,7 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
     let mut next = 0;
     let mut checked = 0;
     let mut repair: Option<std::process::Child> = None;
+    let mut delivery: Option<std::process::Child> = None;
     // When launched through the compatibility entry point, exit with it.
     let pid = std::process::id().to_string();
     let parent = process::stat_field(&pid, 1);
@@ -92,20 +107,14 @@ pub(super) fn action(router: &Router, args: &[&str]) -> Result<u8> {
             if priority::temporary::pending() && settled() {
                 priority::temporary::expire(router);
             }
-            if repair
-                .as_mut()
-                .is_some_and(|c| !matches!(c.try_wait(), Ok(None)))
+            if ended(&mut repair) && config.contains("self_heal_") && diagnostics::heal::due(router)
             {
-                repair = None;
+                repair = child(router, "diagnostics/health", "auto");
             }
-            if repair.is_none() && config.contains("self_heal_") && diagnostics::heal::due(router) {
-                repair = router
-                    .module("diagnostics/health", &["auto"])
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .spawn()
-                    .ok();
+            // It ends by itself with this process, with Prokop or when no
+            // rule asks for it.
+            if ended(&mut delivery) && config.contains("delivery_watch '1'") && settled() {
+                delivery = child(router, "diagnostics/delivery", "watch");
             }
         }
         if index % expiry == 0 && exists(&traffic) {

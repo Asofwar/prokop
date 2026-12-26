@@ -140,6 +140,26 @@ function renderServiceCheck() {
   );
 }
 
+function renderDelivery() {
+  return card(
+    'delivery',
+    _('Video delivery by CDN host'),
+    _(
+      'What the device downloads and what the router measures itself are shown apart. A player loads in portions, so a pause alone says nothing about a server.',
+    ),
+    [
+      E('div', { id: 'delivery-result', role: 'status' }),
+      E('div', { class: 'fkp-diag-actions' }, [
+        E(
+          'button',
+          { id: 'delivery-refresh', class: 'btn cbi-button', type: 'button' },
+          _('Refresh'),
+        ),
+      ]),
+    ],
+  );
+}
+
 export function render() {
   return E('div', { id: 'diagnostic-status', class: 'fkp-diag' }, [
     E('div', { class: 'fkp-diag-help' }, [
@@ -173,6 +193,7 @@ export function render() {
     ]),
     renderSiteCheck(),
     renderServiceCheck(),
+    renderDelivery(),
     E(
       'details',
       { class: 'fkp-diag-card fkp-diag-details', id: 'connectivity-matrix' },

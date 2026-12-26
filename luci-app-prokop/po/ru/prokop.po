@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROKOP\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-25 20:40+0300\n"
-"PO-Revision-Date: 2026-12-25 20:40+0300\n"
+"POT-Creation-Date: 2026-12-26 17:38+0300\n"
+"PO-Revision-Date: 2026-12-26 17:38+0300\n"
 "Last-Translator: Asofwar\n"
 "Language-Team: none\n"
 "Language: ru\n"
@@ -172,6 +172,9 @@ msgstr "%s КБ"
 
 msgid "%s MB"
 msgstr "%s МБ"
+
+msgid "%s Mbit/s"
+msgstr "%s Мбит/с"
 
 msgid "%s min %s s"
 msgstr "%s мин %s с"
@@ -1088,6 +1091,9 @@ msgstr "Не удалось сохранить правило"
 msgid "Cascade connection"
 msgstr "Каскадное подключение"
 
+msgid "CDN hosts"
+msgstr "Хосты CDN"
+
 msgid "Certificate DNS hostname"
 msgstr "DNS-имя сертификата"
 
@@ -1247,6 +1253,9 @@ msgstr "Проверяется…"
 msgid "Checks and changes wait until it is rolled back."
 msgstr "Проверки и изменения ждут, пока его не откатят."
 
+msgid "Checks by the router"
+msgstr "Проверки роутера"
+
 msgid "Checks failed"
 msgstr "Проверки не выполнены"
 
@@ -1279,6 +1288,9 @@ msgstr "Выберите поддерживаемый профиль или от
 
 msgid "Choose at least one domain of the list."
 msgstr "Выберите хотя бы один домен списка."
+
+msgid "Choose for a while"
+msgstr "Временно выбрать"
 
 msgid "Choose from the list"
 msgstr "Выбрать из списка"
@@ -1757,6 +1769,9 @@ msgstr "detour должен быть непустой строкой"
 msgid "Device"
 msgstr "Устройство"
 
+msgid "Device %s, hosts %s, slow below %s"
+msgstr "Устройство %s, хосты %s, медленно — ниже %s"
+
 msgid "Device address"
 msgstr "Адрес устройства"
 
@@ -1771,6 +1786,9 @@ msgstr "Отчёт об устройствах недоступен"
 
 msgid "Device routing"
 msgstr "Маршрутизация устройств"
+
+msgid "Device to watch"
+msgstr "Наблюдаемое устройство"
 
 msgid "Device traffic is unavailable"
 msgstr "Трафик устройств недоступен"
@@ -2099,6 +2117,9 @@ msgstr "Скачать отчёт для поддержки"
 msgid "Download through"
 msgstr "Скачивать через"
 
+msgid "Downloaded"
+msgstr "Скачано"
+
 msgid "downloaded by the list update; the rule matches the addresses in them"
 msgstr "загружается при обновлении списков; правило сопоставляет адреса из него"
 
@@ -2261,6 +2282,9 @@ msgstr "Укажите домен или IP-адрес"
 msgid "Enter a domain such as example.com, without a scheme, port or path."
 msgstr "Введите домен вида example.com, без схемы, порта и пути."
 
+msgid "Enter a host such as cdn.example.org or a mask such as *.example.org"
+msgstr "Введите хост, например cdn.example.org, или маску, например *.example.org"
+
 msgid "Enter a level name"
 msgstr "Введите название уровня"
 
@@ -2275,6 +2299,9 @@ msgstr "Укажите порт"
 
 msgid "Enter a profile name of up to 64 characters."
 msgstr "Введите имя профиля длиной до 64 символов."
+
+msgid "Enter a public path without parameters; links of a player are not accepted"
+msgstr "Введите публичный путь без параметров; ссылки плеера не принимаются"
 
 msgid "Enter a strategy"
 msgstr "Введите стратегию"
@@ -2671,6 +2698,9 @@ msgstr "История: от %d до %d записей. Снимки: от %d д
 
 msgid "Host"
 msgstr "Хост"
+
+msgid "Host and server"
+msgstr "Хост и сервер"
 
 msgid "Hourly attempt limit reached."
 msgstr "Достигнут часовой лимит попыток."
@@ -3329,6 +3359,9 @@ msgstr "Последнее успешное обновление: %s"
 msgid "Last switch"
 msgstr "Последнее переключение"
 
+msgid "Last transfer"
+msgstr "Последняя передача"
+
 msgid "Last update"
 msgstr "Последнее обновление"
 
@@ -3517,6 +3550,12 @@ msgstr "МБ"
 
 msgid "measured in isolation from production traffic"
 msgstr "измерено изолированно от рабочего трафика"
+
+msgid "median of %s, slow: %s"
+msgstr "медиана по %s, медленных: %s"
+
+msgid "median, rounds: %s"
+msgstr "медиана, раундов: %s"
 
 msgid "medium"
 msgstr "средняя"
@@ -3779,6 +3818,9 @@ msgstr "Другие правила маркировки не найдены"
 msgid "No probe nodes available"
 msgstr "Нет доступных узлов для проверки"
 
+msgid "no public test file is set for these hosts"
+msgstr "для этих хостов не задан публичный тестовый файл"
+
 msgid "No recovery needed"
 msgstr "Восстановление не требуется"
 
@@ -3790,6 +3832,9 @@ msgstr "Ни одно правило его не обрабатывает — в
 
 msgid "No rule matched"
 msgstr "Ни одно правило не сработало"
+
+msgid "No rule watches the delivery. Turn it on in the settings of a rule with a connection: \"Node probe for diagnostics\", then \"Watch video delivery by CDN host\"."
+msgstr "Наблюдение не включено ни в одном правиле. Включите в настройках правила с подключением «Диагностическая проверка узлов», затем «Наблюдать за доставкой видео по хостам CDN»."
 
 msgid "No rules use ByeDPI"
 msgstr "Нет правил, использующих ByeDPI"
@@ -3959,6 +4004,9 @@ msgstr "не используется"
 msgid "not used with the chosen server filtering"
 msgstr "не используется при выбранной фильтрации серверов"
 
+msgid "Not watched: the value of %s is not valid"
+msgstr "Наблюдение не идёт: неверное значение %s"
+
 msgid "Nothing found"
 msgstr "Ничего не найдено"
 
@@ -4058,6 +4106,9 @@ msgstr "По умолчанию выключено. Устройства со с
 msgid "Old TCP timestamp"
 msgstr "Устаревшая метка времени TCP"
 
+msgid "One host or a mask. Every exact host is judged on its own."
+msgstr "Один хост или маска. Каждый точный хост оценивается отдельно."
+
 msgid "Only from the specified countries."
 msgstr "Только из указанных стран."
 
@@ -4078,6 +4129,9 @@ msgstr "Только серверы с одним из выбранных тип
 
 msgid "Only servers with one of the selected transports."
 msgstr "Только серверы с одним из выбранных транспортов."
+
+msgid "Only short portions so far"
+msgstr "Пока были только короткие порции"
 
 msgid "Only the first %d changes are listed; %d changes in total."
 msgstr "Показаны только первые %d изменений; всего изменений: %d."
@@ -4646,6 +4700,9 @@ msgstr "Провайдер"
 msgid "Proxy"
 msgstr "Прокси"
 
+msgid "Public test file on these hosts"
+msgstr "Публичный тестовый файл на этих хостах"
+
 msgid "Quarantine: %d s"
 msgstr "Карантин: %d с"
 
@@ -4816,6 +4873,9 @@ msgstr "Сколько проверок подряд должен пройти �
 
 msgid "Require consecutive successful checks of the same higher-priority node while the current node works. One check keeps the original behavior."
 msgstr "Сколько проверок подряд должен пройти один узел с более высоким приоритетом, пока текущий работает. Значение 1 сохраняет прежнее поведение."
+
+msgid "Reserve servers"
+msgstr "Резервные серверы"
 
 msgid "Reset filters"
 msgstr "Сбросить фильтры"
@@ -5450,6 +5510,9 @@ msgstr "Показано %d из %d"
 msgid "Shown: the %d addresses with the most traffic of %d."
 msgstr "Показаны %d адресов с наибольшим трафиком из %d."
 
+msgid "Shows in Diagnostics how fast one device downloads from the hosts below. After repeated drops the current server is compared with the reserves by separate requests. Nothing is switched by itself."
+msgstr "Показывает в «Диагностике», с какой скоростью одно устройство качает с указанных ниже хостов. После повторных просадок текущий сервер сравнивается с резервными отдельными запросами. Само ничего не переключается."
+
 msgid "Shows which servers of the applied configuration the group would take. Nothing is saved or restarted."
 msgstr "Показывает, какие серверы применённой конфигурации войдут в группу. Ничего не сохраняется и не перезапускается."
 
@@ -5500,6 +5563,15 @@ msgstr "Сайт, IP, устройство или правило"
 
 msgid "Skipped"
 msgstr "Пропущено"
+
+msgid "Slow below, Mbit/s"
+msgstr "Медленно — ниже, Мбит/с"
+
+msgid "Slow through %s, faster through %s in every round"
+msgstr "Через «%s» медленно, через «%s» быстрее в каждом раунде"
+
+msgid "Slow through every checked server: another server will not help"
+msgstr "Медленно через все проверенные серверы: смена сервера не поможет"
 
 msgid "Slow transfer"
 msgstr "Низкая скорость загрузки"
@@ -5587,6 +5659,9 @@ msgstr "Источники, которые не удалось скачать:"
 
 msgid "Speed"
 msgstr "Скорость"
+
+msgid "Speed while downloading"
+msgstr "Скорость во время загрузки"
 
 msgid "Splits the TLS ClientHello of this rule's connections so that a DPI system cannot read the site name. TLS records: the ClientHello is cut into several TLS records, fast, try it first. TCP segments: it is sent in several TCP packets with a pause, slower. Both: records sent as separate segments."
 msgstr "Делит TLS ClientHello соединений этого правила, чтобы система DPI не прочитала имя сайта. TLS-записи: ClientHello режется на несколько TLS-записей — быстро, попробуйте сначала этот способ. TCP-сегменты: отправляется несколькими TCP-пакетами с паузой — медленнее. Оба: записи уходят отдельными сегментами."
@@ -5927,6 +6002,9 @@ msgstr "Адрес блокируется правилом"
 msgid "the address is local or reserved; Prokop does not intercept it, the connection goes directly"
 msgstr "адрес локальный или зарезервированный; Prokop его не перехватывает, соединение идёт напрямую"
 
+msgid "the answer differs from the one of the other server"
+msgstr "ответ отличается от ответа через другой сервер"
+
 msgid "The autotune state could not be saved. Check the free space on the router."
 msgstr "Не удалось сохранить состояние автоподбора. Проверьте свободное место на роутере."
 
@@ -5975,6 +6053,9 @@ msgstr "Изменение не сохранено."
 msgid "The changes are saved: Save & Apply applies them once a snapshot can be taken."
 msgstr "Изменения сохранены: «Сохранить и применить» применит их, когда снимок удастся сохранить."
 
+msgid "the check could not run"
+msgstr "проверка не состоялась"
+
 msgid "The check could not run"
 msgstr "Проверку не удалось выполнить"
 
@@ -6013,6 +6094,9 @@ msgstr "Проверка отложена. Причина — в состоян�
 
 msgid "The checks passed; the configuration is recorded as the last known working one at the next check."
 msgstr "Проверки пройдены; конфигурация будет записана как последняя рабочая при следующей проверке."
+
+msgid "The choice changes the server of the whole rule. It applies to: %s."
+msgstr "Выбор меняет сервер всего правила. Для кого: %s."
 
 msgid "The Clash API credentials could not be prepared."
 msgstr "Не удалось подготовить учётные данные Clash API."
@@ -6080,6 +6164,9 @@ msgstr "Текущая стратегия оставлена."
 msgid "The daily limit of automatic applies is reached."
 msgstr "Исчерпан суточный лимит автоматических изменений."
 
+msgid "the daily traffic limit of the checks is reached"
+msgstr "исчерпан суточный лимит трафика проверок"
+
 msgid "The damaged record is kept aside for inspection."
 msgstr "Повреждённая запись будет сохранена отдельно для разбора."
 
@@ -6091,6 +6178,9 @@ msgstr "Desync fwmark управляется Prokop для защиты от ц�
 
 msgid "the details are in the system log"
 msgstr "подробности в системном журнале"
+
+msgid "The device has not downloaded from these hosts through the rule."
+msgstr "Устройство ещё не качало с этих хостов через это правило."
 
 msgid "The direct connection fails while the selected connection works."
 msgstr "Прямое соединение не работает, а через выбранное подключение сайт открывается."
@@ -6137,6 +6227,9 @@ msgstr "DPI-провайдер выбранной секции не устано
 msgid "The DPI rule that routes it could not be identified safely."
 msgstr "Не удалось надёжно определить DPI-правило, по которому она идёт."
 
+msgid "The drop is not confirmed: %s is fast enough"
+msgstr "Просадка не подтвердилась: «%s» достаточно быстрый"
+
 msgid "The editor has no field for downloaded lists: they cannot be converted and stay as they are."
 msgstr "Для загружаемых списков в редакторе нет поля: их нельзя конвертировать, они остаются как есть."
 
@@ -6182,6 +6275,12 @@ msgstr "В имени заголовка недопустимые символы
 msgid "The history is being written right now. Nothing was changed; try again in a moment."
 msgstr "Сейчас в историю идёт запись. Ничего не изменено; повторите чуть позже."
 
+msgid "the host did not send a part of the file"
+msgstr "хост не отдал часть файла"
+
+msgid "the host refused the request (HTTP %s); the next check is in 6 hours at the earliest"
+msgstr "хост отклонил запрос (HTTP %s); следующая проверка не раньше чем через 6 часов"
+
 msgid "The installed sing-box rejected the check configuration."
 msgstr "Установленный sing-box отклонил конфигурацию проверки."
 
@@ -6190,6 +6289,9 @@ msgstr "Прерванное обновление Prokop откачено; но�
 
 msgid "The interval must be at least 1h: automatic updates run at most once an hour. An update started by hand always runs."
 msgstr "Интервал должен быть не меньше 1h: автоматические обновления выполняются не чаще раза в час. Обновление, запущенное вручную, выполняется всегда."
+
+msgid "The IP address of the TV or the player."
+msgstr "IP-адрес телевизора или плеера."
 
 msgid "The kill-switch action failed"
 msgstr "Действие kill-switch не выполнено"
@@ -6371,6 +6473,9 @@ msgstr "Уведомление скрыто, больше в правиле ни
 msgid "The package is removed from the router."
 msgstr "Пакет будет удалён с роутера."
 
+msgid "The path of a public file of at least 256 KB, for example /public/sample.bin. A check downloads the same part of it through every server, up to 4 MB each time and 200 MB a day. Without a file the speed of a server is not confirmed. Links of a player are signed for one viewer and are not accepted; no such public file is known on googlevideo.com."
+msgstr "Путь к публичному файлу от 256 КБ, например /public/sample.bin. Проверка качает одну и ту же его часть через каждый сервер: до 4 МБ за раз и до 200 МБ в сутки. Без файла скорость сервера не подтверждается. Ссылки плеера подписаны для одного зрителя и не принимаются; на googlevideo.com такой публичный файл неизвестен."
+
 msgid "The preview failed"
 msgstr "Не удалось показать состав"
 
@@ -6461,6 +6566,9 @@ msgstr "Откат не удался."
 msgid "The rollback of the last change (%s) did not finish."
 msgstr "Откат последнего изменения (%s) не завершился."
 
+msgid "The rounds disagree, so there is no conclusion"
+msgstr "Раунды расходятся, поэтому вывода нет"
+
 msgid "The route check did not complete. Try again."
 msgstr "Проверка маршрута не завершилась. Повторите попытку."
 
@@ -6529,6 +6637,9 @@ msgstr "правило не может использовать само себ�
 
 msgid "The rule has a custom strategy; Prokop keeps it."
 msgstr "У правила своя стратегия; Prokop её не меняет."
+
+msgid "the rule has no available reserve server to compare with"
+msgstr "в правиле нет доступного резервного сервера для сравнения"
 
 msgid "The rule has no strategy."
 msgstr "У правила нет стратегии."
@@ -6605,8 +6716,14 @@ msgstr "Нет связи с сервером"
 msgid "The server gave an answer that could not be read"
 msgstr "Ответ сервера не удалось разобрать"
 
+msgid "The server is chosen; the dashboard shows when it goes back"
+msgstr "Сервер выбран; время возврата видно на дашборде"
+
 msgid "The server's address could not be found through the bootstrap DNS servers"
 msgstr "Не удалось найти адрес сервера через Bootstrap DNS-серверы"
+
+msgid "The servers of this rule that may be compared with the current one, the first two that are available. Without them nothing is compared."
+msgstr "Серверы этого правила, с которыми можно сравнивать текущий: берутся первые два доступных. Без них сравнения нет."
 
 msgid "The service check did not complete. Try again."
 msgstr "Проверка сервиса не завершилась. Попробуйте ещё раз."
@@ -6662,11 +6779,17 @@ msgstr "Снимка, к которому нужно вернуться, нет:
 msgid "The snapshot was not found or cannot be read."
 msgstr "Снимок не найден или не читается."
 
+msgid "The speed of the server is not confirmed: %s"
+msgstr "Скорость сервера не подтверждена: %s"
+
 msgid "The standby resolver for a dead sing-box"
 msgstr "Резервный резолвер при упавшем sing-box"
 
 msgid "The standby resolver for a dead sing-box blocks the protected names only, not those of the other VPN sections"
 msgstr "Резервный резолвер при упавшем sing-box блокирует только защищённые имена, но не имена других VPN-секций"
+
+msgid "The state could not be read. Try again."
+msgstr "Не удалось прочитать состояние. Попробуйте ещё раз."
 
 msgid "The state of the last autotune change could not be read."
 msgstr "Не удалось прочитать состояние последнего изменения автоподбора."
@@ -6731,6 +6854,9 @@ msgstr "Временный выбор закончился, но прежнег�
 msgid "The test could not run"
 msgstr "Проверку не удалось запустить"
 
+msgid "the test file is too small"
+msgstr "тестовый файл слишком маленький"
+
 msgid "the toggle is off"
 msgstr "переключатель выключен"
 
@@ -6781,6 +6907,9 @@ msgstr "Нет рекомендации для применения."
 
 msgid "There is nothing to roll back."
 msgstr "Откатывать нечего."
+
+msgid "there was no complete answer"
+msgstr "полного ответа не было"
 
 msgid "They count what a device sends through the router and receives from it, DNS and this page included, also packets the firewall drops afterwards; traffic between devices of the LAN is not seen. An address idle for 7 days starts again from zero, and names are those of the current leases."
 msgstr "Считается то, что устройство отправляет через роутер и получает от него, включая DNS и эту страницу, а также пакеты, которые затем отбросит файрвол; трафик между устройствами локальной сети не виден. Адрес, простаивавший 7 дней, начинает счёт с нуля; имена берутся из текущих аренд."
@@ -6865,6 +6994,9 @@ msgstr "Это правило хранит настройки в устарев�
 
 msgid "This section has no IP lists, so it is protected through FakeIP and DNS only."
 msgstr "У раздела нет IP-списков, поэтому он защищён только через FakeIP и DNS."
+
+msgid "This server is chosen already"
+msgstr "Этот сервер уже выбран"
 
 msgid "This snapshot cannot be deleted until the saved change has been applied"
 msgstr "Этот снимок нельзя удалить, пока сохранённое изменение не применено"
@@ -7322,6 +7454,9 @@ msgstr "Проверка контрольных сумм"
 msgid "Via country.is"
 msgstr "Через сервис country.is"
 
+msgid "Video delivery by CDN host"
+msgstr "Доставка видео по хостам CDN"
+
 msgid "View logs"
 msgstr "Посмотреть логи"
 
@@ -7367,6 +7502,9 @@ msgstr "Предупреждение"
 msgid "Warnings: %d"
 msgstr "Предупреждения: %d"
 
+msgid "Watch video delivery by CDN host"
+msgstr "Наблюдать за доставкой видео по хостам CDN"
+
 msgid "Webhook"
 msgstr "Webhook"
 
@@ -7384,6 +7522,9 @@ msgstr "Что это значит"
 
 msgid "What Prokop should do when this section matches"
 msgstr "Что Prokop должен делать при совпадении этой секции"
+
+msgid "What the device downloads and what the router measures itself are shown apart. A player loads in portions, so a pause alone says nothing about a server."
+msgstr "Загрузка на устройстве и собственные замеры роутера показаны отдельно. Плеер качает порциями, поэтому сама по себе пауза ничего не говорит о сервере."
 
 msgid "What to check"
 msgstr "Что проверять"

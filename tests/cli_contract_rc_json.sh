@@ -123,6 +123,7 @@ health_repair                  | json          | covered: self_heal
 get_history                    | json          | run
 route_trace                    | json-error    | run: {error: invalid_input} rc 1; covered: route_trace
 device_traffic                 | json          | run; covered: device_traffic
+delivery_status                | json          | run; covered: delivery_watch (issue #40)
 config_snapshot_create         | json-status:created,existing | run
 config_snapshot_list           | json          | run
 config_snapshot_diff           | json          | run: no output and rc 1 for a missing snapshot
@@ -481,6 +482,7 @@ expect get_ui_capabilities 0 "" --
 expect get_ui_state 0 "" --
 expect get_history 0 "" --
 expect device_traffic 0 "" --
+expect delivery_status 0 "" --
 expect get_readonly_config_sections 0 "" --
 expect get_dashboard_runtime_metadata 0 "" --
 expect validate_nfqws_strategy_json 0 "" -- "--dpi-desync=fake"

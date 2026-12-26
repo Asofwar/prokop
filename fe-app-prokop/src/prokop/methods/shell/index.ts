@@ -559,6 +559,10 @@ export const ProkopShellMethods = {
       '/usr/bin/prokop',
       { allowNonZeroWithStdout: true },
     ),
+  deliveryStatus: async () =>
+    callBaseMethod<{ rules: Prokop.DeliveryRule[] }>(
+      Prokop.AvailableMethods.DELIVERY_STATUS,
+    ),
   // Up to two requests per target, five seconds each at most (#27).
   serviceProbe: async (profile: string) =>
     callBaseMethod<Prokop.ServiceProbeResult>(

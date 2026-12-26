@@ -185,6 +185,14 @@ impl Probe {
         Ok(result)
     }
 }
+/// One request through a chosen node, apart from the traffic of the rule.
+pub(super) fn through(router: &Router, section: &str, node: &str, profile: &Value) -> Check<Value> {
+    let target = resolve(router, section, node)?;
+    let seconds = profile["max_time"].as_u64().unwrap_or(20) + 10;
+    target.check(router, node, seconds, || {
+        probe::request(&target.proxy, profile)
+    })
+}
 fn single(router: &Router, section: &str, node: &str, args: &[&str]) -> Check<Value> {
     let url = field_or(args, 3, probe::DEFAULT_URL).trim();
     let expect = field_or(args, 4, "2xx").trim().to_ascii_lowercase();
@@ -193,11 +201,8 @@ fn single(router: &Router, section: &str, node: &str, args: &[&str]) -> Check<Va
     if !probe::valid_url(url) || !probe::valid_expect(&expect) {
         return Err("invalid_input");
     }
-    let target = resolve(router, section, node)?;
     let profile = json!({"url":url,"expect":expect,"min_bytes":min,"max_time":max});
-    let mut verdict = target.check(router, node, max + 10, || {
-        probe::request(&target.proxy, &profile)
-    })?;
+    let mut verdict = through(router, section, node, &profile)?;
     verdict["section"] = section.into();
     verdict["node"] = node.into();
     verdict["url"] = url.into();

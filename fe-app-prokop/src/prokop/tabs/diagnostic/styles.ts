@@ -387,8 +387,30 @@ export const styles = `
 .fkp-service__target h5 { margin: 8px 0 4px; font-size: 1em; font-weight: normal; color: var(--text-color-medium, gray); }
 .fkp-route__facts small { color: var(--text-color-medium, gray); }
 
+.fkp-delivery h4 { margin: 12px 0 4px; font-size: 1em; }
+.fkp-delivery h5 { margin: 16px 0 4px; font-size: 1em; font-weight: normal; color: var(--text-color-medium, gray); }
+.fkp-delivery p { margin: 4px 0; }
+.fkp-delivery + .fkp-delivery { margin-top: 20px; padding-top: 8px; border-top: 1px solid var(--border-color-medium, #777); }
+.fkp-delivery .fkp-delivery__check { margin-top: 20px; overflow-wrap: anywhere; }
+.fkp-delivery h5 + .fkp-delivery__check { margin-top: 4px; }
+.fkp-delivery .fkp-route__form { margin: 8px 0 12px; }
+.fkp-delivery__table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.fkp-delivery__table th, .fkp-delivery__table td {
+    padding: 6px 16px 6px 0;
+    border: 0;
+    border-bottom: 1px solid var(--border-color-low, lightgray);
+    text-align: left;
+    vertical-align: top;
+    font-variant-numeric: tabular-nums;
+}
+.fkp-delivery__table small { display: block; color: var(--text-color-medium, gray); }
+.fkp-delivery__host { overflow-wrap: anywhere; }
+
 @media (max-width: ${BREAKPOINTS.phone}px) {
     .fkp-route__facts, .fkp-check__advice { grid-template-columns: minmax(0, 1fr); }
+    .fkp-delivery__table thead { display: none; }
+    .fkp-delivery__table tr { display: block; padding: 6px 0; border-bottom: 1px solid var(--border-color-low, lightgray); }
+    .fkp-delivery__table td { display: block; padding: 2px 0; border-bottom: 0; }
     .fkp-diag-checks { grid-template-columns: minmax(0, 1fr); }
 }
 

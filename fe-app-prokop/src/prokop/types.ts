@@ -72,6 +72,49 @@ export namespace Prokop {
 
   // diagnostics/service_probe (#27): one request of a service target,
   // made by the router (diagnostics/observed_probe).
+  // Delivery from single CDN hosts to one device (#40).
+  export interface DeliveryRow {
+    host: string;
+    name: string;
+    at: number;
+    bytes: number;
+    mbps: number | null;
+    measured: number;
+    slow: number;
+    short: number;
+  }
+
+  export interface DeliveryCheck {
+    host: string;
+    at: number;
+    result: 'recommend' | 'all_slow' | 'not_confirmed' | 'unstable' | 'no_data';
+    reason: string;
+    http: string;
+    reserve: string;
+    paths: {
+      node: string;
+      name: string;
+      mbps: number | null;
+      measured: number;
+      reason: string;
+    }[];
+  }
+
+  export interface DeliveryRule {
+    section: string;
+    label: string;
+    selector: string;
+    problem: string;
+    device: string;
+    host: string;
+    limit: number;
+    object: boolean;
+    clients: string[];
+    excluded: string[];
+    observed: DeliveryRow[];
+    checks: DeliveryCheck[];
+  }
+
   export interface ServiceProbeRequest {
     status: 'ok' | 'failed' | 'unavailable' | 'not_checked';
     curl_exit?: number;
@@ -782,6 +825,7 @@ export namespace Prokop {
     HISTORY_RETENTION_SET = 'history_retention_set',
     CONNECTIVITY_TEST = 'connectivity_test',
     SERVICE_PROBE = 'service_probe',
+    DELIVERY_STATUS = 'delivery_status',
     TEMPORARY_NODE = 'temporary_node',
     GROUP_PREVIEW = 'group_preview',
     VALIDATE_NFQWS_STRATEGY_JSON = 'validate_nfqws_strategy_json',

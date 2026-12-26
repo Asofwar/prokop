@@ -61,7 +61,7 @@ mod tests {
         for &(name, module, ..) in COMMANDS {
             assert!(names.insert(name) && supported(module), "{name}: {module}");
         }
-        assert_eq!(names.len(), 127);
+        assert_eq!(names.len(), 128);
     }
     #[test]
     fn removal_contract() {
@@ -73,7 +73,7 @@ check_zapret_runtime check_zapret2_runtime check_byedpi_runtime check_dns_availa
 get_status get_outbound_metadata get_subscription_metadata get_sing_box_status get_zapret_status
 get_zapret2_status get_byedpi_status get_system_info get_ui_capabilities get_ui_state
 get_health_status get_history get_readonly_config_sections get_dashboard_runtime_metadata
-route_trace device_traffic connectivity_test service_probe service_probe_list global_check support_report config_snapshot_list config_snapshot_diff
+route_trace device_traffic delivery_status connectivity_test service_probe service_probe_list global_check support_report config_snapshot_list config_snapshot_diff
 group_preview
 service_action_status latency_test_status component_action_status subscription_update_status get_list_update_status
 component_update_check_cache prokop_releases autotune_status autotune_target autotune_groups

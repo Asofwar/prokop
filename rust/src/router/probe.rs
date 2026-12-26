@@ -80,7 +80,8 @@ pub(super) fn classify(exit: i32, output: &str, expect: &str, min: u64) -> Value
     let mut fields = output.split_ascii_whitespace();
     let code = fields.next().unwrap_or_default();
     let bytes = fields.next().and_then(decimal).unwrap_or_default();
-    let seconds = fields.next().and_then(|v| v.parse::<f64>().ok());
+    let mut seconds = || fields.next().and_then(|v| v.parse::<f64>().ok());
+    let (total, first_byte) = (seconds(), seconds());
     let matches = code.len() == 3
         && expect.len() == 3
         && code
@@ -97,7 +98,7 @@ pub(super) fn classify(exit: i32, output: &str, expect: &str, min: u64) -> Value
         28 => ("failure", "timeout"),
         _ => ("failure", "transfer_failed"),
     };
-    json!({"status":status,"reason":reason,"http_code":code,"bytes":bytes,"seconds":seconds,"curl_exit":exit})
+    json!({"status":status,"reason":reason,"http_code":code,"bytes":bytes,"seconds":total,"first_byte":first_byte,"curl_exit":exit})
 }
 pub(super) fn request(proxy: &str, profile: &Value) -> Value {
     let mut cmd = command("curl", &["-q", "--globoff", "--noproxy", ""]);
@@ -114,7 +115,7 @@ pub(super) fn request(proxy: &str, profile: &Value) -> Value {
         "-o",
         "/dev/null",
         "-w",
-        "%{http_code} %{size_download} %{time_total}",
+        "%{http_code} %{size_download} %{time_total} %{time_starttransfer}",
         "--max-time",
         &profile.s("max_time"),
         "-x",

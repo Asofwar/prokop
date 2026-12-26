@@ -59,7 +59,7 @@ pub(super) fn check(k: &str, v: &str) -> std::result::Result<Value, &'static str
         _ => Err("unknown_option"),
     }
 }
-pub(super) fn valid_path(path: &str) -> bool {
+pub(in crate::router) fn valid_path(path: &str) -> bool {
     path.starts_with('/')
         && path.len() <= 201
         && path
